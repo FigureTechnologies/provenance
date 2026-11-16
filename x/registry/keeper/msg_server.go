@@ -213,7 +213,8 @@ func (k msgServer) ApproveRoleChange(ctx context.Context, msg *types.MsgApproveR
 	return &types.MsgApproveRoleChangeResponse{Applied: applied}, nil
 }
 
-// CancelRoleChange cancels an open pending role change. Only the original proposer may cancel.
+// CancelRoleChange cancels an open pending role change. The original proposer may cancel, as may
+// the maintainer of the registry class associated with the change's registry entry.
 func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRoleChange) (*types.MsgCancelRoleChangeResponse, error) {
 	change, err := k.GetPendingRoleChange(ctx, msg.ChangeId)
 	if err != nil {
@@ -223,13 +224,36 @@ func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRol
 		return nil, types.NewErrCodePendingChangeNotFound(msg.ChangeId)
 	}
 	if change.Proposer != msg.Signer {
-		return nil, types.NewErrCodeUnauthorized("only the original proposer may cancel a pending role change")
+		if err := k.validatePendingChangeMaintainer(ctx, change, msg.Signer); err != nil {
+			return nil, err
+		}
 	}
 	if err := k.RemovePendingRoleChange(ctx, msg.ChangeId); err != nil {
 		return nil, err
 	}
 	k.EmitEvent(ctx, types.NewEventRoleChangeCancelled(msg.ChangeId, msg.Signer))
 	return &types.MsgCancelRoleChangeResponse{}, nil
+}
+
+// validatePendingChangeMaintainer returns nil if signer is the maintainer of the registry class
+// associated with the pending change's registry entry, or an unauthorized error otherwise.
+func (k msgServer) validatePendingChangeMaintainer(ctx context.Context, change *types.PendingRoleChange, signer string) error {
+	notAuthorized := types.NewErrCodeUnauthorized("only the original proposer or the registry class maintainer may cancel a pending role change")
+	entry, err := k.GetRegistry(ctx, change.Key)
+	if err != nil {
+		return err
+	}
+	if entry == nil || entry.RegistryClassId == "" {
+		return notAuthorized
+	}
+	maintainer, err := k.registryClassMaintainer(ctx, entry)
+	if err != nil {
+		return err
+	}
+	if signer != maintainer {
+		return notAuthorized
+	}
+	return nil
 }
 
 // AssociateRegistryClass associates or updates the registry class on an existing entry.
@@ -370,15 +394,12 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 //   - Otherwise, the signer must own the NFT.
 func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.RegistryEntry, signer string) error {
 	if entry.RegistryClassId != "" {
-		class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+		// Fails closed rather than falling back to a weaker check.
+		maintainer, err := k.registryClassMaintainer(ctx, entry)
 		if err != nil {
-			return fmt.Errorf("could not get registry class %q: %w", entry.RegistryClassId, err)
+			return err
 		}
-		if class == nil {
-			// Fail closed rather than fall back to a weaker check.
-			return types.NewErrCodeRegistryClassNotFound(entry.RegistryClassId)
-		}
-		if signer != class.Maintainer {
+		if signer != maintainer {
 			return types.NewErrCodeUnauthorized(
 				fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, entry.RegistryClassId),
 			)

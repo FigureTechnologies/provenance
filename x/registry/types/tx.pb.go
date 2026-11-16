@@ -908,9 +908,10 @@ func (m *MsgApproveRoleChangeResponse) GetApplied() bool {
 }
 
 // MsgCancelRoleChange cancels an open pending role change.
-// Only the original proposer may cancel.
+// The original proposer or the maintainer of the entry's registry class may cancel.
 type MsgCancelRoleChange struct {
-	// signer must be the original proposer of the pending change.
+	// signer must be the original proposer of the pending change, or the maintainer of the registry
+	// class associated with the change's registry entry.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// change_id is the identifier of the pending change to cancel.
 	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
@@ -1790,6 +1791,8 @@ type MsgClient interface {
 	RevokeRole(ctx context.Context, in *MsgRevokeRole, opts ...grpc.CallOption) (*MsgRevokeRoleResponse, error)
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
+	// If the entry is associated with a registry class, only the registry class maintainer may sign.
+	// Otherwise, the CONTROLLER must sign if one is set, or the NFT owner if not.
 	UnregisterNFT(ctx context.Context, in *MsgUnregisterNFT, opts ...grpc.CallOption) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
@@ -1819,7 +1822,7 @@ type MsgClient interface {
 	// authority must be the governance module account address.
 	GovUpdateRegistryClassMaintainer(ctx context.Context, in *MsgGovUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgGovUpdateRegistryClassMaintainerResponse, error)
 	// CancelRoleChange cancels an open pending role change.
-	// Only the original proposer may cancel.
+	// The original proposer or the maintainer of the entry's registry class may cancel.
 	CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
 	// without modifying any roles. Replacing an entry's existing registry class requires that class's
@@ -1992,6 +1995,8 @@ type MsgServer interface {
 	RevokeRole(context.Context, *MsgRevokeRole) (*MsgRevokeRoleResponse, error)
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
+	// If the entry is associated with a registry class, only the registry class maintainer may sign.
+	// Otherwise, the CONTROLLER must sign if one is set, or the NFT owner if not.
 	UnregisterNFT(context.Context, *MsgUnregisterNFT) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
@@ -2021,7 +2026,7 @@ type MsgServer interface {
 	// authority must be the governance module account address.
 	GovUpdateRegistryClassMaintainer(context.Context, *MsgGovUpdateRegistryClassMaintainer) (*MsgGovUpdateRegistryClassMaintainerResponse, error)
 	// CancelRoleChange cancels an open pending role change.
-	// Only the original proposer may cancel.
+	// The original proposer or the maintainer of the entry's registry class may cancel.
 	CancelRoleChange(context.Context, *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
 	// without modifying any roles. Replacing an entry's existing registry class requires that class's
