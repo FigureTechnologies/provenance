@@ -1154,40 +1154,43 @@ func (s *KeeperTestSuite) expirationIndexIDs() []string {
 	return ids
 }
 
-// TestPendingRoleChange_Expiry verifies that approving an expired pending change that has not been
-// pruned yet is rejected without recording the approval or applying the change, and that BeginBlock
-// then prunes it.
+// TestPendingRoleChange_Expiry verifies that approving an expired pending change does not record
+// the approval or apply the change, and that the expired record is removed in a way that survives
+// the transaction boundary.
 func (s *KeeperTestSuite) TestPendingRoleChange_Expiry() {
 	require := s.Require()
 	key, roleUpdates, changeID := s.setupExpiringControllerChange()
 	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
 
-	err := s.runTx(func(ctx sdk.Context) error {
-		_, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
+	var resp *types.MsgApproveRoleChangeResponse
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		var err error
+		resp, err = msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
 		return err
-	})
-	require.ErrorContains(err, "pending role change not found", "approving an expired change must fail")
-	require.ErrorContains(err, "(expired)")
+	}), "approving an expired change must not fail, so its removal is kept")
+	require.True(resp.Expired)
+	require.False(resp.Applied)
 
 	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
 	require.NoError(err)
-	require.NotNil(change, "a failed approval cannot remove the expired change")
-	require.Equal([]string{s.user1}, change.Approvals, "the approval must not be recorded")
+	require.Nil(change, "expired change must be removed after the transaction")
+	require.Empty(s.expirationIndexIDs(), "removing the expired change must remove its expiration index entry")
 	hasRole, err := s.app.RegistryKeeper.HasRole(s.ctx, key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER, s.user1)
 	require.NoError(err)
 	require.True(hasRole, "an expired change must not be applied")
 
-	require.NoError(s.app.RegistryKeeper.BeginBlocker(s.ctx))
-	change, err = s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
-	require.NoError(err)
-	require.Nil(change, "BeginBlock must prune the expired change")
-	require.Empty(s.expirationIndexIDs(), "BeginBlock must remove the expiration index entry")
+	// Approving again finds nothing to approve.
+	err = s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
+		return err
+	})
+	require.ErrorContains(err, "pending role change not found")
 
 	// The same role updates can be proposed again.
 	require.NoError(s.runTx(func(ctx sdk.Context) error {
 		_, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
 		return err
-	}), "new proposal must be accepted after the expired record is pruned")
+	}), "new proposal must be accepted after the expired record is removed")
 }
 
 // TestPendingRoleChange_ExpiredBlocksProposal verifies that an expired pending change that has not

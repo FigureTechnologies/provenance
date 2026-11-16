@@ -257,32 +257,34 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 }
 
 // ApproveRoleChange records an approval on an existing pending role change and applies it if the
-// accumulated approvals now satisfy the role's policy. Returns whether the change was applied.
-func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID string) (bool, error) {
+// accumulated approvals now satisfy the role's policy. Returns whether the change was applied, and
+// whether it had expired.
+//
+// An expired change is removed without recording the approval, and no error is returned. Returning
+// an error would roll back the removal in a real transaction, leaving the expired record in place.
+func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID string) (applied bool, expired bool, err error) {
 	change, err := k.GetPendingRoleChange(ctx, changeID)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if change == nil {
-		return false, types.NewErrCodePendingChangeNotFound(changeID)
+		return false, false, types.NewErrCodePendingChangeNotFound(changeID)
 	}
 
-	/*
-	 * Expired changes are pruned in BeginBlock, but one may remain if more expired than the
-	 * per-block prune limit. Reject it without removing it here: returning an error rolls back any
-	 * state change, so the removal would not persist. It is pruned in a later block.
-	 */
 	if change.IsExpired(sdk.UnwrapSDKContext(ctx).BlockTime()) {
-		return false, types.NewErrCodePendingChangeNotFound(changeID + " (expired)")
+		if err = k.removeExpiredPendingRoleChange(ctx, changeID); err != nil {
+			return false, false, err
+		}
+		return false, true, nil
 	}
 
 	entry, err := k.GetRegistry(ctx, change.Key)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if entry == nil {
 		// DeleteRegistry removes pending changes with the entry, so this indicates inconsistent state.
-		return false, types.NewErrCodeRegistryNotFound(change.Key.String())
+		return false, false, types.NewErrCodeRegistryNotFound(change.Key.String())
 	}
 
 	/*
@@ -291,10 +293,11 @@ func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID
 	 * stays pending until its proposer cancels it or it expires.
 	 */
 	if err = k.validateRoleChangeCanApply(ctx, entry, change.RoleUpdates); err != nil {
-		return false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
+		return false, false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
 	}
 
-	return k.recordApprovalAndMaybeApply(ctx, entry, change, approver)
+	applied, err = k.recordApprovalAndMaybeApply(ctx, entry, change, approver)
+	return applied, false, err
 }
 
 // validateRoleChangeCanApply returns an error if the role updates could never be applied to the entry,
