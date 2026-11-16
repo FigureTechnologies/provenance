@@ -3,10 +3,14 @@ package types
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
 // NewPendingRoleChangeID computes the deterministic identifier for a pending role change.
@@ -50,4 +54,46 @@ const MaxLenPendingRoleChangeID = 64
 // ValidatePendingRoleChangeID validates the format of a pending role change id.
 func ValidatePendingRoleChangeID(id string) error {
 	return ValidateStringLength(id, 1, MaxLenPendingRoleChangeID)
+}
+
+// Validate validates the PendingRoleChange. Its key, role updates, proposer, and approvals must be
+// well-formed, and its id must be the deterministic id of its key and role updates.
+func (m *PendingRoleChange) Validate() error {
+	if m == nil {
+		return fmt.Errorf("pending role change cannot be nil")
+	}
+
+	var errs []error
+	keyErr := m.Key.Validate()
+	if keyErr != nil {
+		errs = append(errs, fmt.Errorf("key: %w", keyErr))
+	}
+
+	updateErrs := validateRoleUpdates(m.RoleUpdates)
+	errs = append(errs, updateErrs...)
+
+	if keyErr == nil && len(updateErrs) == 0 {
+		if expID := NewPendingRoleChangeID(m.Key, m.RoleUpdates); m.Id != expID {
+			errs = append(errs, NewErrCodeInvalidField("id", "%q does not match the key and role updates (expected %q)", m.Id, expID))
+		}
+	}
+
+	if _, err := sdk.AccAddressFromBech32(m.Proposer); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("proposer", "%s", err))
+	}
+
+	seenApprovals := make(map[string]bool, len(m.Approvals))
+	for _, approver := range m.Approvals {
+		if _, err := sdk.AccAddressFromBech32(approver); err != nil {
+			errs = append(errs, NewErrCodeInvalidField("approvals", "invalid address: %s", err))
+			continue
+		}
+		if seenApprovals[approver] {
+			errs = append(errs, NewErrCodeInvalidField("approvals", "duplicate address: %s", approver))
+			continue
+		}
+		seenApprovals[approver] = true
+	}
+
+	return errors.Join(errs...)
 }
