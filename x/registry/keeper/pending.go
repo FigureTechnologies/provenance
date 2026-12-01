@@ -38,7 +38,7 @@ func (k Keeper) RemovePendingRoleChange(ctx context.Context, id string) error {
 // GetPendingRoleChanges returns the pending role changes, optionally filtered to a single registry
 // key. Results are paginated over the deterministic change-id keyspace.
 func (k Keeper) GetPendingRoleChanges(ctx context.Context, pagination *query.PageRequest, key *types.RegistryKey) ([]types.PendingRoleChange, *query.PageResponse, error) {
-	ptrs, pageRes, err := query.CollectionFilteredPaginate(ctx, k.PendingRoleChanges, pagination,
+	changes, pageRes, err := query.CollectionFilteredPaginate(ctx, k.PendingRoleChanges, pagination,
 		func(_ string, change types.PendingRoleChange) (bool, error) {
 			if key == nil {
 				return true, nil
@@ -47,17 +47,12 @@ func (k Keeper) GetPendingRoleChanges(ctx context.Context, pagination *query.Pag
 				change.Key.AssetClassId == key.AssetClassId &&
 				change.Key.NftId == key.NftId, nil
 		},
-		func(_ string, change types.PendingRoleChange) (*types.PendingRoleChange, error) {
-			return &change, nil
+		func(_ string, change types.PendingRoleChange) (types.PendingRoleChange, error) {
+			return change, nil
 		},
 	)
 	if err != nil {
 		return nil, nil, err
-	}
-
-	changes := make([]types.PendingRoleChange, len(ptrs))
-	for i, p := range ptrs {
-		changes[i] = *p
 	}
 	return changes, pageRes, nil
 }

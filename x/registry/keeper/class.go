@@ -110,16 +110,11 @@ func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer
 
 // GetRegistryClasses returns the registry classes paginated.
 func (k Keeper) GetRegistryClasses(ctx context.Context, pagination *query.PageRequest) ([]types.RegistryClass, *query.PageResponse, error) {
-	ptrs, pageRes, err := query.CollectionPaginate(ctx, k.RegistryClasses, pagination, func(_ string, class types.RegistryClass) (*types.RegistryClass, error) {
-		return &class, nil
+	classes, pageRes, err := query.CollectionPaginate(ctx, k.RegistryClasses, pagination, func(_ string, class types.RegistryClass) (types.RegistryClass, error) {
+		return class, nil
 	})
 	if err != nil {
 		return nil, nil, err
-	}
-
-	classes := make([]types.RegistryClass, len(ptrs))
-	for i, p := range ptrs {
-		classes[i] = *p
 	}
 	return classes, pageRes, nil
 }
