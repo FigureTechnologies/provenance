@@ -348,6 +348,28 @@ var (
 // RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 // This creates multiple registry entries, or updates if one exists.
 func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistryBulkUpdate) (*types.MsgRegistryBulkUpdateResponse, error) {
+	isAuthority := msg.Signer == authority1 || msg.Signer == authority2
+
+	/*
+	 * Entries in a bulk update often share a registry class, so resolve each class's policies once.
+	 * The cache is keyed by registry class id and asset class id, since resolution also checks that
+	 * the class belongs to the entry's asset class.
+	 */
+	type roleAuthsKey struct{ registryClassID, assetClassID string }
+	roleAuthsCache := make(map[roleAuthsKey]map[types.RegistryRole]types.RoleAuthorization)
+	getRoleAuths := func(entry *types.RegistryEntry) (map[types.RegistryRole]types.RoleAuthorization, error) {
+		cacheKey := roleAuthsKey{registryClassID: entry.RegistryClassId, assetClassID: entry.Key.AssetClassId}
+		if roleAuths, ok := roleAuthsCache[cacheKey]; ok {
+			return roleAuths, nil
+		}
+		roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+		if err != nil {
+			return nil, err
+		}
+		roleAuthsCache[cacheKey] = roleAuths
+		return roleAuths, nil
+	}
+
 	for i, entry := range msg.Entries {
 		// Validate that the NFT exists
 		if err := k.ValidateNFTExists(ctx, &entry.Key.AssetClassId, &entry.Key.NftId); err != nil {
@@ -355,7 +377,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		}
 
 		// Validate that the signer owns the NFT
-		if msg.Signer != authority1 && msg.Signer != authority2 {
+		if !isAuthority {
 			if err := k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, msg.Signer); err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
@@ -377,8 +399,8 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		// GrantRole, RevokeRole, and SetRoles. Authority addresses are exempt from this check (they
 		// also bypass NFT-ownership validation above). New registrations (orig == nil) are treated
 		// like RegisterNFT: NFT ownership was already verified, so initial role seeding is allowed.
-		if orig != nil && msg.Signer != authority1 && msg.Signer != authority2 {
-			roleAuths, err := k.roleAuthorizationsForEntry(ctx, orig)
+		if orig != nil && !isAuthority {
+			roleAuths, err := getRoleAuths(orig)
 			if err != nil {
 				return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
 			}

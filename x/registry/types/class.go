@@ -10,6 +10,27 @@ import (
 // MaxLenRegistryClassID is the maximum length of a registry class id.
 const MaxLenRegistryClassID = 128
 
+/*
+ * Limits on role authorization policies. They keep a registry class small, since the whole class is
+ * read from state whenever a role change on one of its entries is authorized.
+ */
+const (
+	// MaxRoleAuthorizations is the maximum number of role authorization policies in a set.
+	MaxRoleAuthorizations = 25
+	// MaxAuthorizationPaths is the maximum number of authorization paths in a role authorization policy.
+	MaxAuthorizationPaths = 10
+	// MaxSignatureRequirements is the maximum number of signature requirements in an authorization path.
+	MaxSignatureRequirements = 10
+	// MaxRoleAssignments is the maximum number of role selectors in a signature requirement.
+	MaxRoleAssignments = 10
+	// MaxRolePriorityEntries is the maximum number of entries in a role_priority fallback chain.
+	MaxRolePriorityEntries = 10
+	// MaxLenAuthorizationDescription is the maximum length of an authorization path description.
+	MaxLenAuthorizationDescription = 256
+	// MaxRegistryClassSize is the maximum size, in bytes, of a protobuf-encoded registry class.
+	MaxRegistryClassSize = 8192
+)
+
 // Validate validates the RegistryClass.
 func (m *RegistryClass) Validate() error {
 	if m == nil {
@@ -31,6 +52,10 @@ func (m *RegistryClass) Validate() error {
 
 	errs = append(errs, validateRoleAuthorizations(m.RoleAuthorizations)...)
 
+	if size := m.Size(); size > MaxRegistryClassSize {
+		errs = append(errs, fmt.Errorf("registry class size %d bytes exceeds the maximum of %d bytes", size, MaxRegistryClassSize))
+	}
+
 	return errors.Join(errs...)
 }
 
@@ -50,6 +75,9 @@ func ValidateRegistryClassID(registryClassID string) error {
 // path's signature requirements and role selectors must be well-formed.
 func validateRoleAuthorizations(auths []RoleAuthorization) []error {
 	var errs []error
+	if len(auths) > MaxRoleAuthorizations {
+		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "cannot have more than %d entries, got %d", MaxRoleAuthorizations, len(auths)))
+	}
 	seen := make(map[RegistryRole]bool, len(auths))
 	for i, auth := range auths {
 		if err := auth.Role.Validate(); err != nil {
@@ -62,6 +90,9 @@ func validateRoleAuthorizations(auths []RoleAuthorization) []error {
 
 		if len(auth.Authorizations) == 0 {
 			errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: at least one authorization path is required", i))
+		}
+		if len(auth.Authorizations) > MaxAuthorizationPaths {
+			errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: cannot have more than %d authorization paths, got %d", i, MaxAuthorizationPaths, len(auth.Authorizations)))
 		}
 		for j, path := range auth.Authorizations {
 			errs = append(errs, validateAuthorizationPath(i, j, path)...)
@@ -78,8 +109,14 @@ func validateAuthorizationPath(i, j int, path *Authorization) []error {
 	if path == nil {
 		return []error{NewErrCodeInvalidField("role_authorizations", "%d: authorization %d is nil", i, j)}
 	}
+	if len(path.Description) > MaxLenAuthorizationDescription {
+		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: description cannot be longer than %d characters, got %d", i, j, MaxLenAuthorizationDescription, len(path.Description)))
+	}
 	if len(path.Signatures) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: at least one signature requirement is required", i, j))
+	}
+	if len(path.Signatures) > MaxSignatureRequirements {
+		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: cannot have more than %d signature requirements, got %d", i, j, MaxSignatureRequirements, len(path.Signatures)))
 	}
 	for k, req := range path.Signatures {
 		errs = append(errs, validateSignatureRequirement(i, j, k, req)...)
@@ -99,6 +136,9 @@ func validateSignatureRequirement(i, j, k int, req *SignatureRequirement) []erro
 	}
 	if len(req.Roles) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: signature %d: at least one role selector is required", i, j, k))
+	}
+	if len(req.Roles) > MaxRoleAssignments {
+		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: signature %d: cannot have more than %d role selectors, got %d", i, j, k, MaxRoleAssignments, len(req.Roles)))
 	}
 	for l, ra := range req.Roles {
 		errs = append(errs, validateRoleAssignment(i, j, k, l, ra)...)
@@ -150,6 +190,9 @@ func validateRolePriority(prefix func(string, ...interface{}) error, assignment 
 		return []error{prefix("role_priority must contain at least one entry")}
 	}
 	var errs []error
+	if len(rp.Entries) > MaxRolePriorityEntries {
+		errs = append(errs, prefix("role_priority cannot have more than %d entries, got %d", MaxRolePriorityEntries, len(rp.Entries)))
+	}
 	for m, e := range rp.Entries {
 		switch r := e.Role.(type) {
 		case *RolePriorityEntry_RegistryRole:

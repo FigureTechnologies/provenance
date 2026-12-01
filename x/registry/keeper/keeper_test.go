@@ -877,6 +877,63 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_EnforcesRolePolicies() {
 	require.Equal([]string{s.user1}, entry.GetRoleAddrs(controllerRole), "controller must remain user1")
 }
 
+// TestRegistryBulkUpdate_ResolvesPoliciesPerRegistryClass verifies that RegistryBulkUpdate applies
+// each entry's own registry class policies when entries in one message use different classes.
+func (s *KeeperTestSuite) TestRegistryBulkUpdate_ResolvesPoliciesPerRegistryClass() {
+	require := s.Require()
+	controllerRole := types.RegistryRole_REGISTRY_ROLE_CONTROLLER
+	classKey := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	paramsKey := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: "test-nft-id-2"}
+	require.NoError(s.nftKeeper.Mint(s.ctx, nft.NFT{ClassId: paramsKey.AssetClassId, Id: paramsKey.NftId}, s.user1Addr))
+
+	// The params require the incoming controller to sign; the registry class has no CONTROLLER
+	// policy, so the NFT owner may change it alone.
+	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
+		RoleAuthorizations: types.ControllerRoleAuthorizations(),
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "owner-managed",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      s.user1,
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, classKey, []types.RolesEntry{
+		{Role: controllerRole, Addresses: []string{s.user1}},
+	}, "owner-managed"))
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, paramsKey, []types.RolesEntry{
+		{Role: controllerRole, Addresses: []string{s.user1}},
+	}, ""))
+
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	transfer := func(key *types.RegistryKey, registryClassID string) types.RegistryEntry {
+		return types.RegistryEntry{
+			Key:             key,
+			Roles:           []types.RolesEntry{{Role: controllerRole, Addresses: []string{s.user2}}},
+			RegistryClassId: registryClassID,
+		}
+	}
+
+	err := s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer:  s.user1,
+			Entries: []types.RegistryEntry{transfer(classKey, "owner-managed"), transfer(paramsKey, "")},
+		})
+		return err
+	})
+	require.ErrorContains(err, "[1] unauthorized update for role CONTROLLER",
+		"the second entry must be checked against the params policy, not the first entry's class")
+
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer:  s.user1,
+			Entries: []types.RegistryEntry{transfer(classKey, "owner-managed")},
+		})
+		return err
+	}))
+	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, classKey)
+	require.NoError(err)
+	require.Equal([]string{s.user2}, entry.GetRoleAddrs(controllerRole))
+}
+
 // TestDeleteRegistry_ClearsPendingRoleChanges verifies that DeleteRegistry removes any pending
 // role change records for the deleted entry so stale approvals cannot be replayed after
 // re-registration.
