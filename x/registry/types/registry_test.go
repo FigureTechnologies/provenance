@@ -265,6 +265,40 @@ func TestRegistryEntry_Validate(t *testing.T) {
 			},
 			expErr: "",
 		},
+		{
+			name: "valid registry class id",
+			entry: &types.RegistryEntry{
+				Key: &types.RegistryKey{
+					AssetClassId: "test-class",
+					NftId:        "test-nft",
+				},
+				Roles: []types.RolesEntry{
+					{
+						Role:      types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
+						Addresses: []string{validAddr},
+					},
+				},
+				RegistryClassId: strings.Repeat("r", types.MaxLenRegistryClassID),
+			},
+			expErr: "",
+		},
+		{
+			name: "registry class id too long",
+			entry: &types.RegistryEntry{
+				Key: &types.RegistryKey{
+					AssetClassId: "test-class",
+					NftId:        "test-nft",
+				},
+				Roles: []types.RolesEntry{
+					{
+						Role:      types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
+						Addresses: []string{validAddr},
+					},
+				},
+				RegistryClassId: strings.Repeat("r", types.MaxLenRegistryClassID+1),
+			},
+			expErr: "registry_class_id: must be between 1 and 128 characters",
+		},
 	}
 
 	for _, tc := range tests {

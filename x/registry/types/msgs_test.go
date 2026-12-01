@@ -1,6 +1,7 @@
 package types_test
 
 import (
+	"strings"
 	"testing"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -17,6 +18,8 @@ func TestAllMsgsGetSigners(t *testing.T) {
 		func(signer string) sdk.Msg { return &MsgRegistryBulkUpdate{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgProposeRoleChange{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgApproveRoleChange{Signer: signer} },
+		func(signer string) sdk.Msg { return &MsgCancelRoleChange{Signer: signer} },
+		func(signer string) sdk.Msg { return &MsgAssociateRegistryClass{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgGrantRole{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgRevokeRole{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgSetRoles{Signer: signer} },
@@ -209,11 +212,94 @@ func TestMsgApproveRoleChange_ValidateBasic(t *testing.T) {
 		{name: "empty signer", msg: MsgApproveRoleChange{Signer: "", ChangeId: "abc123"}, exp: "invalid signer: empty address"},
 		{name: "bad signer", msg: MsgApproveRoleChange{Signer: "bad", ChangeId: "abc123"}, exp: "invalid signer: decoding bech32"},
 		{name: "empty change_id", msg: MsgApproveRoleChange{Signer: validAddr, ChangeId: ""}, exp: "invalid change_id: change_id is required"},
+		{name: "max length change_id", msg: MsgApproveRoleChange{Signer: validAddr, ChangeId: strings.Repeat("a", MaxLenPendingRoleChangeID)}},
+		{name: "change_id too long", msg: MsgApproveRoleChange{Signer: validAddr, ChangeId: strings.Repeat("a", MaxLenPendingRoleChangeID+1)}, exp: "invalid change_id: must be between 1 and 64 characters"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.msg.ValidateBasic()
+			if tc.exp == "" {
+				assertions.RequireErrorContents(t, err, nil)
+			} else {
+				assertions.RequireErrorContents(t, err, []string{tc.exp})
+			}
+		})
+	}
+}
+
+func TestMsgCancelRoleChange_ValidateBasic(t *testing.T) {
+	validAddr := sdk.AccAddress("cancel_signer__________").String()
+
+	tests := []struct {
+		name string
+		msg  MsgCancelRoleChange
+		exp  string
+	}{
+		{name: "valid", msg: MsgCancelRoleChange{Signer: validAddr, ChangeId: "abc123"}},
+		{name: "bad signer", msg: MsgCancelRoleChange{Signer: "bad", ChangeId: "abc123"}, exp: "invalid signer: decoding bech32"},
+		{name: "empty change_id", msg: MsgCancelRoleChange{Signer: validAddr, ChangeId: ""}, exp: "invalid change_id: change_id is required"},
+		{name: "max length change_id", msg: MsgCancelRoleChange{Signer: validAddr, ChangeId: strings.Repeat("a", MaxLenPendingRoleChangeID)}},
+		{name: "change_id too long", msg: MsgCancelRoleChange{Signer: validAddr, ChangeId: strings.Repeat("a", MaxLenPendingRoleChangeID+1)}, exp: "invalid change_id: must be between 1 and 64 characters"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.msg.ValidateBasic()
+			if tc.exp == "" {
+				assertions.RequireErrorContents(t, err, nil)
+			} else {
+				assertions.RequireErrorContents(t, err, []string{tc.exp})
+			}
+		})
+	}
+}
+
+func TestMsgAssociateRegistryClass_ValidateBasic(t *testing.T) {
+	validAddr := sdk.AccAddress("assoc_signer___________").String()
+	validKey := &RegistryKey{AssetClassId: "aclass", NftId: "nft1"}
+
+	tests := []struct {
+		name string
+		msg  MsgAssociateRegistryClass
+		exp  string
+	}{
+		{name: "valid", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: "rclass"}},
+		{name: "bad signer", msg: MsgAssociateRegistryClass{Signer: "bad", Key: validKey, RegistryClassId: "rclass"}, exp: "invalid signer: decoding bech32"},
+		{name: "nil key", msg: MsgAssociateRegistryClass{Signer: validAddr, RegistryClassId: "rclass"}, exp: "invalid key: key is required"},
+		{name: "invalid key", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: &RegistryKey{AssetClassId: "aclass"}, RegistryClassId: "rclass"}, exp: "invalid key: nft id"},
+		{name: "empty registry_class_id", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey}, exp: "invalid registry_class_id: registry_class_id is required"},
+		{name: "max length registry_class_id", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: strings.Repeat("r", MaxLenRegistryClassID)}},
+		{name: "registry_class_id too long", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: strings.Repeat("r", MaxLenRegistryClassID+1)}, exp: "invalid registry_class_id: must be between 1 and 128 characters"},
+		{name: "registry_class_id with invalid characters", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: "r_class"}, exp: "invalid registry_class_id: \"r_class\" must only contain alphanumeric"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.msg.ValidateBasic()
+			if tc.exp == "" {
+				assertions.RequireErrorContents(t, err, nil)
+			} else {
+				assertions.RequireErrorContents(t, err, []string{tc.exp})
+			}
+		})
+	}
+}
+
+func TestQueryPendingRoleChangeRequest_Validate(t *testing.T) {
+	tests := []struct {
+		name string
+		req  QueryPendingRoleChangeRequest
+		exp  string
+	}{
+		{name: "valid", req: QueryPendingRoleChangeRequest{Id: "abc123"}},
+		{name: "empty id", req: QueryPendingRoleChangeRequest{}, exp: "invalid id: id cannot be empty"},
+		{name: "id too long", req: QueryPendingRoleChangeRequest{Id: strings.Repeat("a", MaxLenPendingRoleChangeID+1)}, exp: "invalid id: must be between 1 and 64 characters"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.req.Validate()
 			if tc.exp == "" {
 				assertions.RequireErrorContents(t, err, nil)
 			} else {
@@ -317,4 +403,14 @@ func TestQueryValidateRoleChangeRequest_Validate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidatePendingRoleChangeID_GeneratedID(t *testing.T) {
+	key := &RegistryKey{AssetClassId: strings.Repeat("c", MaxLenAssetClassID), NftId: strings.Repeat("n", MaxLenNFTID)}
+	updates := []RoleUpdate{{Role: RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{sdk.AccAddress("controller__________").String()}}}
+	id := NewPendingRoleChangeID(key, updates)
+	if len(id) != MaxLenPendingRoleChangeID {
+		t.Fatalf("generated id length = %d, expected %d", len(id), MaxLenPendingRoleChangeID)
+	}
+	assertions.RequireErrorContents(t, ValidatePendingRoleChangeID(id), nil)
 }

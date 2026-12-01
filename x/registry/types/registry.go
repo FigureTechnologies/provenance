@@ -95,6 +95,13 @@ func (m *RegistryEntry) Validate() error {
 		}
 	}
 
+	// registry_class_id is optional; validate format only when set.
+	if m.RegistryClassId != "" {
+		if err := ValidateRegistryClassID(m.RegistryClassId); err != nil {
+			errs = append(errs, fmt.Errorf("registry_class_id: %w", err))
+		}
+	}
+
 	return errors.Join(errs...)
 }
 

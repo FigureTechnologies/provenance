@@ -17,6 +17,8 @@ var AllRequestMsgs = []sdk.Msg{
 	(*MsgSetRoles)(nil),
 	(*MsgProposeRoleChange)(nil),
 	(*MsgApproveRoleChange)(nil),
+	(*MsgCancelRoleChange)(nil),
+	(*MsgAssociateRegistryClass)(nil),
 	(*MsgCreateRegistryClass)(nil),
 	(*MsgUpdateRegistryClassRoleAuthorization)(nil),
 	(*MsgUpdateParams)(nil),
@@ -172,6 +174,8 @@ func (m MsgApproveRoleChange) ValidateBasic() error {
 
 	if len(m.ChangeId) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("change_id", "change_id is required"))
+	} else if err := ValidatePendingRoleChangeID(m.ChangeId); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("change_id", "%s", err))
 	}
 
 	return errors.Join(errs...)
@@ -186,6 +190,8 @@ func (m MsgCancelRoleChange) ValidateBasic() error {
 
 	if len(m.ChangeId) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("change_id", "change_id is required"))
+	} else if err := ValidatePendingRoleChangeID(m.ChangeId); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("change_id", "%s", err))
 	}
 
 	return errors.Join(errs...)
@@ -200,10 +206,14 @@ func (m MsgAssociateRegistryClass) ValidateBasic() error {
 
 	if m.Key == nil {
 		errs = append(errs, NewErrCodeInvalidField("key", "key is required"))
+	} else if err := m.Key.Validate(); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("key", "%s", err))
 	}
 
 	if len(m.RegistryClassId) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("registry_class_id", "registry_class_id is required"))
+	} else if err := ValidateRegistryClassID(m.RegistryClassId); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("registry_class_id", "%s", err))
 	}
 
 	return errors.Join(errs...)
@@ -363,6 +373,9 @@ func (m QueryHasRoleRequest) Validate() error {
 func (m QueryPendingRoleChangeRequest) Validate() error {
 	if len(m.Id) == 0 {
 		return NewErrCodeInvalidField("id", "id cannot be empty")
+	}
+	if err := ValidatePendingRoleChangeID(m.Id); err != nil {
+		return NewErrCodeInvalidField("id", "%v", err)
 	}
 	return nil
 }
