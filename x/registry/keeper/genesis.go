@@ -15,7 +15,7 @@ func (k Keeper) InitGenesis(ctx context.Context, state *types.GenesisState) {
 		}
 	}
 	for _, change := range state.PendingRoleChanges {
-		if err := k.PendingRoleChanges.Set(ctx, change.Id, change); err != nil {
+		if err := k.SetPendingRoleChange(ctx, change); err != nil {
 			panic(err) // Genesis should not fail
 		}
 	}

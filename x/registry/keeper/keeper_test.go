@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/x/nft"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -1006,113 +1007,232 @@ func (s *KeeperTestSuite) TestCancelRoleChange() {
 	require.Nil(change, "pending change must not exist after cancellation")
 }
 
-// TestPendingRoleChange_Expiry verifies that approvals on an expired pending change are rejected
-// and the expired record is cleaned up.
-func (s *KeeperTestSuite) TestPendingRoleChange_Expiry() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
+// runTx runs fn against a cached copy of the suite context and keeps its writes only if fn
+// succeeds, mirroring how the SDK discards all state changes from a failed transaction.
+func (s *KeeperTestSuite) runTx(fn func(ctx sdk.Context) error) error {
+	cacheCtx, write := s.ctx.CacheContext()
+	err := fn(cacheCtx)
+	if err == nil {
+		write()
 	}
-	require := s.Require()
-
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations:   types.ControllerRoleAuthorizations(),
-		PendingChangeExpiry:  time.Hour,
-	}))
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	changeID, applied, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err)
-	require.False(applied)
-
-	// Advance block time past the expiry.
-	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(2 * time.Hour))
-
-	// Approval after expiry must be rejected and the record removed.
-	_, err = s.app.RegistryKeeper.ApproveRoleChange(s.ctx, s.user2, changeID)
-	require.Error(err, "approving an expired change must fail")
-	require.Contains(err.Error(), "pending role change not found")
-
-	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
-	require.NoError(err)
-	require.Nil(change, "expired change must be removed on failed approval")
-
-	// After expiry cleans up via ApproveRoleChange, a new proposal must succeed.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err, "new proposal must be accepted after expired record is cleaned up")
+	return err
 }
 
-// TestPendingRoleChange_ExpiredBlocksProposal verifies that an expired pending change is cleaned
-// up eagerly when a new proposal is made, instead of blocking it indefinitely.
-func (s *KeeperTestSuite) TestPendingRoleChange_ExpiredBlocksProposal() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
-	}
-	require := s.Require()
-
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations:  types.ControllerRoleAuthorizations(),
-		PendingChangeExpiry: time.Hour,
-	}))
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	// First proposal leaves a pending change that will expire.
-	_, _, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err)
-
-	// Advance past expiry.
-	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(2 * time.Hour))
-
-	// A new proposal with different role updates must succeed: the expired record is cleaned up
-	// eagerly rather than blocking the new proposal.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	})
-	require.NoError(err, "proposal must succeed after expired pending change is cleaned up")
-}
-
-// TestPendingRoleChange_ExpiryBypassViaPropose verifies that MsgProposeRoleChange also enforces
-// expiry when reusing an existing pending record, preventing the expiry from being bypassed.
-func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
-	}
-	require := s.Require()
-
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations:  types.ControllerRoleAuthorizations(),
-		PendingChangeExpiry: time.Hour,
-	}))
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	// Propose a change; user2 has not yet co-signed.
+// setupExpiringControllerChange installs the CONTROLLER policy with a one hour pending change
+// expiry, registers the suite NFT with user1 as CONTROLLER, has user1 propose a transfer to user2
+// (which also needs user2's approval), and advances the block time past the expiry.
+func (s *KeeperTestSuite) setupExpiringControllerChange() (*types.RegistryKey, []types.RoleUpdate, string) {
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
 	roleUpdates := []types.RoleUpdate{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
 	}
-	_, _, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, roleUpdates)
-	require.NoError(err)
+	s.Require().NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
+		RoleAuthorizations:  types.ControllerRoleAuthorizations(),
+		PendingChangeExpiry: time.Hour,
+	}))
+	s.Require().NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+	}, ""))
 
-	// Advance past expiry.
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	var changeID string
+	s.Require().NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
+		if err == nil {
+			s.Require().False(resp.Applied)
+			changeID = resp.ChangeId
+		}
+		return err
+	}))
+
 	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(2 * time.Hour))
+	return key, roleUpdates, changeID
+}
 
-	// Attempting to co-approve via ProposeRoleChange (same change ID) must also be rejected.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user2, key, roleUpdates)
-	require.Error(err, "propose co-approval on expired change must fail")
-	require.Contains(err.Error(), "pending role change not found")
+// expirationIndexIDs returns the change ids in the pending role change expiration index.
+func (s *KeeperTestSuite) expirationIndexIDs() []string {
+	var ids []string
+	err := s.app.RegistryKeeper.PendingRoleChangeExpirations.Walk(s.ctx, nil, func(key collections.Pair[int64, string]) (bool, error) {
+		ids = append(ids, key.K2())
+		return false, nil
+	})
+	s.Require().NoError(err)
+	return ids
+}
+
+// TestPendingRoleChange_Expiry verifies that approving an expired pending change that has not been
+// pruned yet is rejected without recording the approval or applying the change, and that BeginBlock
+// then prunes it.
+func (s *KeeperTestSuite) TestPendingRoleChange_Expiry() {
+	require := s.Require()
+	key, roleUpdates, changeID := s.setupExpiringControllerChange()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	err := s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
+		return err
+	})
+	require.ErrorContains(err, "pending role change not found", "approving an expired change must fail")
+	require.ErrorContains(err, "(expired)")
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.NotNil(change, "a failed approval cannot remove the expired change")
+	require.Equal([]string{s.user1}, change.Approvals, "the approval must not be recorded")
+	hasRole, err := s.app.RegistryKeeper.HasRole(s.ctx, key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER, s.user1)
+	require.NoError(err)
+	require.True(hasRole, "an expired change must not be applied")
+
+	require.NoError(s.app.RegistryKeeper.BeginBlocker(s.ctx))
+	change, err = s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.Nil(change, "BeginBlock must prune the expired change")
+	require.Empty(s.expirationIndexIDs(), "BeginBlock must remove the expiration index entry")
+
+	// The same role updates can be proposed again.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
+		return err
+	}), "new proposal must be accepted after the expired record is pruned")
+}
+
+// TestPendingRoleChange_ExpiredBlocksProposal verifies that an expired pending change that has not
+// been pruned yet is removed when a different change is proposed for the same NFT, instead of
+// blocking it.
+func (s *KeeperTestSuite) TestPendingRoleChange_ExpiredBlocksProposal() {
+	require := s.Require()
+	key, _, oldID := s.setupExpiringControllerChange()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	var newID string
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{
+			Signer:      s.user1,
+			Key:         key,
+			RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1, s.user2}}},
+		})
+		if err == nil {
+			newID = resp.ChangeId
+		}
+		return err
+	}), "proposal must succeed after the expired pending change is removed")
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, oldID)
+	require.NoError(err)
+	require.Nil(change, "expired change must be removed after the transaction")
+	require.Equal([]string{newID}, s.expirationIndexIDs(), "only the new change must remain in the expiration index")
+}
+
+// TestPendingRoleChange_ExpiryBypassViaPropose verifies that proposing the same role updates as an
+// expired pending change that has not been pruned yet replaces it with a new pending change.
+// Approvals recorded before the expiry are discarded, so the expiry cannot be bypassed by
+// co-approving through MsgProposeRoleChange.
+func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
+	require := s.Require()
+	key, roleUpdates, changeID := s.setupExpiringControllerChange()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	// user2 proposes the same change. Without user1's expired approval, the policy is not satisfied.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user2, Key: key, RoleUpdates: roleUpdates})
+		if err == nil {
+			require.Equal(changeID, resp.ChangeId)
+			require.False(resp.Applied, "approvals from the expired change must not be used")
+		}
+		return err
+	}))
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.NotNil(change)
+	require.Equal(s.user2, change.Proposer)
+	require.Equal([]string{s.user2}, change.Approvals)
+	require.Equal(s.ctx.BlockTime().Add(time.Hour), change.ExpiresAt, "the new pending change must have a new expiry")
+	require.Equal([]string{changeID}, s.expirationIndexIDs(), "the old expiration index entry must be replaced")
+
+	// BeginBlock must not prune the new, unexpired change.
+	require.NoError(s.app.RegistryKeeper.BeginBlocker(s.ctx))
+	change, err = s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.NotNil(change, "an unexpired change must not be pruned")
+
+	// user1 approves the new pending change, which now satisfies the policy.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user1, ChangeId: changeID})
+		if err == nil {
+			require.True(resp.Applied)
+		}
+		return err
+	}))
+	hasRole, err := s.app.RegistryKeeper.HasRole(s.ctx, key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER, s.user2)
+	require.NoError(err)
+	require.True(hasRole)
+	require.Empty(s.expirationIndexIDs(), "applying a change must remove its expiration index entry")
+}
+
+// TestPruneExpiredPendingRoleChanges verifies that pruning removes only changes whose expiry is at
+// or before the block time, honors the limit, emits EventRoleChangeExpired, and keeps the expiration
+// index in sync.
+func (s *KeeperTestSuite) TestPruneExpiredPendingRoleChanges() {
+	require := s.Require()
+	k := s.app.RegistryKeeper
+	now := s.ctx.BlockTime()
+
+	newChange := func(id string, expiresAt time.Time) types.PendingRoleChange {
+		return types.PendingRoleChange{
+			Id:       id,
+			Key:      &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: id},
+			Proposer: s.user1,
+			RoleUpdates: []types.RoleUpdate{
+				{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
+			},
+			ExpiresAt: expiresAt,
+		}
+	}
+	for _, change := range []types.PendingRoleChange{
+		newChange("expired-a", now.Add(-2*time.Hour)),
+		newChange("expired-b", now.Add(-time.Hour)),
+		newChange("expires-now", now),
+		newChange("future", now.Add(time.Nanosecond)),
+		newChange("no-expiry", time.Time{}),
+	} {
+		require.NoError(k.SetPendingRoleChange(s.ctx, change))
+	}
+	require.ElementsMatch([]string{"expired-a", "expired-b", "expires-now", "future"}, s.expirationIndexIDs(),
+		"only changes with an expiry are indexed")
+
+	exists := func(id string) bool {
+		change, err := k.GetPendingRoleChange(s.ctx, id)
+		require.NoError(err)
+		return change != nil
+	}
+
+	// A limit of 2 prunes the two earliest expirations.
+	ctx := s.ctx.WithEventManager(sdk.NewEventManager())
+	pruned, err := k.PruneExpiredPendingRoleChanges(ctx, 2)
+	require.NoError(err)
+	require.Equal(2, pruned)
+	require.False(exists("expired-a"))
+	require.False(exists("expired-b"))
+	require.True(exists("expires-now"))
+	expEvents := sdk.Events{}
+	for _, id := range []string{"expired-a", "expired-b"} {
+		ev, err := sdk.TypedEventToEvent(types.NewEventRoleChangeExpired(id))
+		require.NoError(err)
+		expEvents = append(expEvents, ev)
+	}
+	require.Equal(expEvents, ctx.EventManager().Events())
+
+	// BeginBlock prunes the rest of the expired changes.
+	require.NoError(k.BeginBlocker(s.ctx))
+	require.False(exists("expires-now"), "a change expiring at the block time is expired")
+	require.True(exists("future"))
+	require.True(exists("no-expiry"))
+	require.Equal([]string{"future"}, s.expirationIndexIDs())
+
+	// Removing a change also removes its expiration index entry.
+	require.NoError(k.RemovePendingRoleChange(s.ctx, "future"))
+	require.Empty(s.expirationIndexIDs())
 }
 
 func (s *KeeperTestSuite) TestRegisterNFTMsgServer() {

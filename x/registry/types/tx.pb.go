@@ -1002,19 +1002,18 @@ var xxx_messageInfo_MsgCancelRoleChangeResponse proto.InternalMessageInfo
 // entry without modifying any roles. This is the upgrade path from legacy (no-class) registration
 // to class-governed authorization.
 //
-// Authorization priority:
-//  1. CONTROLLER: if the entry has a CONTROLLER role set, the signer must be one of those
-//     controllers.
-//  2. Scope data owner: if the NFT is a Provenance Metadata Scope, the signer must be one of
-//     the scope's data-owner parties.
-//  3. NFT owner: for all other NFTs with no controller set, the signer must own the NFT.
+// Authorization: the signer must satisfy at least one of the following — neither takes precedence:
+//   - CONTROLLER: the signer is one of the entry's CONTROLLER role addresses.
+//   - Scope data owner: if the NFT is a Provenance Metadata Scope, the signer is one of the
+//     scope's data-owner parties.
+//   - NFT owner: for all other NFTs, the signer owns the NFT.
 type MsgAssociateRegistryClass struct {
 	// signer is the address authorizing this association.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key identifies the existing registry entry to update.
 	Key *RegistryKey `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
-	// registry_class_id is the ID of the registry class to associate. Pass an empty string to
-	// remove the current association and fall back to module-level authorization.
+	// registry_class_id is the ID of the registry class to associate. Must be non-empty; the
+	// referenced class must exist and its asset_class_id must match the entry's asset_class_id.
 	RegistryClassId string `protobuf:"bytes,3,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
 }
 
