@@ -835,6 +835,43 @@ func (s *KeeperTestSuite) TestUnregisterNFT_RequiresControllerSignature() {
 	require.Nil(entry, "registry entry must be gone after controller unregistration")
 }
 
+// TestUnregisterNFT_RequiresRegistryClassMaintainer verifies that only the registry class
+// maintainer may unregister an entry that has a registry class, even if the NFT owner or a
+// controller signs.
+func (s *KeeperTestSuite) TestUnregisterNFT_RequiresRegistryClassMaintainer() {
+	key := &types.RegistryKey{
+		AssetClassId: s.validNFTClass.Id,
+		NftId:        s.validNFT.Id,
+	}
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	// user1 owns the NFT and is its CONTROLLER; user2 maintains the registry class.
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "maintained-class",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      s.user2,
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+	}, "maintained-class"))
+
+	_, err := msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
+	require.ErrorContains(err, `signer "`+s.user1+`" is not the maintainer of registry class "maintained-class"`,
+		"the NFT owner and controller must be rejected")
+
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
+	require.NoError(err, "the registry class maintainer must be able to unregister")
+
+	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
+	require.NoError(err)
+	require.Nil(entry, "registry entry must be gone after maintainer unregistration")
+
+	// Unregistering an entry that does not exist fails.
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
+	require.ErrorContains(err, "registry not found")
+}
+
 // TestRegistryBulkUpdate_EnforcesRolePolicies verifies that RegistryBulkUpdate validates role
 // changes through the authorization engine when updating existing entries, so it cannot bypass the
 // same multi-party policies enforced by GrantRole / RevokeRole / SetRoles.

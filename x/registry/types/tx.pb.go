@@ -384,7 +384,9 @@ var xxx_messageInfo_MsgRevokeRoleResponse proto.InternalMessageInfo
 // This message removes the entire registry entry for the specified key.
 type MsgUnregisterNFT struct {
 	// signer is the address that is authorized to unregister NFTs.
-	// This address must have the appropriate permissions to remove registry entries.
+	// If the entry has a registry class, the signer must be that class's maintainer. Otherwise, if
+	// the entry has a CONTROLLER, the signer must be one of the controllers. Otherwise, the signer
+	// must own the NFT.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key is the registry key to remove.
 	// This identifies the specific registry entry to delete.

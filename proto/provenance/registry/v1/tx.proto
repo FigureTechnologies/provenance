@@ -165,7 +165,9 @@ message MsgUnregisterNFT {
   option (cosmos.msg.v1.signer) = "signer";
 
   // signer is the address that is authorized to unregister NFTs.
-  // This address must have the appropriate permissions to remove registry entries.
+  // If the entry has a registry class, the signer must be that class's maintainer. Otherwise, if
+  // the entry has a CONTROLLER, the signer must be one of the controllers. Otherwise, the signer
+  // must own the NFT.
   string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 
   // key is the registry key to remove.

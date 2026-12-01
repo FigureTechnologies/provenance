@@ -310,26 +310,12 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 	if err != nil {
 		return nil, fmt.Errorf("could not get registry entry: %w", err)
 	}
+	if entry == nil {
+		return nil, types.NewErrCodeRegistryNotFound(msg.Key.String())
+	}
 
-	// If a CONTROLLER is set, the CONTROLLER must sign. This prevents an NFT owner from bypassing
-	// multi-party role policies by unregistering and re-registering with new roles. The controller
-	// does not need to own the NFT — the controller role is authoritative for this action when set.
-	// If no controller is set, fall back to NFT-ownership authorization.
-	if entry != nil {
-		controllers := entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER)
-		if len(controllers) > 0 {
-			if !slices.Contains(controllers, msg.Signer) {
-				return nil, types.NewErrCodeUnauthorized("signer is not the controller")
-			}
-		} else {
-			if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-			return nil, err
-		}
+	if err = k.validateUnregisterSigner(ctx, entry, msg.Signer); err != nil {
+		return nil, err
 	}
 
 	if err := k.DeleteRegistry(ctx, msg.Key); err != nil {
@@ -337,6 +323,42 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 	}
 
 	return &types.MsgUnregisterNFTResponse{}, nil
+}
+
+// validateUnregisterSigner checks that signer may unregister the entry. Unregistering removes every
+// role at once, so an NFT owner could otherwise bypass multi-party role policies by unregistering and
+// re-registering with new roles.
+//
+//   - If the entry has a registry class, only that class's maintainer may unregister it.
+//   - Otherwise, if a CONTROLLER is set, the signer must be a controller. The controller does not
+//     need to own the NFT.
+//   - Otherwise, the signer must own the NFT.
+func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.RegistryEntry, signer string) error {
+	if entry.RegistryClassId != "" {
+		class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+		if err != nil {
+			return fmt.Errorf("could not get registry class %q: %w", entry.RegistryClassId, err)
+		}
+		if class == nil {
+			// Fail closed rather than fall back to a weaker check.
+			return types.NewErrCodeRegistryClassNotFound(entry.RegistryClassId)
+		}
+		if signer != class.Maintainer {
+			return types.NewErrCodeUnauthorized(
+				fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, entry.RegistryClassId),
+			)
+		}
+		return nil
+	}
+
+	if controllers := entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER); len(controllers) > 0 {
+		if !slices.Contains(controllers, signer) {
+			return types.NewErrCodeUnauthorized("signer is not the controller")
+		}
+		return nil
+	}
+
+	return k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, signer)
 }
 
 // These are addresses with special access to the RegistryBulkUpdate endpoint.
