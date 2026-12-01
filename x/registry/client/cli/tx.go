@@ -11,6 +11,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/client/flags"
 	"github.com/cosmos/cosmos-sdk/client/tx"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	govcli "github.com/cosmos/cosmos-sdk/x/gov/client/cli"
 
 	"github.com/provenance-io/provenance/internal/provcli"
@@ -459,9 +460,13 @@ func parseRoleUpdates(args []string) ([]types.RoleUpdate, error) {
 		if trimmed := strings.TrimSpace(addrCSV); trimmed != "" {
 			for _, addr := range strings.Split(trimmed, ",") {
 				addr = strings.TrimSpace(addr)
-				if addr != "" {
-					addresses = append(addresses, addr)
+				if addr == "" {
+					continue
 				}
+				if _, err := sdk.AccAddressFromBech32(addr); err != nil {
+					return nil, fmt.Errorf("invalid address %q in role update %q: %w", addr, arg, err)
+				}
+				addresses = append(addresses, addr)
 			}
 		}
 
