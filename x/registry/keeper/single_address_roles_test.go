@@ -161,3 +161,54 @@ func (s *KeeperTestSuite) TestSingleAddressRoles_AssociateRegistryClass() {
 	require.NoError(err)
 	require.Empty(entry.RegistryClassId, "the registry class must not be associated")
 }
+
+// TestRoleChangeThatCanNeverApply verifies that ProposeRoleChange rejects a change no set of approvals
+// could authorize, and that ApproveRoleChange reports a pending change that can no longer be applied
+// instead of silently recording the approval.
+func (s *KeeperTestSuite) TestRoleChangeThatCanNeverApply() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	key := s.setupSingleAddressClass()
+	controller, servicer, newServicer := s.user2, genAddr(), genAddr()
+
+	// Without a CONTROLLER, the REQUIRED_ALL requirement can never be met.
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{servicer}},
+	}, singleAddressClassID))
+	replace := []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{newServicer}}}
+	err := s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: servicer, Key: key, RoleUpdates: replace})
+		return err
+	})
+	require.ErrorContains(err, "the change to role SERVICER can never be approved")
+	require.ErrorContains(err, "required role resolved to no addresses")
+
+	// With a CONTROLLER, the change can be proposed.
+	require.NoError(s.app.RegistryKeeper.SetRoles(s.ctx, key, []types.RoleUpdate{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+	}))
+	var changeID string
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: controller, Key: key, RoleUpdates: replace})
+		if err == nil {
+			changeID = resp.ChangeId
+		}
+		return err
+	}))
+
+	// The CONTROLLER is then removed, so the pending change can no longer be applied.
+	require.NoError(s.app.RegistryKeeper.SetRoles(s.ctx, key, []types.RoleUpdate{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER},
+	}))
+	err = s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: servicer, ChangeId: changeID})
+		return err
+	})
+	require.ErrorContains(err, "pending role change "+changeID+" can no longer be applied")
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.NotNil(change)
+	require.Equal([]string{controller}, change.Approvals, "the failed approval must not be recorded")
+	s.requireServicers(key, servicer)
+}

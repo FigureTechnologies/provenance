@@ -3,6 +3,8 @@ package keeper
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 
 	"cosmossdk.io/collections"
@@ -197,9 +199,8 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 		change = nil
 	}
 
-	// Reject a change that would leave a single-address role with several addresses.
-	desired := withRoleUpdates(*entry, roleUpdates)
-	if err = k.validateSingleAddressRoles(ctx, &desired); err != nil {
+	// Reject a change that could never be applied, so approvals cannot accumulate on it.
+	if err = k.validateRoleChangeCanApply(ctx, entry, roleUpdates); err != nil {
 		return "", false, err
 	}
 
@@ -285,7 +286,50 @@ func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID
 		return false, types.NewErrCodeRegistryNotFound(change.Key.String())
 	}
 
+	/*
+	 * The entry may have changed since the proposal so that the change can no longer be applied.
+	 * Report that instead of silently recording an approval that can never take effect. The change
+	 * stays pending until its proposer cancels it or it expires.
+	 */
+	if err = k.validateRoleChangeCanApply(ctx, entry, change.RoleUpdates); err != nil {
+		return false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
+	}
+
 	return k.recordApprovalAndMaybeApply(ctx, entry, change, approver)
+}
+
+// validateRoleChangeCanApply returns an error if the role updates could never be applied to the entry,
+// no matter who approves them: either the resulting entry would have more than one address in a role
+// its policies read with ASSIGNMENT_CURRENT, or some affected role's policy cannot be satisfied even
+// if every address the policy references approves.
+func (k Keeper) validateRoleChangeCanApply(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate) error {
+	desired := withRoleUpdates(*entry, roleUpdates)
+	if err := k.validateSingleAddressRoles(ctx, &desired); err != nil {
+		return err
+	}
+
+	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+	if err != nil {
+		return err
+	}
+	for _, update := range roleUpdates {
+		roleAuth, ok := roleAuths[update.Role]
+		if !ok {
+			if len(k.GetNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId)) == 0 {
+				return types.NewErrCodeUnauthorized(
+					"role " + update.Role.ShortString() + " has no authorization policy and the NFT has no owner to approve the change",
+				)
+			}
+			continue
+		}
+
+		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
+		approvers := slices.Sorted(maps.Keys(k.CollectPolicyApprovers(ctx, roleAuth, entry, newAddrs)))
+		if err = k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, approvers); err != nil {
+			return fmt.Errorf("the change to role %s can never be approved: %w", update.Role.ShortString(), err)
+		}
+	}
+	return nil
 }
 
 // recordApprovalAndMaybeApply adds approver to the change's approval set, evaluates the role's
