@@ -1,6 +1,8 @@
 package keeper
 
 import (
+	"cosmossdk.io/collections"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 
@@ -15,13 +17,15 @@ func (k Keeper) InitGenesis(ctx sdk.Context, data *types.GenesisState) {
 		panic(err)
 	}
 
-	// ensure our store contains references to any marker accounts in auth genesis
-	store := ctx.KVStore(k.storeKey)
+	// ensure our store contains references to any marker accounts in auth genesis.
+	// SetMarker also moves any permissions in the account's access list into the permissions store.
 	acc := k.authKeeper.GetAllAccounts(ctx)
 	for i := range acc {
 		if m, ok := acc[i].(types.MarkerAccountI); ok {
 			if err := m.Validate(); err == nil {
-				store.Set(types.MarkerStoreKey(m.GetAddress()), m.GetAddress())
+				if err := k.SetMarker(ctx, m); err != nil {
+					panic(err)
+				}
 			}
 		}
 	}
@@ -51,14 +55,12 @@ func (k Keeper) InitGenesis(ctx sdk.Context, data *types.GenesisState) {
 		k.AddSendDeny(ctx, markerAddr, denyAddress)
 	}
 	for _, mNavs := range data.NetAssetValues {
+		address := sdk.MustAccAddressFromBech32(mNavs.Address)
 		for _, nav := range mNavs.NetAssetValues {
 			navCopy := nav
-			bz, err := k.cdc.Marshal(&navCopy)
-			if err != nil {
+			if err := k.navs.Set(ctx, collections.Join(address, navCopy.Price.Denom), navCopy); err != nil {
 				panic(err)
 			}
-			address := sdk.MustAccAddressFromBech32(mNavs.Address)
-			store.Set(types.NetAssetValueKey(address, navCopy.Price.Denom), bz)
 		}
 	}
 }
@@ -70,6 +72,10 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (data *types.GenesisState) {
 
 	var markers []types.MarkerAccount
 	appendToMarkers := func(marker types.MarkerAccountI) bool {
+		accessList, err := k.GetMarkerAccessList(ctx, marker.GetAddress())
+		if err != nil {
+			panic(err)
+		}
 		markers = append(markers, types.MarkerAccount{
 			BaseAccount: &authtypes.BaseAccount{
 				Address:       marker.GetAddress().String(),
@@ -77,7 +83,7 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (data *types.GenesisState) {
 				Sequence:      0,
 			},
 			Manager:                marker.GetManager().String(),
-			AccessControl:          marker.GetAccessList(),
+			AccessControl:          accessList,
 			Status:                 marker.GetStatus(),
 			Denom:                  marker.GetDenom(),
 			Supply:                 marker.GetSupply().Amount,
@@ -86,18 +92,20 @@ func (k Keeper) ExportGenesis(ctx sdk.Context) (data *types.GenesisState) {
 			AllowGovernanceControl: marker.HasGovernanceEnabled(),
 			AllowForcedTransfer:    marker.AllowsForcedTransfer(),
 			RequiredAttributes:     marker.GetRequiredAttributes(),
+			RequireDepositAccess:   marker.RequiresDepositAccess(),
 		})
 		return false
 	}
 	k.IterateMarkers(ctx, appendToMarkers)
 
 	var denyAddresses []types.DenySendAddress
-	handleDenyList := func(key []byte) bool {
-		markerAddr, denyAddr := types.GetDenySendAddresses(key)
-		denyAddresses = append(denyAddresses, types.DenySendAddress{MarkerAddress: markerAddr.String(), DenyAddress: denyAddr.String()})
-		return false
-	}
-	k.IterateSendDeny(ctx, handleDenyList)
+	_ = k.denySend.Walk(ctx, nil, func(key collections.Pair[sdk.AccAddress, sdk.AccAddress], _ bool) (bool, error) {
+		denyAddresses = append(denyAddresses, types.DenySendAddress{
+			MarkerAddress: key.K1().String(),
+			DenyAddress:   key.K2().String(),
+		})
+		return false, nil
+	})
 
 	markerNetAssetValues := make([]types.MarkerNetAssetValues, len(markers))
 	for i := range markers {

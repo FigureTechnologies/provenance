@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"strings"
 
+	"cosmossdk.io/collections"
+	"cosmossdk.io/core/store"
 	"cosmossdk.io/log"
-	storetypes "cosmossdk.io/store/types"
 	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
 
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	distributiontypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	ibctypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 
@@ -62,10 +64,30 @@ type Keeper struct {
 	nameKeeper types.NameKeeper
 
 	// Key to access the key-value store from sdk.Context.
-	storeKey storetypes.StoreKey
-
+	storeService store.KVStoreService
+	schema       collections.Schema
 	// The codec for binary encoding/decoding.
 	cdc codec.BinaryCodec
+
+	// markers stores marker address index: key = AccAddress, value = raw address bytes.
+	// Key layout: [0x02][len(addr)][addr] → [addr_bytes]
+	markers collections.Map[sdk.AccAddress, []byte]
+
+	// denySend stores the send deny list: key = (markerAddr, denyAddr), value = sentinel.
+	// Key layout: [0x03][len(marker)][marker][len(deny)][deny] → []byte{}
+	denySend collections.Map[collections.Pair[sdk.AccAddress, sdk.AccAddress], bool]
+
+	// navs stores net asset values: key = (markerAddr, priceDenom), value = NetAssetValue.
+	// Key layout: [0x04][len(marker)][marker][denom] → proto(NetAssetValue)
+	navs collections.Map[collections.Pair[sdk.AccAddress, string], types.NetAssetValue]
+
+	// params stores module parameters as a singleton.
+	// Key layout: [0x05] → proto(Params)
+	params collections.Item[types.Params]
+
+	// markerPerms stores per-address marker permissions: key = (markerAddr, granteeAddr), value = permission list.
+	// Key layout: [0x06][len(marker)][marker][len(grantee)][grantee] → proto(MarkerPermissions)
+	markerPerms collections.Map[collections.Pair[sdk.AccAddress, sdk.AccAddress], types.MarkerPermissions]
 
 	// the signing authority for the gov proposals
 	authority string
@@ -75,6 +97,8 @@ type Keeper struct {
 	ibcTransferModuleAddr sdk.AccAddress
 
 	feeCollectorAddr sdk.AccAddress
+
+	distModuleAddr sdk.AccAddress
 
 	// Used to transfer the ibc marker
 	ibcTransferServer types.IbcTransferMsgServer
@@ -91,6 +115,9 @@ type Keeper struct {
 
 	// exchangeKeeper is an optional keeper for committing funds to exchange markets.
 	exchangeKeeper types.ExchangeKeeper
+
+	// feeDenom is the denom used to pay fees (should be the same as pioconfig.GetProvConfig().FeeDenom).
+	feeDenom string
 }
 
 // NewKeeper returns a marker keeper. It handles:
@@ -100,7 +127,7 @@ type Keeper struct {
 // CONTRACT: the parameter Subspace must have the param key table already initialized
 func NewKeeper(
 	cdc codec.BinaryCodec,
-	key storetypes.StoreKey,
+	storeService store.KVStoreService,
 	authKeeper types.AccountKeeper,
 	bankKeeper types.BankKeeper,
 	authzKeeper types.AuthzKeeper,
@@ -110,7 +137,13 @@ func NewKeeper(
 	ibcTransferServer types.IbcTransferMsgServer,
 	reqAttrBypassAddrs []sdk.AccAddress,
 	checker types.GroupChecker,
+	feeDenom string,
 ) Keeper {
+	addrCodec := types.MarkerAddrKeyCodec
+	pairAddrCodec := collections.PairKeyCodec(addrCodec, addrCodec)
+	navPairCodec := collections.PairKeyCodec(addrCodec, types.DenomStringKeyCodec)
+
+	sb := collections.NewSchemaBuilder(storeService)
 	rv := Keeper{
 		authKeeper:            authKeeper,
 		authzKeeper:           authzKeeper,
@@ -118,16 +151,58 @@ func NewKeeper(
 		feegrantKeeper:        feegrantKeeper,
 		attrKeeper:            attrKeeper,
 		nameKeeper:            nameKeeper,
-		storeKey:              key,
+		storeService:          storeService,
 		cdc:                   cdc,
 		authority:             authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		markerModuleAddr:      authtypes.NewModuleAddress(types.CoinPoolName),
 		ibcTransferModuleAddr: authtypes.NewModuleAddress(ibctypes.ModuleName),
 		feeCollectorAddr:      authtypes.NewModuleAddress(authtypes.FeeCollectorName),
+		distModuleAddr:        authtypes.NewModuleAddress(distributiontypes.ModuleName),
 		ibcTransferServer:     ibcTransferServer,
 		reqAttrBypassAddrs:    types.NewImmutableAccAddresses(reqAttrBypassAddrs),
 		groupChecker:          checker,
+		feeDenom:              feeDenom,
+
+		markers: collections.NewMap(
+			sb,
+			collections.NewPrefix(types.MarkerStoreKeyPrefix), // [0x02]
+			"markers",
+			addrCodec,
+			types.RawBytesValue,
+		),
+		denySend: collections.NewMap(
+			sb,
+			collections.NewPrefix(types.DenySendKeyPrefix), // [0x03]
+			"deny_send",
+			pairAddrCodec,
+			types.SentinelValue,
+		),
+		navs: collections.NewMap(
+			sb,
+			collections.NewPrefix(types.NetAssetValuePrefix), // [0x04]
+			"net_asset_values",
+			navPairCodec,
+			codec.CollValue[types.NetAssetValue](cdc),
+		),
+		params: collections.NewItem(
+			sb,
+			collections.NewPrefix(types.MarkerParamStoreKey), // [0x05]
+			"params",
+			codec.CollValue[types.Params](cdc),
+		),
+		markerPerms: collections.NewMap(
+			sb,
+			collections.NewPrefix(types.MarkerPermsKeyPrefix), // [0x06]
+			"marker_perms",
+			pairAddrCodec,
+			codec.CollValue[types.MarkerPermissions](cdc),
+		),
 	}
+	schema, err := sb.Build()
+	if err != nil {
+		panic(fmt.Errorf("marker: failed to build collections schema: %w", err))
+	}
+	rv.schema = schema
 	bankKeeper.AppendSendRestriction(rv.SendRestrictionFn)
 	return rv
 }
@@ -154,53 +229,117 @@ func (k Keeper) NewMarker(ctx sdk.Context, marker types.MarkerAccountI) types.Ma
 // GetMarker looks up a marker by a given address
 func (k Keeper) GetMarker(ctx sdk.Context, address sdk.AccAddress) (types.MarkerAccountI, error) {
 	mac := k.authKeeper.GetAccount(ctx, address)
-	if mac != nil {
-		macc, ok := mac.(types.MarkerAccountI)
-		if !ok {
-			return nil, fmt.Errorf("account at %s is not a marker account", address.String())
-		}
-		return macc, nil
+	if mac == nil {
+		return nil, nil
 	}
-	return nil, nil
+	macc, ok := mac.(*types.MarkerAccount)
+	if !ok {
+		return nil, fmt.Errorf("account at %s is not a marker account", address.String())
+	}
+	macc.AccessControl = nil
+	return macc, nil
 }
 
-// SetMarker sets a marker in the auth account store. Returns an error if the marker account is not valid.
+// GetMarkerOrNil looks up a marker by a given address, returning nil if there isn't one.
+// Unlike GetMarker, a non-marker account at the address is treated as "no marker" rather than an error.
+// Anyone can create an account at any address (e.g. with a MsgSend or MsgCreateVestingAccount),
+// including a denom's marker address, so the existence of such an account must not be treated as fatal.
+func (k Keeper) GetMarkerOrNil(ctx sdk.Context, address sdk.AccAddress) types.MarkerAccountI {
+	marker, _ := k.authKeeper.GetAccount(ctx, address).(types.MarkerAccountI)
+	return marker
+}
+
+// GetMarkerByDenomOrNil looks up a marker by its denom, returning nil if there isn't one.
+// Unlike GetMarker, a non-marker account at the address is treated as "no marker" rather than an error.
+// Similarly, if there's an error getting the marker address from the denom, this returns nil.
+func (k Keeper) GetMarkerByDenomOrNil(ctx sdk.Context, denom string) types.MarkerAccountI {
+	addr, err := types.MarkerAddress(denom)
+	if err != nil {
+		return nil
+	}
+	return k.GetMarkerOrNil(ctx, addr)
+}
+
+// SetMarker persists the marker account and, if the marker has any access grants attached,
+// fully replaces its stored permission list with them. This is the only way to persist a
+// marker — there is no separate "with perms" variant to choose incorrectly. If you only
+// changed status/supply/metadata (marker fetched via plain GetMarker, no AccessControl
+// attached), permissions are left untouched. If you built or mutated AccessControl yourself
+// before calling this, it gets replaced accordingly.
 func (k Keeper) SetMarker(ctx sdk.Context, marker types.MarkerAccountI) error {
-	store := ctx.KVStore(k.storeKey)
 	if err := marker.Validate(); err != nil {
 		return err
 	}
+
+	accessList := marker.GetAccessList()   //nolint:staticcheck // SetMarker moves the in-memory list to the perms store.
+	marker.ClearAccessList()               //nolint:staticcheck // Keeps the perms out of the stored account.
+	defer marker.SetAccessList(accessList) //nolint:staticcheck // Gives the caller back its marker unchanged.
+
+	k.setMarkerAccount(ctx, marker)
+
+	if len(accessList) > 0 {
+		if err := k.setMarkerAccessList(ctx, marker.GetAddress(), accessList); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setMarkerAccount persists the marker account exactly as provided, including any access list
+// still attached to it. Callers must clear the access list first; permissions
+// are stored separately and shouldn't be duplicated in the account.
+func (k Keeper) setMarkerAccount(ctx sdk.Context, marker types.MarkerAccountI) {
 	k.authKeeper.SetAccount(ctx, marker)
-	store.Set(types.MarkerStoreKey(marker.GetAddress()), marker.GetAddress())
+	if err := k.markers.Set(ctx, marker.GetAddress(), marker.GetAddress()); err != nil {
+		panic(fmt.Errorf("failed to set marker index: %w", err))
+	}
+}
+
+// setMarkerAccessList fully replaces the given marker's stored permission list with accessList.
+// Only ever called from SetMarker, after the marker (and so its access list) has been validated,
+// which guarantees no address is in the list twice.
+func (k Keeper) setMarkerAccessList(ctx sdk.Context, markerAddr sdk.AccAddress, accessList []types.AccessGrant) error {
+	if err := k.RemoveAllAccessForMarker(ctx, markerAddr); err != nil {
+		return err
+	}
+	for _, g := range accessList {
+		gAddr, err := sdk.AccAddressFromBech32(g.Address)
+		if err != nil {
+			return fmt.Errorf("invalid access grant address %q: %w", g.Address, err)
+		}
+		if err = k.SetAccess(ctx, markerAddr, gAddr, g.Permissions); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 // RemoveMarker removes a marker from the auth account store. Note: if the account holds coins this will
 // likely cause an invariant constraint violation for the coin supply
 func (k Keeper) RemoveMarker(ctx sdk.Context, marker types.MarkerAccountI) {
-	store := ctx.KVStore(k.storeKey)
 	k.authKeeper.RemoveAccount(ctx, marker)
-
 	k.RemoveNetAssetValues(ctx, marker.GetAddress())
 	k.ClearSendDeny(ctx, marker.GetAddress())
-	store.Delete(types.MarkerStoreKey(marker.GetAddress()))
+	if err := k.RemoveAllAccessForMarker(ctx, marker.GetAddress()); err != nil {
+		panic(fmt.Errorf("failed to remove marker permissions: %w", err))
+	}
+	if err := k.markers.Remove(ctx, marker.GetAddress()); err != nil {
+		panic(fmt.Errorf("failed to remove marker index: %w", err))
+	}
 }
 
 // IterateMarkers iterates all markers with the given handler function.
 func (k Keeper) IterateMarkers(ctx sdk.Context, cb func(marker types.MarkerAccountI) (stop bool)) {
-	store := ctx.KVStore(k.storeKey)
-	iterator := storetypes.KVStorePrefixIterator(store, types.MarkerStoreKeyPrefix)
-
-	defer iterator.Close() //nolint:errcheck // close error safe to ignore in this context.
-	for ; iterator.Valid(); iterator.Next() {
-		account := k.authKeeper.GetAccount(ctx, iterator.Value())
+	err := k.markers.Walk(ctx, nil, func(key sdk.AccAddress, value []byte) (bool, error) {
+		account := k.authKeeper.GetAccount(ctx, sdk.AccAddress(value))
 		ma, ok := account.(types.MarkerAccountI)
 		if !ok {
-			panic(fmt.Errorf("invalid account type in marker account registry"))
+			return true, fmt.Errorf("invalid account type in marker account registry")
 		}
-		if cb(ma) {
-			break
-		}
+		return cb(ma), nil
+	})
+	if err != nil {
+		panic(err)
 	}
 }
 
@@ -229,20 +368,25 @@ func (k Keeper) ValidateAuthority(addr string) error {
 
 // IsSendDeny returns true if sender address is denied for marker
 func (k Keeper) IsSendDeny(ctx sdk.Context, markerAddr, senderAddr sdk.AccAddress) bool {
-	store := ctx.KVStore(k.storeKey)
-	return store.Has(types.DenySendKey(markerAddr, senderAddr))
+	has, err := k.denySend.Has(ctx, collections.Join(markerAddr, senderAddr))
+	if err != nil {
+		return false
+	}
+	return has
 }
 
 // AddSendDeny set sender address to denied for marker
 func (k Keeper) AddSendDeny(ctx sdk.Context, markerAddr, senderAddr sdk.AccAddress) {
-	store := ctx.KVStore(k.storeKey)
-	store.Set(types.DenySendKey(markerAddr, senderAddr), []byte{})
+	if err := k.denySend.Set(ctx, collections.Join(markerAddr, senderAddr), true); err != nil {
+		panic(fmt.Errorf("failed to add send deny: %w", err))
+	}
 }
 
 // RemoveSendDeny removes sender address from marker deny list
 func (k Keeper) RemoveSendDeny(ctx sdk.Context, markerAddr, senderAddr sdk.AccAddress) {
-	store := ctx.KVStore(k.storeKey)
-	store.Delete(types.DenySendKey(markerAddr, senderAddr))
+	if err := k.denySend.Remove(ctx, collections.Join(markerAddr, senderAddr)); err != nil {
+		panic(fmt.Errorf("failed to remove send deny: %w", err))
+	}
 }
 
 // ClearSendDeny removes all entries of a marker from a send deny list
@@ -255,29 +399,26 @@ func (k Keeper) ClearSendDeny(ctx sdk.Context, markerAddr sdk.AccAddress) {
 
 // IterateMarkers  iterates all markers with the given handler function.
 func (k Keeper) IterateSendDeny(ctx sdk.Context, handler func(key []byte) (stop bool)) {
-	store := ctx.KVStore(k.storeKey)
-	iterator := storetypes.KVStorePrefixIterator(store, types.DenySendKeyPrefix)
-
-	defer iterator.Close() //nolint:errcheck // close error safe to ignore in this context.
-	for ; iterator.Valid(); iterator.Next() {
-		if handler(iterator.Key()) {
-			break
-		}
+	err := k.denySend.Walk(ctx, nil, func(key collections.Pair[sdk.AccAddress, sdk.AccAddress], _ bool) (bool, error) {
+		fullKey := types.DenySendKey(key.K1(), key.K2())
+		return handler(fullKey), nil
+	})
+	if err != nil {
+		panic(err)
 	}
 }
 
 // GetSendDenyList gets the list of sender addresses from the marker's deny list
 func (k Keeper) GetSendDenyList(ctx sdk.Context, markerAddr sdk.AccAddress) []sdk.AccAddress {
-	store := ctx.KVStore(k.storeKey)
-	iterator := storetypes.KVStorePrefixIterator(store, types.DenySendMarkerPrefix(markerAddr))
 	list := []sdk.AccAddress{}
-
-	defer iterator.Close() //nolint:errcheck // close error safe to ignore in this context.
-	for ; iterator.Valid(); iterator.Next() {
-		_, denied := types.GetDenySendAddresses(iterator.Key())
-		list = append(list, denied)
+	rng := collections.NewPrefixedPairRange[sdk.AccAddress, sdk.AccAddress](markerAddr)
+	err := k.denySend.Walk(ctx, rng, func(key collections.Pair[sdk.AccAddress, sdk.AccAddress], _ bool) (bool, error) {
+		list = append(list, key.K2())
+		return false, nil
+	})
+	if err != nil {
+		panic(err)
 	}
-
 	return list
 }
 
@@ -321,15 +462,7 @@ func (k Keeper) SetNetAssetValue(ctx sdk.Context, marker types.MarkerAccountI, n
 		return err
 	}
 
-	key := types.NetAssetValueKey(marker.GetAddress(), netAssetValue.Price.Denom)
-	bz, err := k.cdc.Marshal(&netAssetValue)
-	if err != nil {
-		return err
-	}
-	store := ctx.KVStore(k.storeKey)
-	store.Set(key, bz)
-
-	return nil
+	return k.navs.Set(ctx, collections.Join(marker.GetAddress(), netAssetValue.Price.Denom), netAssetValue)
 }
 
 // SetNetAssetValueWithBlockHeight adds/updates a net asset value to marker with a specific block height
@@ -344,34 +477,21 @@ func (k Keeper) SetNetAssetValueWithBlockHeight(ctx sdk.Context, marker types.Ma
 		return err
 	}
 
-	key := types.NetAssetValueKey(marker.GetAddress(), netAssetValue.Price.Denom)
-	bz, err := k.cdc.Marshal(&netAssetValue)
-	if err != nil {
-		return err
-	}
-	store := ctx.KVStore(k.storeKey)
-	store.Set(key, bz)
-
-	return nil
+	return k.navs.Set(ctx, collections.Join(marker.GetAddress(), netAssetValue.Price.Denom), netAssetValue)
 }
 
 // GetNetAssetValue gets the NetAssetValue for a marker denom with a specific price denom.
 func (k Keeper) GetNetAssetValue(ctx sdk.Context, markerDenom, priceDenom string) (*types.NetAssetValue, error) {
-	store := ctx.KVStore(k.storeKey)
 	markerAddr, err := types.MarkerAddress(markerDenom)
 	if err != nil {
 		return nil, fmt.Errorf("could not get marker %q address: %w", markerDenom, err)
 	}
 
-	key := types.NetAssetValueKey(markerAddr, priceDenom)
-	value := store.Get(key)
-	if len(value) == 0 {
-		return nil, nil
-	}
-
-	var markerNav types.NetAssetValue
-	err = k.cdc.Unmarshal(value, &markerNav)
+	markerNav, err := k.navs.Get(ctx, collections.Join(markerAddr, priceDenom))
 	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("could not read nav for marker %q with price denom %q: %w", markerDenom, priceDenom, err)
 	}
 
@@ -380,51 +500,34 @@ func (k Keeper) GetNetAssetValue(ctx sdk.Context, markerDenom, priceDenom string
 
 // IterateNetAssetValues iterates net asset values for marker
 func (k Keeper) IterateNetAssetValues(ctx sdk.Context, markerAddr sdk.AccAddress, handler func(state types.NetAssetValue) (stop bool)) error {
-	store := ctx.KVStore(k.storeKey)
-	it := storetypes.KVStorePrefixIterator(store, types.NetAssetValueKeyPrefix(markerAddr))
-	defer it.Close() //nolint:errcheck // close error safe to ignore in this context.
-	for ; it.Valid(); it.Next() {
-		var markerNav types.NetAssetValue
-		err := k.cdc.Unmarshal(it.Value(), &markerNav)
-		if err != nil {
-			return err
-		} else if handler(markerNav) {
-			break
-		}
-	}
-	return nil
+	rng := collections.NewPrefixedPairRange[sdk.AccAddress, string](markerAddr)
+	return k.navs.Walk(ctx, rng, func(_ collections.Pair[sdk.AccAddress, string], nav types.NetAssetValue) (bool, error) {
+		return handler(nav), nil
+	})
 }
 
 // IterateAllNetAssetValues iterates all net asset values
 func (k Keeper) IterateAllNetAssetValues(ctx sdk.Context, handler func(sdk.AccAddress, types.NetAssetValue) (stop bool)) error {
-	store := ctx.KVStore(k.storeKey)
-	it := storetypes.KVStorePrefixIterator(store, types.NetAssetValuePrefix)
-	defer it.Close() //nolint:errcheck // close error safe to ignore in this context.
-	for ; it.Valid(); it.Next() {
-		markerAddr := types.GetMarkerFromNetAssetValueKey(it.Key())
-		var markerNav types.NetAssetValue
-		err := k.cdc.Unmarshal(it.Value(), &markerNav)
-		if err != nil {
-			return err
-		} else if handler(markerAddr, markerNav) {
-			break
-		}
-	}
-	return nil
+	return k.navs.Walk(ctx, nil, func(key collections.Pair[sdk.AccAddress, string], nav types.NetAssetValue) (bool, error) {
+		return handler(key.K1(), nav), nil
+	})
 }
 
 // RemoveNetAssetValues removes all net asset values for a marker
 func (k Keeper) RemoveNetAssetValues(ctx sdk.Context, markerAddr sdk.AccAddress) {
-	store := ctx.KVStore(k.storeKey)
-	it := storetypes.KVStorePrefixIterator(store, types.NetAssetValueKeyPrefix(markerAddr))
-	var keys [][]byte
-	for ; it.Valid(); it.Next() {
-		keys = append(keys, it.Key())
+	rng := collections.NewPrefixedPairRange[sdk.AccAddress, string](markerAddr)
+	var keys []collections.Pair[sdk.AccAddress, string]
+	err := k.navs.Walk(ctx, rng, func(key collections.Pair[sdk.AccAddress, string], _ types.NetAssetValue) (bool, error) {
+		keys = append(keys, key)
+		return false, nil
+	})
+	if err != nil {
+		panic(err)
 	}
-	defer it.Close() //nolint:errcheck // close error safe to ignore in this context.
-
 	for _, key := range keys {
-		store.Delete(key)
+		if err := k.navs.Remove(ctx, key); err != nil {
+			panic(err)
+		}
 	}
 }
 
@@ -443,6 +546,19 @@ func (k Keeper) IsMarkerAccount(ctx sdk.Context, addr sdk.AccAddress) bool {
 	if len(addr) == 0 {
 		return false
 	}
-	store := ctx.KVStore(k.storeKey)
-	return store.Has(types.MarkerStoreKey(addr))
+	has, err := k.markers.Has(ctx, addr)
+	if err != nil {
+		return false
+	}
+	return has
+}
+
+// MarkerExists returns true if there's a marker for the provided denom.
+func (k Keeper) MarkerExists(ctx sdk.Context, denom string) bool {
+	addr, err := types.MarkerAddress(denom)
+	if err != nil {
+		return false
+	}
+	has, err := k.markers.Has(ctx, addr)
+	return err == nil && has
 }

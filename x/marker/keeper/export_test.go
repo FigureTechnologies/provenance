@@ -1,8 +1,7 @@
 package keeper
 
 import (
-	storetypes "cosmossdk.io/store/types"
-
+	"cosmossdk.io/core/store"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/x/marker/types"
@@ -11,8 +10,8 @@ import (
 // This file is available only to unit tests and exposes private things
 // so that they can be used in unit tests.
 
-func (k Keeper) GetStore(ctx sdk.Context) storetypes.KVStore {
-	return ctx.KVStore(k.storeKey)
+func (k Keeper) GetStore(ctx sdk.Context) store.KVStore {
+	return k.storeService.OpenKVStore(ctx)
 }
 
 // GetMarkerModuleAddr is a TEST ONLY exposure of the markerModuleAddr value.
@@ -28,6 +27,11 @@ func (k Keeper) GetIbcTransferModuleAddr() sdk.AccAddress {
 // GetFeeCollectorAddr is a TEST ONLY exposure of the feeCollectorAddr value.
 func (k Keeper) GetFeeCollectorAddr() sdk.AccAddress {
 	return k.feeCollectorAddr
+}
+
+// GetDistModuleAddr is a TEST ONLY exposure of the distModuleAddr value.
+func (k Keeper) GetDistModuleAddr() sdk.AccAddress {
+	return k.distModuleAddr
 }
 
 // CanForceTransferFrom is a TEST ONLY exposure of the canForceTransferFrom value.
@@ -60,4 +64,19 @@ func (k Keeper) SetNewMarker(ctx sdk.Context, marker types.MarkerAccountI) {
 	if err := k.SetMarker(ctx, k.NewMarker(ctx, marker)); err != nil {
 		panic(err)
 	}
+}
+
+// MergeAccess is a TEST ONLY exposure of mergeAccess.
+func (k Keeper) MergeAccess(ctx sdk.Context, markerAddr sdk.AccAddress, grant types.AccessGrantI) error {
+	return k.mergeAccess(ctx, markerAddr, grant)
+}
+
+// ValidateGrantForMarker is a TEST ONLY exposure of validateGrantForMarker.
+func ValidateGrantForMarker(m types.MarkerAccountI, grant types.AccessGrantI) error {
+	return validateGrantForMarker(m, grant)
+}
+
+// ValidateAccessControl is a TEST ONLY exposure of validateAccessControl.
+func (k Keeper) ValidateAccessControl(ctx sdk.Context, m types.MarkerAccountI, without ...sdk.AccAddress) error {
+	return k.validateAccessControl(ctx, m, without...)
 }

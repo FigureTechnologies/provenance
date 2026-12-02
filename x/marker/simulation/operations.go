@@ -24,6 +24,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/simulation"
 
 	simappparams "github.com/provenance-io/provenance/app/params"
+	"github.com/provenance-io/provenance/internal/pioconfig"
+	internalrand "github.com/provenance-io/provenance/internal/rand"
 	"github.com/provenance-io/provenance/x/marker/keeper"
 	"github.com/provenance-io/provenance/x/marker/types"
 )
@@ -151,13 +153,13 @@ func SimulateMsgChangeStatus(k keeper.Keeper, args *WeightedOpsArgs) simtypes.Op
 				return simtypes.NoOpMsg(types.ModuleName, fmt.Sprintf("%T", msg), "manager account does not exist"), nil, nil
 			}
 		case types.StatusActive:
-			simAccount, found = randomAccWithAccess(r, m, accs, types.Access_Delete)
+			simAccount, found = randomAccWithAccess(r, ctx, k, m, accs, types.Access_Delete)
 			if !found {
 				return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgCancelRequest{}), "no account has cancel access"), nil, nil
 			}
 			msg = types.NewMsgCancelRequest(m.GetDenom(), simAccount.Address)
 		case types.StatusCancelled:
-			simAccount, found = randomAccWithAccess(r, m, accs, types.Access_Delete)
+			simAccount, found = randomAccWithAccess(r, ctx, k, m, accs, types.Access_Delete)
 			if !found {
 				return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgDeleteRequest{}), "no account has delete access"), nil, nil
 			}
@@ -384,21 +386,22 @@ func Dispatch(
 	account := ak.GetAccount(ctx, from.Address)
 	spendable := bk.SpendableCoins(ctx, account.GetAddress())
 
-	fees, err := simtypes.RandomFees(r, ctx, spendable)
+	fees, err := internalrand.RandomFees(r, ctx, spendable)
 	if err != nil {
 		return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(msg), "unable to generate fees"), nil, err
 	}
 	// fund account with nhash for additional fees, if the account exists (100m stake)
 	if sdk.MsgTypeURL(msg) == "/provenance.marker.v1.MsgAddMarkerRequest" && ak.GetAccount(ctx, account.GetAddress()) != nil {
+		feeDenom := pioconfig.GetProvConfig().FeeDenom
 		err = testutil.FundAccount(ctx, bk, account.GetAddress(), sdk.NewCoins(sdk.Coin{
-			Denom:  "stake",
+			Denom:  feeDenom,
 			Amount: sdkmath.NewInt(100_000_000_000_000),
 		}))
 		if err != nil {
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(msg), "unable to fund account with additional fee"), nil, err
 		}
 		fees = fees.Add(sdk.Coin{
-			Denom:  "stake",
+			Denom:  feeDenom,
 			Amount: sdkmath.NewInt(100_000_000_000_000),
 		})
 	}
@@ -500,7 +503,7 @@ func randomMarkerWithAccessSigner(r *rand.Rand, ctx sdk.Context, k keeper.Keeper
 	})
 
 	for _, marker := range markers {
-		acc, found := randomAccWithAccess(r, marker, accs, access)
+		acc, found := randomAccWithAccess(r, ctx, k, marker, accs, access)
 		if found {
 			return marker, acc
 		}
@@ -509,10 +512,9 @@ func randomMarkerWithAccessSigner(r *rand.Rand, ctx sdk.Context, k keeper.Keeper
 	return nil, simtypes.Account{}
 }
 
-func randomAccWithAccess(r *rand.Rand, marker types.MarkerAccountI, accs []simtypes.Account, access types.Access) (simtypes.Account, bool) {
-	addrs := marker.AddressListForPermission(access)
-
-	if len(addrs) == 0 {
+func randomAccWithAccess(r *rand.Rand, ctx sdk.Context, k keeper.Keeper, marker types.MarkerAccountI, accs []simtypes.Account, access types.Access) (simtypes.Account, bool) {
+	addrs, err := k.AddressesWithAccess(ctx, marker.GetAddress(), access)
+	if err != nil || len(addrs) == 0 {
 		return simtypes.Account{}, false
 	}
 
@@ -613,7 +615,7 @@ func SendGovMsg(args *SendGovMsgArgs) (bool, simtypes.OperationMsg, error) {
 		ModuleName:      types.ModuleName,
 	}
 
-	opMsg, _, err := simulation.GenAndDeliverTxWithRandFees(txCtx)
+	opMsg, _, err := internalrand.GenAndDeliverTxWithRandFees(txCtx)
 	if opMsg.Comment == "" {
 		opMsg.Comment = args.Comment
 	}
@@ -643,7 +645,7 @@ func OperationMsgVote(args *WeightedOpsArgs, voter simtypes.Account, govPropID u
 			ModuleName:      types.ModuleName,
 		}
 
-		opMsg, fops, err := simulation.GenAndDeliverTxWithRandFees(txCtx)
+		opMsg, fops, err := internalrand.GenAndDeliverTxWithRandFees(txCtx)
 		if opMsg.Comment == "" {
 			opMsg.Comment = comment
 		}

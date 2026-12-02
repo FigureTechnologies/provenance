@@ -53,7 +53,6 @@ type MsgServerTestSuite struct {
 }
 
 func (s *MsgServerTestSuite) SetupTest() {
-
 	s.blockStartTime = time.Now()
 	s.app = simapp.Setup(s.T())
 	s.ctx = s.app.BaseApp.NewContextLegacy(false, cmtproto.Header{Time: s.blockStartTime})
@@ -271,12 +270,34 @@ func (s *MsgServerTestSuite) noAccessErr(addr string, role types.Access, denom s
 	return fmt.Sprintf("%s does not have %s on %s marker (%s)", addr, role, denom, mAddr)
 }
 
+func (s *MsgServerTestSuite) TestAddMarkerRequireDepositAccess() {
+	// AddMarker should persist require_deposit_access from the request onto the stored marker.
+	addMsg := types.NewMsgAddMarkerRequest("requiredepositcoin", sdkmath.NewInt(100), s.owner1Addr, s.owner1Addr, types.MarkerType_Coin, true, true, false, []string{}, 0, 0)
+	addMsg.RequireDepositAccess = true
+	_, err := s.msgServer.AddMarker(s.ctx, addMsg)
+	s.Require().NoError(err, "AddMarker(requiredepositcoin)")
+	stored, err := s.app.MarkerKeeper.GetMarkerByDenom(s.ctx, "requiredepositcoin")
+	s.Require().NoError(err, "GetMarkerByDenom(requiredepositcoin)")
+	s.Assert().True(stored.RequiresDepositAccess(), "stored requiredepositcoin marker should require deposit access")
+
+	// AddFinalizeActivateMarker should likewise persist require_deposit_access.
+	afaMsg := types.NewMsgAddFinalizeActivateMarkerRequest("requiredepositfinalizecoin", sdkmath.NewInt(100), s.owner1Addr, s.owner1Addr, types.MarkerType_Coin, true, true, false, []string{},
+		[]types.AccessGrant{*types.NewAccessGrant(s.owner1Addr, []types.Access{types.Access_Mint, types.Access_Admin})}, 0, 0)
+	afaMsg.RequireDepositAccess = true
+	_, err = s.msgServer.AddFinalizeActivateMarker(s.ctx, afaMsg)
+	s.Require().NoError(err, "AddFinalizeActivateMarker(requiredepositfinalizecoin)")
+	storedAfa, err := s.app.MarkerKeeper.GetMarkerByDenom(s.ctx, "requiredepositfinalizecoin")
+	s.Require().NoError(err, "GetMarkerByDenom(requiredepositfinalizecoin)")
+	s.Assert().True(storedAfa.RequiresDepositAccess(), "stored requiredepositfinalizecoin marker should require deposit access")
+}
+
 func (s *MsgServerTestSuite) TestMsgFinalizeMarkerRequest() {
 	authUser := testUserAddress("test")
 	noNavMarker := types.NewEmptyMarkerAccount(
 		"nonav",
 		authUser.String(),
-		[]types.AccessGrant{})
+		[]types.AccessGrant{},
+	)
 
 	s.Require().NoError(s.app.MarkerKeeper.AddMarkerAccount(s.ctx, noNavMarker))
 
@@ -494,6 +515,110 @@ func (s *MsgServerTestSuite) TestUpdateForcedTransfer() {
 	}
 }
 
+func (s *MsgServerTestSuite) TestUpdateRequireDepositAccess() {
+	authority := s.app.MarkerKeeper.GetAuthority()
+	adminAddr := sdk.AccAddress("rdaAdminAddr_________")
+	otherAddr := sdk.AccAddress("rdaOtherAddr_________")
+
+	// newMarker builds an unrestricted (coin) marker with adminAddr holding Access_Admin.
+	newMarker := func(denom string, requireDepositAccess, allowGov bool) *types.MarkerAccount {
+		rv := &types.MarkerAccount{
+			BaseAccount: authtypes.NewBaseAccountWithAddress(types.MustGetMarkerAddress(denom)),
+			AccessControl: []types.AccessGrant{
+				{Address: adminAddr.String(), Permissions: types.AccessList{types.Access_Admin}},
+			},
+			Status:                 types.StatusActive,
+			Denom:                  denom,
+			Supply:                 sdkmath.NewInt(1000),
+			MarkerType:             types.MarkerType_Coin,
+			AllowGovernanceControl: allowGov,
+			RequireDepositAccess:   requireDepositAccess,
+		}
+		s.app.AccountKeeper.NewAccount(s.ctx, rv.BaseAccount)
+		return rv
+	}
+	newMsg := func(denom string, requireDepositAccess bool, signer string) *types.MsgUpdateRequireDepositAccessRequest {
+		return &types.MsgUpdateRequireDepositAccessRequest{Denom: denom, RequireDepositAccess: requireDepositAccess, Signer: signer}
+	}
+	markerAddr := func(denom string) string {
+		return types.MustGetMarkerAddress(denom).String()
+	}
+
+	tests := []struct {
+		name       string
+		origMarker *types.MarkerAccount
+		msg        *types.MsgUpdateRequireDepositAccessRequest
+		expErr     string
+	}{
+		{
+			name:   "marker does not exist",
+			msg:    newMsg("nosuchmarker", true, authority),
+			expErr: "could not get marker for nosuchmarker: marker nosuchmarker not found for address: " + markerAddr("nosuchmarker"),
+		},
+		{
+			name:       "signer without admin access",
+			origMarker: newMarker("noadminaccess", false, true),
+			msg:        newMsg("noadminaccess", true, otherAddr.String()),
+			expErr:     "caller " + otherAddr.String() + " does not have admin access on marker noadminaccess",
+		},
+		{
+			name:       "gov signer but governance disabled",
+			origMarker: newMarker("nogovallowed", false, false),
+			msg:        newMsg("nogovallowed", true, authority),
+			expErr:     "nogovallowed marker does not allow governance control",
+		},
+		{
+			name:       "no change true",
+			origMarker: newMarker("alreadytrue", true, true),
+			msg:        newMsg("alreadytrue", true, adminAddr.String()),
+			expErr:     "marker alreadytrue already has require_deposit_access = true",
+		},
+		{
+			name:       "no change false",
+			origMarker: newMarker("alreadyfalse", false, true),
+			msg:        newMsg("alreadyfalse", false, adminAddr.String()),
+			expErr:     "marker alreadyfalse already has require_deposit_access = false",
+		},
+		{
+			name:       "gov toggles false to true",
+			origMarker: newMarker("govtoggle", false, true),
+			msg:        newMsg("govtoggle", true, authority),
+		},
+		{
+			name:       "admin toggles false to true",
+			origMarker: newMarker("adminon", false, true),
+			msg:        newMsg("adminon", true, adminAddr.String()),
+		},
+		{
+			name:       "admin toggles true to false",
+			origMarker: newMarker("adminoff", true, true),
+			msg:        newMsg("adminoff", false, adminAddr.String()),
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			if tc.origMarker != nil {
+				s.Require().NoError(s.app.MarkerKeeper.SetMarker(s.ctx, tc.origMarker), "SetMarker(%q)", tc.origMarker.Denom)
+			}
+
+			res, err := s.msgServer.UpdateRequireDepositAccess(s.ctx, tc.msg)
+			if len(tc.expErr) > 0 {
+				s.Assert().EqualError(err, tc.expErr, "UpdateRequireDepositAccess error")
+				s.Assert().Nil(res, "UpdateRequireDepositAccess response")
+			} else {
+				s.Require().NoError(err, "UpdateRequireDepositAccess error")
+				s.Assert().Equal(&types.MsgUpdateRequireDepositAccessResponse{}, res, "UpdateRequireDepositAccess response")
+
+				markerNow, err := s.app.MarkerKeeper.GetMarkerByDenom(s.ctx, tc.msg.Denom)
+				if s.Assert().NoError(err, "GetMarkerByDenom(%q)", tc.msg.Denom) {
+					s.Assert().Equal(tc.msg.RequireDepositAccess, markerNow.RequiresDepositAccess(), "RequiresDepositAccess after update")
+				}
+			}
+		})
+	}
+}
+
 func (s *MsgServerTestSuite) TestUpdateSendDenyList() {
 	authority := authtypes.NewModuleAddress(govtypes.ModuleName)
 
@@ -503,7 +628,8 @@ func (s *MsgServerTestSuite) TestUpdateSendDenyList() {
 	notRestrictedMarker := types.NewEmptyMarkerAccount(
 		"not-restricted-marker",
 		authUser.String(),
-		[]types.AccessGrant{})
+		[]types.AccessGrant{},
+	)
 
 	err := s.app.MarkerKeeper.AddMarkerAccount(s.ctx, notRestrictedMarker)
 	s.Require().NoError(err)
@@ -628,8 +754,10 @@ func (s *MsgServerTestSuite) TestAddNetAssetValue() {
 					{
 						Price:  sdk.NewInt64Coin("navcoin", 1),
 						Volume: 1,
-					}},
-				Administrator: authUser.String()},
+					},
+				},
+				Administrator: authUser.String(),
+			},
 			expErr: "marker cantfindme not found for address: cosmos17l2yneua2mdfqaycgyhqag8t20asnjwf6adpmt: invalid request",
 		},
 		{
@@ -735,7 +863,8 @@ func (s *MsgServerTestSuite) TestMsgAddAccessRequest() {
 			Address:     s.owner1,
 			Permissions: types.AccessListByNames("MINT,BURN,DEPOSIT,WITHDRAW,DELETE,ADMIN"),
 		}},
-		0, 0)
+		0, 0,
+	)
 	_, err = s.msgServer.AddFinalizeActivateMarker(s.ctx, addMarkerMsg2)
 	s.Assert().NoError(err, "should successfully add/finalize/activate papaya marker")
 
@@ -758,7 +887,6 @@ func (s *MsgServerTestSuite) TestMsgAddAccessRequest() {
 			errorMsg: "invalid access type: invalid request",
 		},
 		{
-
 			name:     "should fail to ADD access to marker, keeper AddAccess failure",
 			msg:      types.NewMsgAddAccessRequest("hotdog", s.owner2Addr, accessMintGrant),
 			errorMsg: fmt.Sprintf("updates to pending marker hotdog can only be made by %s: unauthorized", s.owner1),
@@ -1078,8 +1206,6 @@ func (s *MsgServerTestSuite) TestMsgWithdrawMarkerRequest() {
 		name          string
 		msg           *types.MsgWithdrawRequest
 		expectedEvent proto.Message
-		expErr        bool
-		expErrMsg     string
 	}{
 		{
 			name:          "should successfully withdraw marker",
@@ -1103,12 +1229,26 @@ func (s *MsgServerTestSuite) TestMsgWithdrawMarkerRequest() {
 			}(),
 			expectedEvent: types.NewEventMarkerWithdraw("100hotdog", hotdogDenom, s.owner1, s.owner1),
 		},
+		{
+			name: "no to-address in msg",
+			msg: &types.MsgWithdrawRequest{
+				Denom:         hotdogDenom,
+				Administrator: s.owner1Addr.String(),
+				ToAddress:     "",
+				Amount:        sdk.NewCoins(sdk.NewInt64Coin(hotdogDenom, 103)),
+			},
+			expectedEvent: types.NewEventMarkerWithdraw("103hotdog", hotdogDenom, s.owner1, s.owner1),
+		},
 	}
 
 	for _, tc := range testcases {
 		s.Run(tc.name, func() {
 			s.ctx = s.ctx.WithEventManager(sdk.NewEventManager())
-			response, err := s.msgServer.Withdraw(s.ctx, tc.msg)
+			var response *types.MsgWithdrawResponse
+			testFunc := func() {
+				response, err = s.msgServer.Withdraw(s.ctx, tc.msg)
+			}
+			s.Require().NotPanics(testFunc, "msgServer.Withdraw")
 			s.Require().NoError(err, "handler(%T) error", tc.msg)
 			if tc.expectedEvent != nil {
 				result := s.containsMessage(s.ctx.EventManager().ABCIEvents(), tc.expectedEvent)
@@ -1240,7 +1380,6 @@ func (s *MsgServerTestSuite) TestMsgAddFinalizeActivateMarkerRequest() {
 		expectedEvent proto.Message
 		errorMsg      string
 	}{
-
 		{
 			name: "should successfully ADD,FINALIZE,ACTIVATE new marker",
 			handler: func(ctx sdk.Context) error {
@@ -1328,6 +1467,110 @@ func (s *MsgServerTestSuite) TestMsgAddFinalizeActivateMarkerRequest() {
 					s.Assert().True(result, "Expected typed event was not found in response.\n    Expected: %+v\n", tc.expectedEvent)
 				}
 			}
+		})
+	}
+}
+
+func (s *MsgServerTestSuite) TestMaxSupplyEnforcedBeforeActivation() {
+	maxSupply := s.app.MarkerKeeper.GetMaxSupply(s.ctx)
+	overMax := maxSupply.AddRaw(1)
+	expErr := fmt.Sprintf("requested supply %s exceeds maximum allowed value %s", overMax, maxSupply)
+	access := []types.AccessGrant{*types.NewAccessGrant(s.owner1Addr, []types.Access{types.Access_Mint, types.Access_Admin})}
+
+	addMarker := func(denom string, amount sdkmath.Int) {
+		msg := types.NewMsgAddMarkerRequest(denom, amount, s.owner1Addr, s.owner1Addr, types.MarkerType_Coin, false, true, false, []string{}, 0, 0)
+		msg.AccessList = access
+		_, err := s.msgServer.AddMarker(s.ctx, msg)
+		s.Require().NoError(err, "AddMarker(%s)", denom)
+	}
+
+	tests := []struct {
+		name    string
+		denom   string
+		handler func(denom string) error
+		expErr  string
+	}{
+		{
+			name:  "add finalize activate at max supply",
+			denom: "afaatmax",
+			handler: func(denom string) error {
+				msg := types.NewMsgAddFinalizeActivateMarkerRequest(denom, maxSupply, s.owner1Addr, s.owner1Addr, types.MarkerType_Coin, false, true, false, []string{}, access, 0, 0)
+				_, err := s.msgServer.AddFinalizeActivateMarker(s.ctx, msg)
+				return err
+			},
+		},
+		{
+			name:  "add finalize activate over max supply",
+			denom: "afaaovermax",
+			handler: func(denom string) error {
+				msg := types.NewMsgAddFinalizeActivateMarkerRequest(denom, overMax, s.owner1Addr, s.owner1Addr, types.MarkerType_Coin, false, true, false, []string{}, access, 0, 0)
+				_, err := s.msgServer.AddFinalizeActivateMarker(s.ctx, msg)
+				return err
+			},
+			expErr: expErr,
+		},
+		{
+			name:  "activate over max supply",
+			denom: "activateovermax",
+			handler: func(denom string) error {
+				addMarker(denom, overMax)
+				_, err := s.msgServer.Finalize(s.ctx, types.NewMsgFinalizeRequest(denom, s.owner1Addr))
+				s.Require().NoError(err, "Finalize(%s)", denom)
+				_, err = s.msgServer.Activate(s.ctx, types.NewMsgActivateRequest(denom, s.owner1Addr))
+				return err
+			},
+			expErr: expErr,
+		},
+		{
+			name:  "mint on proposed marker over max supply",
+			denom: "mintovermax",
+			handler: func(denom string) error {
+				addMarker(denom, maxSupply)
+				_, err := s.msgServer.Mint(s.ctx, types.NewMsgMintRequest(s.owner1Addr, sdk.NewInt64Coin(denom, 1), sdk.AccAddress{}))
+				return err
+			},
+			expErr: expErr,
+		},
+		{
+			name:  "change status proposal to active over max supply",
+			denom: "statusovermax",
+			handler: func(denom string) error {
+				addMarker(denom, overMax)
+				msg := types.NewMsgChangeStatusProposalRequest(denom, types.StatusActive, s.app.MarkerKeeper.GetAuthority())
+				_, err := s.msgServer.ChangeStatusProposal(s.ctx, msg)
+				return err
+			},
+			expErr: expErr,
+		},
+		{
+			name:  "gov add active marker over max supply",
+			denom: "govaddovermax",
+			handler: func(denom string) error {
+				msg := &types.MsgAddMarkerRequest{
+					Amount:                 sdk.NewCoin(denom, overMax),
+					FromAddress:            s.app.MarkerKeeper.GetAuthority(),
+					Status:                 types.StatusActive,
+					MarkerType:             types.MarkerType_Coin,
+					AccessList:             access,
+					AllowGovernanceControl: true,
+				}
+				_, err := s.msgServer.AddMarker(s.ctx, msg)
+				return err
+			},
+			expErr: expErr,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			err := tc.handler(tc.denom)
+			if len(tc.expErr) > 0 {
+				s.Require().ErrorContains(err, tc.expErr, "handler error")
+				s.Assert().True(s.app.BankKeeper.GetSupply(s.ctx, tc.denom).IsZero(), "bank supply of %s", tc.denom)
+				return
+			}
+			s.Require().NoError(err, "handler error")
+			s.Assert().Equal(maxSupply, s.app.BankKeeper.GetSupply(s.ctx, tc.denom).Amount, "bank supply of %s", tc.denom)
 		})
 	}
 }

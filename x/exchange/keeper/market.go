@@ -14,7 +14,6 @@ import (
 	"github.com/provenance-io/provenance/internal/pioconfig"
 	"github.com/provenance-io/provenance/x/exchange"
 	markertypes "github.com/provenance-io/provenance/x/marker/types"
-	"github.com/provenance-io/provenance/x/quarantine"
 )
 
 // getLastAutoMarketID gets the last auto-selected market id.
@@ -1196,6 +1195,9 @@ func updateReqAttrs(store storetypes.KVStore, marketID uint32, toRemove, toAdd [
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	if err := exchange.ValidateReqAttrsLen(field, updatedAttrs); err != nil {
+		return err
+	}
 
 	setReqAttrs(store, marketID, updatedAttrs, maker)
 	return nil
@@ -1254,19 +1256,8 @@ func updateReqAttrsCommitment(store storetypes.KVStore, marketID uint32, toRemov
 
 // acctHasReqAttrs returns true if either reqAttrs is empty or the provide address has all of them on their account.
 func (k Keeper) acctHasReqAttrs(ctx sdk.Context, addr sdk.AccAddress, reqAttrs []string) bool {
-	if len(reqAttrs) == 0 {
-		return true
-	}
-	attrs, err := k.attrKeeper.GetAllAttributesAddr(ctx, addr)
-	if err != nil {
-		return false
-	}
-	accAttrs := make([]string, len(attrs))
-	for i, attr := range attrs {
-		accAttrs[i] = attr.Name
-	}
-	missing := exchange.FindUnmatchedReqAttrs(reqAttrs, accAttrs)
-	return len(missing) == 0
+	missing, err := k.attrKeeper.FindMissingAttributes(ctx, addr, reqAttrs)
+	return err == nil && len(missing) == 0
 }
 
 // GetReqAttrsAsk gets the attributes required to create an ask order.
@@ -1468,9 +1459,17 @@ func (k Keeper) CreateMarket(ctx sdk.Context, market exchange.Market) (uint32, e
 		market.MarketId = nextMarketID(store)
 	}
 
+	// Should not exist yet (or if exists must not be a market and must have a zero sequence number)
 	marketAddr := exchange.GetMarketAddress(market.MarketId)
-	if k.accountKeeper.HasAccount(ctx, marketAddr) {
-		return 0, fmt.Errorf("market id %d account %s already exists", market.MarketId, marketAddr)
+	acct := k.accountKeeper.GetAccount(ctx, marketAddr)
+	if acct != nil {
+		if _, ok := acct.(*exchange.MarketAccount); ok {
+			return 0, fmt.Errorf("market id %d account %s already exists", market.MarketId, marketAddr)
+		} else if acct.GetSequence() != 0 {
+			// account exists, is not a market, and has been signed for.
+			return 0, fmt.Errorf("account at %s is not a market account (should be market %d)", marketAddr, market.MarketId)
+		}
+		// Any other type of account gets overwritten with the market account.
 	}
 
 	marketAcc := &exchange.MarketAccount{
@@ -1555,9 +1554,6 @@ func (k Keeper) WithdrawMarketFunds(ctx sdk.Context, marketID uint32, toAddr sdk
 	}
 	marketAddr := exchange.GetMarketAddress(marketID)
 	xferCtx := markertypes.WithTransferAgents(ctx, admin)
-	if toAddr.Equals(admin) {
-		xferCtx = quarantine.WithBypass(xferCtx)
-	}
 	err = k.bankKeeper.SendCoins(xferCtx, marketAddr, toAddr, amount)
 	if err != nil {
 		return fmt.Errorf("failed to withdraw %s from market %d: %w", amount, marketID, err)

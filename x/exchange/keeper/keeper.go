@@ -17,7 +17,6 @@ import (
 	"github.com/cosmos/gogoproto/proto"
 
 	"github.com/provenance-io/provenance/x/exchange"
-	"github.com/provenance-io/provenance/x/quarantine"
 )
 
 var (
@@ -41,12 +40,13 @@ type Keeper struct {
 
 	authority        string
 	feeCollectorName string
+	feeDenom         string
 }
 
 func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, feeCollectorName string,
 	accountKeeper exchange.AccountKeeper, attrKeeper exchange.AttributeKeeper,
 	bankKeeper exchange.BankKeeper, holdKeeper exchange.HoldKeeper, markerKeeper exchange.MarkerKeeper,
-	metadataKeeper exchange.MetadataKeeper,
+	metadataKeeper exchange.MetadataKeeper, feeDenom string,
 ) Keeper {
 	rv := Keeper{
 		cdc:              cdc,
@@ -59,6 +59,7 @@ func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, feeCollector
 		metadataKeeper:   metadataKeeper,
 		authority:        authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		feeCollectorName: feeCollectorName,
+		feeDenom:         feeDenom,
 	}
 	return rv
 }
@@ -198,10 +199,7 @@ func (k Keeper) iterate(ctx sdk.Context, keyPrefix []byte, cb func(keySuffix, va
 }
 
 // DoTransfer facilitates a transfer of things using the bank module.
-func (k Keeper) DoTransfer(ctxIn sdk.Context, inputs []banktypes.Input, outputs []banktypes.Output) error {
-	// We bypass the quarantine module here under the assumption that someone creating
-	// an order counts as acceptance of the stuff to receive (that they defined when creating the order).
-	ctx := quarantine.WithBypass(ctxIn)
+func (k Keeper) DoTransfer(ctx sdk.Context, inputs []banktypes.Input, outputs []banktypes.Output) error {
 	if len(inputs) == 1 && len(outputs) == 1 {
 		// If there's only one of each, we use SendCoins for the nicer events.
 		if !inputs[0].Coins.Equal(outputs[0].Coins) {
@@ -270,10 +268,8 @@ func (k Keeper) CollectFee(ctx sdk.Context, marketID uint32, payer sdk.AccAddres
 	if err := k.bankKeeper.SendCoins(ctx, payer, marketAddr, fee); err != nil {
 		return fmt.Errorf("error transferring %s from %s to market %d: %w", fee, payer, marketID, err)
 	}
-	if !exchangeSplit.IsZero() {
-		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, k.feeCollectorName, exchangeSplit); err != nil {
-			return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeSplit, fee, marketID, err)
-		}
+	if err := k.sendExchangeSplit(ctx, marketAddr, exchangeSplit); err != nil {
+		return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeSplit, fee, marketID, err)
 	}
 
 	return nil
@@ -310,11 +306,34 @@ func (k Keeper) CollectFees(ctx sdk.Context, marketID uint32, inputs []banktypes
 	if err := k.bankKeeper.InputOutputCoinsProv(ctx, inputs, outputs); err != nil {
 		return fmt.Errorf("error collecting fees for market %d: %w", marketID, err)
 	}
-	if !exchangeAmt.IsZero() {
-		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, k.feeCollectorName, exchangeAmt); err != nil {
-			return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeAmt, feeAmt, marketID, err)
+	if err := k.sendExchangeSplit(ctx, marketAddr, exchangeAmt); err != nil {
+		return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeAmt, feeAmt, marketID, err)
+	}
+
+	return nil
+}
+
+// sendExchangeSplit transfers the exchange's cut of some fees out of the market account.
+// The fee denom goes to the fee collector, and everything else goes to the exchange module account.
+func (k Keeper) sendExchangeSplit(ctx sdk.Context, marketAddr sdk.AccAddress, amt sdk.Coins) error {
+	var toFeeCollector, toExchange sdk.Coins
+	for _, coin := range amt {
+		if coin.Denom == k.feeDenom {
+			toFeeCollector = append(toFeeCollector, coin)
+		} else {
+			toExchange = append(toExchange, coin)
 		}
 	}
 
+	if !toFeeCollector.IsZero() {
+		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, k.feeCollectorName, toFeeCollector); err != nil {
+			return err
+		}
+	}
+	if !toExchange.IsZero() {
+		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, exchange.ModuleName, toExchange); err != nil {
+			return err
+		}
+	}
 	return nil
 }

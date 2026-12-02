@@ -31,7 +31,7 @@ jobs:
             go.mod
             go.sum
             .github/workflows/test.yml
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -48,19 +48,22 @@ jobs:
           name: "${{ steps.def-vars.outputs.file-prefix }}-pkgs.txt"
           path: ./pkgs.txt
       - name: Split pkgs into parts
-        # The sanction and quarantine simulation race test takes about 6 minutes.
-        # So we'll split everything else 3 ways, and make those part 03 and 04
+        # The sanction simulation race test takes about 6 minutes.
+        # The sanction client testutil test often gets a dumb "DB closed" error during "db.Close()".
+        # By splitting it out, the rerun takes much less time and I get to merge things faster.
+        # We split everything else up 3 ways into parts 00, 01, and 02.
+        # Sanction simulation is part 03, and sanction client gets to be part 04.
         run: |
           grep -vF \
-            -e 'github.com/provenance-io/provenance/x/quarantine/simulation' \
             -e 'github.com/provenance-io/provenance/x/sanction/simulation' \
+            -e 'github.com/provenance-io/provenance/x/sanction/client/testutil' \
             pkgs.txt > pkgs.txt.tmp
           split -d -n l/3 pkgs.txt.tmp pkgs.txt.part.
           printf '%s\n' \
-            'github.com/provenance-io/provenance/x/quarantine/simulation' \
+            'github.com/provenance-io/provenance/x/sanction/simulation' \
             >> pkgs.txt.part.03
           printf '%s\n' \
-            'github.com/provenance-io/provenance/x/sanction/simulation' \
+            'github.com/provenance-io/provenance/x/sanction/client/testutil' \
             >> pkgs.txt.part.04
       - uses: actions/upload-artifact@v7
         with:
@@ -104,7 +107,7 @@ jobs:
         with:
           # CodeCov requires fetch-depth > 1
           fetch-depth: 2
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         if: needs.setup-tests.outputs.should-run
         with:
           go-version-file: 'go.mod'
@@ -192,7 +195,7 @@ jobs:
       LD_LIBRARY_PATH: /usr/local/lib:/usr/local/lib/x86_64-linux-gnu
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         if: needs.setup-tests.outputs.should-run
         with:
           go-version-file: 'go.mod'

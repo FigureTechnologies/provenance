@@ -39,10 +39,8 @@ import (
 	markertypes "github.com/provenance-io/provenance/x/marker/types"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	nametypes "github.com/provenance-io/provenance/x/name/types"
-	"github.com/provenance-io/provenance/x/quarantine"
 	registrytypes "github.com/provenance-io/provenance/x/registry/types"
 	"github.com/provenance-io/provenance/x/sanction"
-	triggertypes "github.com/provenance-io/provenance/x/trigger/types"
 )
 
 // stargateWhitelist keeps whitelist and its deterministic
@@ -200,7 +198,8 @@ func init() {
 	// wasm
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/ContractHistory", &wasmtypes.QueryContractHistoryResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/ContractsByCode", &wasmtypes.QueryContractsByCodeResponse{})
-	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/SmartContractState", &wasmtypes.QuerySmartContractStateResponse{})
+	// Don't include the SmartContractState query in stargate because it runs on its own gas meter, then ignores how much gas was spent.
+	// setWhitelistedQuery("/cosmwasm.wasm.v1.Query/SmartContractState", &wasmtypes.QuerySmartContractStateResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/Code", &wasmtypes.QueryCodeResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/Codes", &wasmtypes.QueryCodesResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/PinnedCodes", &wasmtypes.QueryPinnedCodesResponse{})
@@ -320,11 +319,6 @@ func init() {
 	setWhitelistedQuery("/provenance.name.v1.Query/Resolve", &nametypes.QueryResolveResponse{})
 	setWhitelistedQuery("/provenance.name.v1.Query/ReverseLookup", &nametypes.QueryReverseLookupResponse{})
 
-	// quarantine
-	setWhitelistedQuery("/cosmos.quarantine.v1beta1.Query/IsQuarantined", &quarantine.QueryIsQuarantinedResponse{})
-	setWhitelistedQuery("/cosmos.quarantine.v1beta1.Query/QuarantinedFunds", &quarantine.QueryQuarantinedFundsResponse{})
-	setWhitelistedQuery("/cosmos.quarantine.v1beta1.Query/AutoResponses", &quarantine.QueryAutoResponsesResponse{})
-
 	// registry
 	setWhitelistedQuery("/provenance.registry.v1.Query/GetRegistry", &registrytypes.QueryGetRegistryResponse{})
 	setWhitelistedQuery("/provenance.registry.v1.Query/HasRole", &registrytypes.QueryHasRoleResponse{})
@@ -335,10 +329,6 @@ func init() {
 	setWhitelistedQuery("/cosmos.sanction.v1beta1.Query/TemporaryEntries", &sanction.QueryTemporaryEntriesResponse{})
 	setWhitelistedQuery("/cosmos.sanction.v1beta1.Query/Params", &sanction.QueryParamsResponse{})
 
-	// trigger
-	setWhitelistedQuery("/provenance.trigger.v1.Query/TriggerByID", &triggertypes.QueryTriggerByIDResponse{})
-	setWhitelistedQuery("/provenance.trigger.v1.Query/Triggers", &triggertypes.QueryTriggersResponse{})
-
 	// vault
 	setWhitelistedQuery("/provlabs.vault.v1.Query/Vaults", &vaulttypes.QueryVaultsResponse{})
 	setWhitelistedQuery("/provlabs.vault.v1.Query/Vault", &vaulttypes.QueryVaultResponse{})
@@ -346,6 +336,11 @@ func init() {
 	setWhitelistedQuery("/provlabs.vault.v1.Query/EstimateSwapOut", &vaulttypes.QueryEstimateSwapOutResponse{})
 	setWhitelistedQuery("/provlabs.vault.v1.Query/PendingSwapOuts", &vaulttypes.QueryPendingSwapOutsResponse{})
 	setWhitelistedQuery("/provlabs.vault.v1.Query/VaultPendingSwapOuts", &vaulttypes.QueryVaultPendingSwapOutsResponse{})
+	setWhitelistedQuery("/provlabs.vault.v1.Query/Params", &vaulttypes.QueryParamsResponse{})
+	setWhitelistedQuery("/provlabs.vault.v1.Query/VaultNavs", &vaulttypes.QueryVaultNavsResponse{})
+	setWhitelistedQuery("/provlabs.vault.v1.Query/NavValue", &vaulttypes.QueryNavValueResponse{})
+	setWhitelistedQuery("/provlabs.vault.v1.Query/VaultPayment", &vaulttypes.QueryVaultPaymentResponse{})
+	setWhitelistedQuery("/provlabs.vault.v1.Query/VaultPayments", &vaulttypes.QueryVaultPaymentsResponse{})
 }
 
 // GetWhitelistedQuery returns the whitelisted query at the provided path.
@@ -361,7 +356,7 @@ func GetWhitelistedQuery(queryPath string) (proto.Message, error) {
 	}
 	// Build a fresh zero-value instance of the same concrete type.
 	rt := reflect.TypeOf(protoResponseType)
-	if rt.Kind() != reflect.Ptr {
+	if rt.Kind() != reflect.Pointer {
 		return nil, wasmvmtypes.Unknown{}
 	}
 	freshAny := reflect.New(rt.Elem()).Interface()

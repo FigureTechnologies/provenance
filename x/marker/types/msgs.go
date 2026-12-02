@@ -40,6 +40,7 @@ var AllRequestMsgs = []sdk.Msg{
 	(*MsgSupplyDecreaseProposalRequest)(nil),
 	(*MsgUpdateRequiredAttributesRequest)(nil),
 	(*MsgUpdateForcedTransferRequest)(nil),
+	(*MsgUpdateRequireDepositAccessRequest)(nil),
 	(*MsgSetAccountDataRequest)(nil),
 	(*MsgUpdateSendDenyListRequest)(nil),
 	(*MsgAddNetAssetValuesRequest)(nil),
@@ -247,7 +248,7 @@ func (msg MsgAddMarkerRequest) ValidateBasic() error {
 		Amount: msg.Amount.Amount,
 	}
 	if !testCoin.IsValid() {
-		return fmt.Errorf("invalid marker denom/total supply: %w", sdkerrors.ErrInvalidCoins)
+		return fmt.Errorf("invalid marker denom/total supply: %w", error(sdkerrors.ErrInvalidCoins))
 	}
 
 	if msg.AllowForcedTransfer && msg.MarkerType != MarkerType_RestrictedCoin {
@@ -256,6 +257,10 @@ func (msg MsgAddMarkerRequest) ValidateBasic() error {
 
 	if len(msg.RequiredAttributes) > 0 && msg.MarkerType != MarkerType_RestrictedCoin {
 		return fmt.Errorf("required attributes are reserved for restricted markers")
+	}
+
+	if err := ValidateRequiredAttributesCount("required attributes", msg.RequiredAttributes); err != nil {
+		return err
 	}
 
 	if len(msg.RequiredAttributes) > 0 {
@@ -464,7 +469,7 @@ func (msg MsgAddFinalizeActivateMarkerRequest) ValidateBasic() error {
 	}
 	// IsValid validates denom and amount is not negative.
 	if !markerCoin.IsValid() {
-		return fmt.Errorf("invalid marker denom/total supply: %w", sdkerrors.ErrInvalidCoins)
+		return fmt.Errorf("invalid marker denom/total supply: %w", error(sdkerrors.ErrInvalidCoins))
 	}
 
 	_, err := sdk.AccAddressFromBech32(msg.Manager)
@@ -483,6 +488,10 @@ func (msg MsgAddFinalizeActivateMarkerRequest) ValidateBasic() error {
 
 	if len(msg.RequiredAttributes) > 0 && msg.MarkerType != MarkerType_RestrictedCoin {
 		return fmt.Errorf("required attributes are reserved for restricted markers")
+	}
+
+	if err := ValidateRequiredAttributesCount("required attributes", msg.RequiredAttributes); err != nil {
+		return err
 	}
 
 	return nil
@@ -533,8 +542,14 @@ func (msg MsgUpdateRequiredAttributesRequest) ValidateBasic() error {
 	if len(msg.AddRequiredAttributes) == 0 && len(msg.RemoveRequiredAttributes) == 0 {
 		return fmt.Errorf("both add and remove lists cannot be empty")
 	}
+	if err := ValidateRequiredAttributesCount("required attributes to add", msg.AddRequiredAttributes); err != nil {
+		return err
+	}
+	if err := ValidateRequiredAttributesCount("required attributes to remove", msg.RemoveRequiredAttributes); err != nil {
+		return err
+	}
 
-	combined := []string{}
+	combined := make([]string, 0, len(msg.AddRequiredAttributes)+len(msg.RemoveRequiredAttributes))
 	combined = append(combined, msg.AddRequiredAttributes...)
 	combined = append(combined, msg.RemoveRequiredAttributes...)
 	seen := make(map[string]bool)
@@ -563,6 +578,24 @@ func (msg MsgUpdateForcedTransferRequest) ValidateBasic() error {
 	}
 	if _, err := sdk.AccAddressFromBech32(msg.Authority); err != nil {
 		return fmt.Errorf("invalid authority: %w", err)
+	}
+	return nil
+}
+
+func NewMsgUpdateRequireDepositAccessRequest(denom string, requireDepositAccess bool, signer sdk.AccAddress) *MsgUpdateRequireDepositAccessRequest {
+	return &MsgUpdateRequireDepositAccessRequest{
+		Denom:                denom,
+		RequireDepositAccess: requireDepositAccess,
+		Signer:               signer.String(),
+	}
+}
+
+func (msg MsgUpdateRequireDepositAccessRequest) ValidateBasic() error {
+	if err := sdk.ValidateDenom(msg.Denom); err != nil {
+		return err
+	}
+	if _, err := sdk.AccAddressFromBech32(msg.Signer); err != nil {
+		return fmt.Errorf("invalid signer: %w", err)
 	}
 	return nil
 }
@@ -602,7 +635,7 @@ func (msg MsgUpdateSendDenyListRequest) ValidateBasic() error {
 		return fmt.Errorf("both add and remove lists cannot be empty")
 	}
 
-	combined := []string{}
+	combined := make([]string, 0, len(msg.AddDeniedAddresses)+len(msg.RemoveDeniedAddresses))
 	combined = append(combined, msg.AddDeniedAddresses...)
 	combined = append(combined, msg.RemoveDeniedAddresses...)
 	seen := make(map[string]bool)

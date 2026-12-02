@@ -8,16 +8,20 @@ import (
 	"testing"
 	"time"
 
+	vaulttypes "github.com/provlabs/vault/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	abci "github.com/cometbft/cometbft/abci/types"
-
+	"cosmossdk.io/collections"
 	sdkmath "cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
 	"cosmossdk.io/x/feegrant"
-
 	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
+	abci "github.com/cometbft/cometbft/abci/types"
+	attrtypes "github.com/provenance-io/provenance/x/attribute/types"
+
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
+	"github.com/cosmos/cosmos-sdk/runtime"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
@@ -28,12 +32,13 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/group"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
+	ibctransfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	simapp "github.com/provenance-io/provenance/app"
 	"github.com/provenance-io/provenance/testutil/assertions"
 	"github.com/provenance-io/provenance/x/exchange"
 	markerkeeper "github.com/provenance-io/provenance/x/marker/keeper"
 	"github.com/provenance-io/provenance/x/marker/types"
-	"github.com/provenance-io/provenance/x/quarantine"
 )
 
 // setNewAccount updates the account's number, then stores the account.
@@ -111,7 +116,7 @@ func TestAccountMapperGetSet(t *testing.T) {
 	require.Empty(t, getAllMarkerHolders(t, ctx, app, "testcoin"))
 
 	// check for error on invaid marker denom
-	_, err := app.MarkerKeeper.GetMarkerByDenom(ctx, "doesntexist")
+	_, err := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, "doesntexist")
 	require.Error(t, err, "marker does not exist, should error")
 }
 
@@ -189,13 +194,13 @@ func TestAccountKeeperReader(t *testing.T) {
 
 	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac))
 
-	m, err := app.MarkerKeeper.GetMarkerByDenom(ctx, "testcoin")
+	m, err := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, "testcoin")
 	require.NoError(t, err)
 	require.NotNil(t, m)
 	require.EqualValues(t, m.GetDenom(), "testcoin")
 	require.EqualValues(t, m.GetAddress(), addr)
 
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.NotNil(t, m)
 	require.EqualValues(t, m.GetDenom(), "testcoin")
@@ -232,7 +237,7 @@ func TestManageAccess(t *testing.T) {
 	require.NoError(t, app.MarkerKeeper.SetNetAssetValue(ctx, mac, types.NewNetAssetValue(sdk.NewInt64Coin(types.UsdDenom, 1), 1), "test"))
 
 	// Initial, should not have access
-	m, err := app.MarkerKeeper.GetMarkerByDenom(ctx, "testcoin")
+	m, err := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, "testcoin")
 	require.NoError(t, err)
 	require.NotNil(t, m)
 	require.False(t, m.AddressHasAccess(user2, types.Access_Burn))
@@ -248,7 +253,7 @@ func TestManageAccess(t *testing.T) {
 		ctx, user2, "testcoin", types.NewAccessGrant(user2, []types.Access{types.Access_Burn})))
 	require.Error(t, app.MarkerKeeper.RemoveAccess(ctx, user2, "testcoin", user1))
 
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.NotNil(t, m)
 	require.True(t, m.AddressHasAccess(user2, types.Access_Mint))
@@ -260,7 +265,7 @@ func TestManageAccess(t *testing.T) {
 	// Remove access and check
 	require.NoError(t, app.MarkerKeeper.RemoveAccess(ctx, user1, "testcoin", user2))
 
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.NotNil(t, m)
 	require.False(t, m.AddressHasAccess(user2, types.Access_Mint))
@@ -271,7 +276,7 @@ func TestManageAccess(t *testing.T) {
 
 	// Finalize marker and check permission enforcement.
 	require.NoError(t, app.MarkerKeeper.FinalizeMarker(ctx, user1, m.GetDenom()))
-	_, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	_, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 
 	// Manager can make changes to grants for finalized markers
@@ -285,7 +290,7 @@ func TestManageAccess(t *testing.T) {
 	// Admin can make changes to grants for finalized markers
 	require.NoError(t, app.MarkerKeeper.AddAccess(ctx, admin, "testcoin",
 		types.NewAccessGrant(user2, []types.Access{types.Access_Mint, types.Access_Delete})))
-	_, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	_, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 
 	// User2 can adjust supply up/down for a finalized marker
@@ -301,7 +306,7 @@ func TestManageAccess(t *testing.T) {
 	require.Error(t, app.MarkerKeeper.RemoveAccess(ctx, admin, "testcoin", user2))
 
 	// Load the marker one last time and verify our permission records are consistent and correct
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 
 	require.True(t, m.AddressHasAccess(admin, types.Access_Admin))
@@ -388,7 +393,7 @@ func TestMintBurnCoins(t *testing.T) {
 	require.NoError(t, app.MarkerKeeper.ActivateMarker(ctx, user, "testcoin"))
 
 	// Load the created marker
-	m, err := app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err := app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 1000))
 	// entire supply should have been allocated to markeracount
@@ -396,14 +401,14 @@ func TestMintBurnCoins(t *testing.T) {
 
 	// perform a successful mint (and check)
 	require.NoError(t, app.MarkerKeeper.MintCoin(ctx, user, sdk.NewInt64Coin("testcoin", 100)))
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 1100))
 	require.EqualValues(t, app.MarkerKeeper.GetEscrow(ctx, m), sdk.NewCoins(sdk.NewInt64Coin("testcoin", 1100)))
 
 	// perform a successful burn (and check)
 	require.NoError(t, app.MarkerKeeper.BurnCoin(ctx, user, sdk.NewInt64Coin("testcoin", 100)))
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 1000))
 
@@ -411,7 +416,7 @@ func TestMintBurnCoins(t *testing.T) {
 	require.Error(t, app.MarkerKeeper.BurnCoin(ctx, user, sdk.NewInt64Coin("testcoin", 10000)))
 
 	// check that supply remains unchanged after above error
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 1000))
 
@@ -426,7 +431,7 @@ func TestMintBurnCoins(t *testing.T) {
 	require.EqualValues(t, app.BankKeeper.GetBalance(ctx, user, "testcoin").Amount, sdkmath.NewInt(50))
 
 	// verify marker account has remaining coins
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, app.MarkerKeeper.GetEscrow(ctx, m).AmountOf("testcoin"), sdkmath.NewInt(950))
 
@@ -448,7 +453,7 @@ func TestMintBurnCoins(t *testing.T) {
 	require.NoError(t, app.MarkerKeeper.CancelMarker(ctx, user, "testcoin"))
 
 	// verify status is cancelled
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, types.StatusCancelled, m.GetStatus())
 
@@ -470,7 +475,7 @@ func TestMintBurnCoins(t *testing.T) {
 	require.Equal(t, 0, len(getAllMarkerHolders(t, ctx, app, "testcoin")))
 
 	// verify status is destroyed and supply is zero.
-	m, err = app.MarkerKeeper.GetMarker(ctx, addr)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, addr)
 	require.NoError(t, err)
 	require.EqualValues(t, types.StatusDestroyed, m.GetStatus())
 	require.EqualValues(t, m.GetSupply().Amount, sdkmath.ZeroInt())
@@ -490,12 +495,19 @@ func TestWithdrawCoins(t *testing.T) {
 	addr1 := sdk.AccAddress("addr1_______________")
 	addr2 := sdk.AccAddress("addr2_______________")
 	addr3 := sdk.AccAddress("addr3_______________")
+	addrWithTransfer := sdk.AccAddress("addrWithTransfer____")
+	addrWithAttr := sdk.AccAddress("addrWithAttr________")
 
 	denomMain := "mackenzie"
 	denomCoin := "norman"
+	denomCoinDepProtected := "quinn"
 	denomToDeposit := "dana"
 	denomInactive := "indigo"
+	denomCancelled := "carmen"
 	denomNoMarker := "noah"
+	denomRestrictedPlain := "ruth"
+	denomRestrictedAttr := "rachel"
+	reqAttr := "kyc.withdraw.test"
 
 	allAccessExcept := func(addr sdk.AccAddress, perms ...types.Access) types.AccessGrant {
 		rv := types.AccessGrant{
@@ -586,12 +598,39 @@ func TestWithdrawCoins(t *testing.T) {
 			allAccessExcept(addrNoWithdraw, types.Access_Withdraw),
 			accessOnly(addrOnlyWithdraw, types.Access_Withdraw),
 			accessOnly(addrWithDep, types.Access_Withdraw),
+			accessOnly(addrWithTransfer, types.Access_Withdraw),
 		},
 		SupplyFixed:            true,
 		AllowGovernanceControl: true,
 	}
 	addrMarkerMain := createMarker(denomMain, markerMain)
-	fundAcct(addrMarkerMain, sdk.NewCoins(coin(1_000_000, denomCoin), coin(1_000_000, denomNoMarker)))
+	fundAcct(addrMarkerMain, sdk.NewCoins(coin(1_000_000, denomCoin), coin(1_000_000, denomNoMarker),
+		coin(1_000_000, denomRestrictedPlain), coin(1_000_000, denomRestrictedAttr)))
+
+	// Two other restricted markers whose coins are held in the main marker's account.
+	// Only addrWithTransfer has transfer on them, and only addrWithAttr has the required attribute.
+	createMarker(denomRestrictedPlain, &types.MarkerAccount{
+		AccessControl:          []types.AccessGrant{accessOnly(addrWithTransfer, types.Access_Transfer)},
+		SupplyFixed:            true,
+		AllowGovernanceControl: true,
+	})
+	createMarker(denomRestrictedAttr, &types.MarkerAccount{
+		AccessControl:          []types.AccessGrant{accessOnly(addrWithTransfer, types.Access_Transfer)},
+		SupplyFixed:            true,
+		AllowGovernanceControl: true,
+		RequiredAttributes:     []string{reqAttr},
+	})
+	app.AccountKeeper.SetAccount(ctx, app.AccountKeeper.NewAccountWithAddress(ctx, addrManager))
+	require.NoError(t, app.NameKeeper.SetNameRecord(ctx, reqAttr, addrManager, false), "SetNameRecord %q", reqAttr)
+	require.NoError(t, app.AttributeKeeper.SetAttribute(ctx, attrtypes.Attribute{
+		Name:          reqAttr,
+		Value:         []byte("yes"),
+		Address:       addrWithAttr.String(),
+		AttributeType: attrtypes.AttributeType_String,
+	}, addrManager), "SetAttribute %q", reqAttr)
+	withdrawOtherErr := func(denom, reason string) string {
+		return "cannot withdraw " + denom + " from " + denomMain + " marker: " + reason
+	}
 
 	markerCoin := &types.MarkerAccount{
 		AccessControl:          []types.AccessGrant{allAccessExcept(addrManager, types.Access_Transfer, types.Access_ForceTransfer)},
@@ -600,6 +639,18 @@ func TestWithdrawCoins(t *testing.T) {
 		AllowGovernanceControl: true,
 	}
 	addrMarkerCoin := createMarker(denomCoin, markerCoin)
+
+	markerCoinDepProtected := &types.MarkerAccount{
+		AccessControl: []types.AccessGrant{
+			allAccessExcept(addrManager, types.Access_Transfer, types.Access_ForceTransfer),
+			accessOnly(addrWithDep, types.Access_Deposit),
+		},
+		MarkerType:             types.MarkerType_Coin,
+		SupplyFixed:            true,
+		AllowGovernanceControl: true,
+		RequireDepositAccess:   true,
+	}
+	addrMarkerCoinDepProtected := createMarker(denomCoinDepProtected, markerCoinDepProtected)
 
 	markerToDeposit := &types.MarkerAccount{
 		AccessControl: []types.AccessGrant{
@@ -615,7 +666,17 @@ func TestWithdrawCoins(t *testing.T) {
 		SupplyFixed:            true,
 		AllowGovernanceControl: true,
 	}
-	createProposedMarker(denomInactive, markerInactive)
+	addrMarkerInactive := createProposedMarker(denomInactive, markerInactive)
+	fundAcct(addrMarkerInactive, sdk.NewCoins(coin(1_000_000, denomCoin), coin(1_000_000, denomNoMarker)))
+
+	markerCancelled := &types.MarkerAccount{
+		SupplyFixed:            true,
+		AllowGovernanceControl: true,
+	}
+	addrMarkerCancelled := createMarker(denomCancelled, markerCancelled)
+	fundAcct(addrMarkerCancelled, sdk.NewCoins(coin(1_000_000, denomCoin), coin(1_000_000, denomNoMarker)))
+	err := app.MarkerKeeper.CancelMarker(ctx, addrManager, denomCancelled)
+	require.NoError(t, err, "CancelMarker(%q)", denomCancelled)
 
 	// Marker needs:
 	// a non-restricted marker
@@ -656,12 +717,31 @@ func TestWithdrawCoins(t *testing.T) {
 			expErr:    noAccessErr(addrNoWithdraw, types.Access_Withdraw, denomMain),
 		},
 		{
+			// Guards against over-tightening: a coin marker that has not opted into deposit
+			// protection must still accept withdrawals from a caller without deposit access.
 			name:                  "to a coin marker",
 			caller:                addrManager,
 			recipient:             addrMarkerCoin,
 			denom:                 denomMain,
 			coins:                 sdk.NewCoins(coin(3, denomMain)),
 			expEventTo:            addrMarkerCoin,
+			expRecipientGetsCoins: true,
+		},
+		{
+			name:      "to a coin marker requiring deposit: caller does not have deposit on it",
+			caller:    addrOnlyWithdraw,
+			recipient: addrMarkerCoinDepProtected,
+			denom:     denomMain,
+			coins:     sdk.NewCoins(coin(8, denomMain)),
+			expErr:    noAccessErr(addrOnlyWithdraw, types.Access_Deposit, denomCoinDepProtected),
+		},
+		{
+			name:                  "to a coin marker requiring deposit: caller has deposit on it",
+			caller:                addrWithDep,
+			recipient:             addrMarkerCoinDepProtected,
+			denom:                 denomMain,
+			coins:                 sdk.NewCoins(coin(9, denomMain)),
+			expEventTo:            addrMarkerCoinDepProtected,
 			expRecipientGetsCoins: true,
 		},
 		{
@@ -688,6 +768,48 @@ func TestWithdrawCoins(t *testing.T) {
 			denom:     denomInactive,
 			coins:     sdk.NewCoins(coin(4, denomInactive)),
 			expErr:    "cannot withdraw marker created coins from a marker that is not in Active status",
+		},
+		{
+			name:                  "proposed marker: other coins",
+			caller:                addrManager,
+			recipient:             addr3,
+			denom:                 denomInactive,
+			coins:                 sdk.NewCoins(coin(5, denomCoin), coin(6, denomNoMarker)),
+			expEventTo:            addr3,
+			expRecipientGetsCoins: true,
+		},
+		{
+			name:      "proposed marker: marker coins with other coins",
+			caller:    addrManager,
+			recipient: addr3,
+			denom:     denomInactive,
+			coins:     sdk.NewCoins(coin(1, denomInactive), coin(5, denomCoin)),
+			expErr:    "cannot withdraw marker created coins from a marker that is not in Active status",
+		},
+		{
+			name:      "cancelled marker: marker coins",
+			caller:    addrManager,
+			recipient: addr3,
+			denom:     denomCancelled,
+			coins:     sdk.NewCoins(coin(4, denomCancelled)),
+			expErr:    "cannot withdraw marker created coins from a marker that is not in Active status",
+		},
+		{
+			name:      "cancelled marker: marker coins with other coins",
+			caller:    addrManager,
+			recipient: addr3,
+			denom:     denomCancelled,
+			coins:     sdk.NewCoins(coin(4, denomCancelled), coin(7, denomNoMarker)),
+			expErr:    "cannot withdraw marker created coins from a marker that is not in Active status",
+		},
+		{
+			name:                  "cancelled marker: other coins",
+			caller:                addrManager,
+			recipient:             addr3,
+			denom:                 denomCancelled,
+			coins:                 sdk.NewCoins(coin(8, denomCoin), coin(9, denomNoMarker)),
+			expEventTo:            addr3,
+			expRecipientGetsCoins: true,
 		},
 		{
 			name:       "to addr blocked by bank module",
@@ -735,6 +857,70 @@ func TestWithdrawCoins(t *testing.T) {
 			expEventTo:            addr3,
 			expRecipientGetsCoins: true,
 		},
+		{
+			name:      "other restricted coin without required attributes: caller has no transfer",
+			caller:    addrOnlyWithdraw,
+			recipient: addr1,
+			denom:     denomMain,
+			coins:     sdk.NewCoins(coin(5, denomRestrictedPlain)),
+			expErr: withdrawOtherErr(denomRestrictedPlain,
+				addrMarkerMain.String()+" does not have transfer permissions for "+denomRestrictedPlain),
+		},
+		{
+			name:                  "other restricted coin without required attributes: caller has transfer",
+			caller:                addrWithTransfer,
+			recipient:             addr1,
+			denom:                 denomMain,
+			coins:                 sdk.NewCoins(coin(5, denomRestrictedPlain)),
+			expEventTo:            addr1,
+			expRecipientGetsCoins: true,
+		},
+		{
+			name:      "other restricted coin with required attributes: recipient does not have them",
+			caller:    addrOnlyWithdraw,
+			recipient: addr2,
+			denom:     denomMain,
+			coins:     sdk.NewCoins(coin(6, denomRestrictedAttr)),
+			expErr: withdrawOtherErr(denomRestrictedAttr, "address "+addr2.String()+
+				" does not contain the \""+denomRestrictedAttr+"\" required attribute: \""+reqAttr+"\""),
+		},
+		{
+			name:                  "other restricted coin with required attributes: recipient has them",
+			caller:                addrOnlyWithdraw,
+			recipient:             addrWithAttr,
+			denom:                 denomMain,
+			coins:                 sdk.NewCoins(coin(6, denomRestrictedAttr)),
+			expEventTo:            addrWithAttr,
+			expRecipientGetsCoins: true,
+		},
+		{
+			name:                  "other restricted coin with required attributes: caller has transfer",
+			caller:                addrWithTransfer,
+			recipient:             addr2,
+			denom:                 denomMain,
+			coins:                 sdk.NewCoins(coin(7, denomRestrictedAttr)),
+			expEventTo:            addr2,
+			expRecipientGetsCoins: true,
+		},
+		{
+			name:      "own coin and other restricted coin: caller has no transfer on the other",
+			caller:    addrOnlyWithdraw,
+			recipient: addr3,
+			denom:     denomMain,
+			coins:     sdk.NewCoins(coin(8, denomMain), coin(8, denomRestrictedPlain)),
+			expErr: withdrawOtherErr(denomRestrictedPlain,
+				addrMarkerMain.String()+" does not have transfer permissions for "+denomRestrictedPlain),
+		},
+		{
+			name:      "other restricted coin to a restricted marker: caller has deposit but no transfer",
+			caller:    addrWithDep,
+			recipient: addrMarkerToDeposit,
+			denom:     denomMain,
+			coins:     sdk.NewCoins(coin(9, denomRestrictedPlain)),
+			expErr: withdrawOtherErr(denomRestrictedPlain, fmt.Sprintf("none of %q have %s on %s marker (%s)",
+				[]string{addrMarkerMain.String(), addrWithDep.String()}, types.Access_Transfer,
+				denomRestrictedPlain, markerAddr(denomRestrictedPlain))),
+		},
 	}
 
 	for _, tc := range tests {
@@ -772,7 +958,7 @@ func TestWithdrawCoins(t *testing.T) {
 
 			kpr := *app.MarkerKeeper
 			if tc.bankKeeper != nil {
-				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(app.BankKeeper))
+				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(markerkeeper.NewWrappedBankKeeper(&app.BankKeeper)))
 			}
 
 			em := sdk.NewEventManager()
@@ -823,11 +1009,11 @@ func TestMarkerGetters(t *testing.T) {
 
 	var err error
 	var m types.MarkerAccountI
-	m, err = app.MarkerKeeper.GetMarkerByDenom(ctx, "testcoin")
+	m, err = app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, "testcoin")
 	require.NoError(t, err)
 	require.NotNil(t, m)
 
-	m, err = app.MarkerKeeper.GetMarkerByDenom(ctx, "secondcoin")
+	m, err = app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, "secondcoin")
 	require.NoError(t, err)
 	require.NotNil(t, m)
 
@@ -930,14 +1116,52 @@ func TestImplictControl(t *testing.T) {
 	require.NoError(t, app.MarkerKeeper.WithdrawCoins(ctx, user, user2, "testcoin",
 		sdk.NewCoins(sdk.NewInt64Coin("testcoin", 1000))))
 
-	// Succeeds now because user2 is holding all of the testcoin supply.
-	require.NoError(t, app.MarkerKeeper.AddAccess(ctx, user2, "testcoin",
-		types.NewAccessGrant(user2, []types.Access{types.Access_Mint, types.Access_Delete, types.Access_Transfer})))
+	// fails now even though user2 is holding all of the testcoin supply.
+	err := app.MarkerKeeper.AddAccess(ctx, user2, "testcoin",
+		types.NewAccessGrant(user2, []types.Access{types.Access_Mint, types.Access_Delete, types.Access_Transfer}))
+	require.EqualError(t, err, user2.String()+" is not authorized to make access list changes against finalized/active testcoin marker")
 
-	// succeeds for a user with transfer rights
-	require.NoError(t, app.MarkerKeeper.TransferCoin(ctx, user2, user, user2, sdk.NewInt64Coin("testcoin", 10)))
+	// fails for user2 that doesn't have transfer authority
+	require.Error(t, app.MarkerKeeper.TransferCoin(ctx, user2, user, user2, sdk.NewInt64Coin("testcoin", 10)))
 	// fails if the admin user does not have transfer authority
 	require.Error(t, app.MarkerKeeper.TransferCoin(ctx, user, user2, user, sdk.NewInt64Coin("testcoin", 10)))
+}
+
+func TestAuthzControl(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	setAcc := func(addr sdk.AccAddress, sequence uint64) {
+		acc := app.AccountKeeper.NewAccountWithAddress(ctx, addr)
+		require.NoError(t, acc.SetSequence(sequence), "%s.SetSequence(%d)", string(addr), sequence)
+		app.AccountKeeper.SetAccount(ctx, acc)
+	}
+
+	user := testUserAddress("test")
+	user2 := testUserAddress("test2")
+	setAcc(user, 1)
+	setAcc(user2, 1)
+
+	// create account and check default values
+	mac := types.NewEmptyMarkerAccount("testcoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Mint, types.Access_Burn, types.Access_Withdraw, types.Access_Delete, types.Access_Transfer}),
+		*types.NewAccessGrant(user2, []types.Access{types.Access_Mint, types.Access_Delete, types.Access_Transfer}),
+	})
+
+	mac.MarkerType = types.MarkerType_RestrictedCoin
+	require.NoError(t, mac.SetManager(user))
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin("testcoin", 1000)))
+
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac))
+	require.NoError(t, app.MarkerKeeper.SetNetAssetValue(ctx, mac, types.NewNetAssetValue(sdk.NewInt64Coin(types.UsdDenom, 1), 1), "test"))
+
+	// Moves to finalized, mints required supply, moves to active status.
+	require.NoError(t, app.MarkerKeeper.FinalizeMarker(ctx, user, "testcoin"))
+	require.NoError(t, app.MarkerKeeper.ActivateMarker(ctx, user, "testcoin"))
+
+	// Move some of the supply into user and user2.
+	require.NoError(t, app.MarkerKeeper.WithdrawCoins(ctx, user, user, "testcoin", sdk.NewCoins(sdk.NewInt64Coin("testcoin", 100))))
+	require.NoError(t, app.MarkerKeeper.WithdrawCoins(ctx, user, user2, "testcoin", sdk.NewCoins(sdk.NewInt64Coin("testcoin", 200))))
 
 	// validate authz when 'from' is different from 'admin'
 	granter := user
@@ -998,6 +1222,7 @@ func TestTransferCoin(t *testing.T) {
 
 	denomCoin := "normalcoin"
 	denomRestricted := "restrictedcoin"
+	denomDepProtected := "depprotectedcoin"
 	denomOnlyDeposit := "onlydepositcoin"
 	denomOnlyWithdraw := "onlywithdrawcoin"
 	denomForceTrans := "jedicoin"
@@ -1137,6 +1362,21 @@ func TestTransferCoin(t *testing.T) {
 	}
 	markerAddrCoin := createMarker(denomCoin, markerCoin)
 
+	// An unrestricted marker that opts into deposit protection via require_deposit_access.
+	// Only addrTransDepWithdraw can deposit into it.
+	markerDepProtected := &types.MarkerAccount{
+		AccessControl: []types.AccessGrant{
+			allAccessExcept(addrManager, types.Access_Transfer, types.Access_ForceTransfer),
+			accessOnly(addrTransDepWithdraw, types.Access_Deposit),
+		},
+		MarkerType:             types.MarkerType_Coin,
+		SupplyFixed:            true,
+		AllowGovernanceControl: true,
+		AllowForcedTransfer:    false,
+		RequireDepositAccess:   true,
+	}
+	markerAddrDepProtected := createMarker(denomDepProtected, markerDepProtected)
+
 	markerRestricted := &types.MarkerAccount{
 		AccessControl: []types.AccessGrant{
 			accessOnly(addrTransOnly, types.Access_Transfer),
@@ -1248,11 +1488,28 @@ func TestTransferCoin(t *testing.T) {
 			amount: sdk.NewInt64Coin(denomRestricted, 9),
 		},
 		{
+			// Guards against over-tightening: an unrestricted marker that has not opted into
+			// deposit protection must still accept brokered transfers from an admin without deposit.
 			name:   "going to unrestricted",
 			from:   addrTransOnly,
 			to:     markerAddrCoin,
 			admin:  addrTransOnly,
 			amount: sdk.NewInt64Coin(denomRestricted, 17),
+		},
+		{
+			name:   "going to unrestricted with deposit required: admin does not have deposit",
+			from:   addrTransOnly,
+			to:     markerAddrDepProtected,
+			admin:  addrTransOnly,
+			amount: sdk.NewInt64Coin(denomRestricted, 13),
+			expErr: noAccessErr(addrTransOnly, types.Access_Deposit, denomDepProtected),
+		},
+		{
+			name:   "going to unrestricted with deposit required: admin has deposit",
+			from:   addrTransDepWithdraw,
+			to:     markerAddrDepProtected,
+			admin:  addrTransDepWithdraw,
+			amount: sdk.NewInt64Coin(denomRestricted, 21),
 		},
 		{
 			name:        "admin not from: no force transfer: no authz",
@@ -1369,7 +1626,7 @@ func TestTransferCoin(t *testing.T) {
 			}
 			kpr := app.MarkerKeeper.WithAuthzKeeper(tc.authzKeeper)
 			if tc.bankKeeper != nil {
-				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(app.BankKeeper))
+				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(markerkeeper.NewWrappedBankKeeper(&app.BankKeeper)))
 			}
 
 			origFromBal := app.BankKeeper.GetAllBalances(ctx, tc.from)
@@ -1628,12 +1885,58 @@ func TestCanForceTransferFrom(t *testing.T) {
 		return addr
 	}
 
+	createVaultAccs := func(shareDenom string) (sdk.AccAddress, sdk.AccAddress) {
+		vault := vaulttypes.NewVaultAccount(
+			authtypes.NewBaseAccountWithAddress(vaulttypes.GetVaultAddress(shareDenom)),
+			testAddr("vaultAdmin").String(), shareDenom, "underlying",
+			0, vaulttypes.DefaultAumFeeBips, "", "", "", "",
+		)
+		setNewAccount(app, ctx, vault)
+
+		principalAddr := types.MustGetMarkerAddress(shareDenom)
+		principal := &types.MarkerAccount{
+			BaseAccount: authtypes.NewBaseAccountWithAddress(principalAddr),
+			Status:      types.StatusActive,
+			Denom:       shareDenom,
+			Supply:      sdkmath.NewInt(0),
+			MarkerType:  types.MarkerType_RestrictedCoin,
+		}
+		setNewAccount(app, ctx, principal)
+
+		return vault.GetAddress(), principalAddr
+	}
+
+	createMarkerAccWithNonVaultAtVaultAddr := func(denom string) sdk.AccAddress {
+		nonVault := &types.MarkerAccount{
+			BaseAccount: authtypes.NewBaseAccountWithAddress(vaulttypes.GetVaultAddress(denom)),
+			Status:      types.StatusActive,
+			Denom:       denom,
+			Supply:      sdkmath.NewInt(0),
+			MarkerType:  types.MarkerType_RestrictedCoin,
+		}
+		setNewAccount(app, ctx, nonVault)
+
+		markerAddr := types.MustGetMarkerAddress(denom)
+		marker := &types.MarkerAccount{
+			BaseAccount: authtypes.NewBaseAccountWithAddress(markerAddr),
+			Status:      types.StatusActive,
+			Denom:       denom,
+			Supply:      sdkmath.NewInt(0),
+			MarkerType:  types.MarkerType_RestrictedCoin,
+		}
+		setNewAccount(app, ctx, marker)
+
+		return markerAddr
+	}
+
 	addrNoAcc := testAddr("addrNoAcc")
 	addrSeq0 := setAcc("addrSeq0", 0)
 	addrSeq1 := setAcc("addrSeq1", 1)
 	addrGroup := createGroup()
 	addrMarker := createMarkerAcc("addrMarker")
 	addrMarket := createMarketAcc("addrMarket")
+	addrVault, addrVaultPrincipal := createVaultAccs("vaultshares")
+	addrMarkerNonVaultAtVaultAddr := createMarkerAccWithNonVaultAtVaultAddr("notavault")
 
 	tests := []struct {
 		name string
@@ -1646,6 +1949,9 @@ func TestCanForceTransferFrom(t *testing.T) {
 		{name: "group address", from: addrGroup, exp: true},
 		{name: "marker address", from: addrMarker, exp: true},
 		{name: "market address", from: addrMarket, exp: true},
+		{name: "vault address", from: addrVault, exp: false},
+		{name: "vault principal marker address", from: addrVaultPrincipal, exp: false},
+		{name: "marker address with a non-vault account at its vault address", from: addrMarkerNonVaultAtVaultAddr, exp: true},
 	}
 
 	for _, tc := range tests {
@@ -1682,7 +1988,8 @@ func TestMarkerFeeGrant(t *testing.T) {
 	// set some values on the account and save it
 	require.NoError(t, mac.GrantAccess(types.NewAccessGrant(user, []types.Access{types.Access_Mint, types.Access_Admin})))
 
-	setNewAccount(app, ctx, mac)
+	// setNewAccount(app, ctx, mac)
+	app.MarkerKeeper.SetNewMarker(ctx, mac)
 
 	existingSupply := sdk.NewInt64Coin("testcoin", 10000)
 	require.NoError(t, testutil.FundAccount(types.WithBypass(ctx), app.BankKeeper, user, sdk.NewCoins(existingSupply)), "funding accont")
@@ -1695,6 +2002,116 @@ func TestMarkerFeeGrant(t *testing.T) {
 	require.NoError(t, err, "basic allowance creation failed")
 	_, err = server.GrantAllowance(ctx, allowance)
 	require.NoError(t, err, "failed to grant basic allowance from admin")
+}
+
+func TestGrantAllowanceVaultPrincipalMarker(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	shareDenom := "vaultshares"
+	admin := testUserAddress("admin")
+
+	principal := types.NewEmptyMarkerAccount(shareDenom, admin.String(), nil)
+	setNewAccount(app, ctx, principal)
+	require.NoError(t, app.MarkerKeeper.SetAccess(ctx, principal.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+	vault := vaulttypes.NewVaultAccount(
+		authtypes.NewBaseAccountWithAddress(vaulttypes.GetVaultAddress(shareDenom)),
+		admin.String(), shareDenom, "underlying",
+		0, vaulttypes.DefaultAumFeeBips, "", "", "", "",
+	)
+	setNewAccount(app, ctx, vault)
+
+	allowance, err := types.NewMsgGrantAllowance(
+		shareDenom,
+		admin,
+		testUserAddress("grantee"),
+		&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("underlying", 1))})
+	require.NoError(t, err, "NewMsgGrantAllowance")
+	_, err = server.GrantAllowance(ctx, allowance)
+	expErr := "cannot grant a fee allowance from vault principal marker account " +
+		principal.GetAddress().String() + " (" + shareDenom + "): invalid request"
+	require.EqualError(t, err, expErr, "GrantAllowance from a vault principal marker")
+}
+
+func TestGrantAllowanceToSelf(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	denom := "selfgrantcoin"
+	admin := testUserAddress("admin")
+
+	marker := types.NewEmptyMarkerAccount(denom, admin.String(), nil)
+	setNewAccount(app, ctx, marker)
+	require.NoError(t, app.MarkerKeeper.SetAccess(ctx, marker.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+	allowance, err := types.NewMsgGrantAllowance(
+		denom,
+		admin,
+		marker.GetAddress(),
+		&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))})
+	require.NoError(t, err, "NewMsgGrantAllowance")
+	_, err = server.GrantAllowance(ctx, allowance)
+	expErr := "cannot grant a fee allowance from marker account " +
+		marker.GetAddress().String() + " (" + denom + ") to itself: invalid request"
+	require.EqualError(t, err, expErr, "GrantAllowance from a marker to itself")
+
+	_, err = app.FeeGrantKeeper.GetAllowance(ctx, marker.GetAddress(), marker.GetAddress())
+	require.Error(t, err, "GetAllowance marker->marker after failed GrantAllowance")
+}
+
+func TestGrantAllowanceMarkerStatus(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	admin := testUserAddress("admin")
+	grantee := testUserAddress("grantee")
+
+	tests := []struct {
+		name   string
+		status types.MarkerStatus
+		expErr string
+	}{
+		{name: "proposed", status: types.StatusProposed},
+		{name: "finalized", status: types.StatusFinalized},
+		{name: "active", status: types.StatusActive},
+		{
+			name:   "cancelled",
+			status: types.StatusCancelled,
+			expErr: "cannot grant a fee allowance from cancelled marker statuscancelled: invalid request",
+		},
+		{
+			name:   "destroyed",
+			status: types.StatusDestroyed,
+			expErr: "cannot grant a fee allowance from destroyed marker statusdestroyed: invalid request",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			denom := "status" + tc.name
+			marker := types.NewEmptyMarkerAccount(denom, admin.String(), nil)
+			require.NoError(t, marker.SetStatus(tc.status), "SetStatus(%s)", tc.status)
+			setNewAccount(app, ctx, marker)
+			require.NoError(t, app.MarkerKeeper.SetAccess(ctx, marker.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+			msg, err := types.NewMsgGrantAllowance(denom, admin, grantee,
+				&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))})
+			require.NoError(t, err, "NewMsgGrantAllowance")
+			_, err = server.GrantAllowance(ctx, msg)
+			_, getErr := app.FeeGrantKeeper.GetAllowance(ctx, marker.GetAddress(), grantee)
+			if len(tc.expErr) > 0 {
+				require.EqualError(t, err, tc.expErr, "GrantAllowance")
+				require.Error(t, getErr, "GetAllowance after failed GrantAllowance")
+			} else {
+				require.NoError(t, err, "GrantAllowance")
+				require.NoError(t, getErr, "GetAllowance after GrantAllowance")
+			}
+		})
+	}
 }
 
 // testUserAddress gives a quick way to make a valid test address (no keys though)
@@ -1740,12 +2157,12 @@ func TestAddFinalizeActivateMarker(t *testing.T) {
 	// existing coin balance must still be present
 	require.Equal(t, existingBalance, app.BankKeeper.GetBalance(ctx, addr, "coin"), "account balances must be preserved")
 
-	m, err := app.MarkerKeeper.GetMarkerByDenom(ctx, "testcoin")
+	m, err := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, "testcoin")
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 30))
 	require.EqualValues(t, m.GetStatus(), types.StatusActive)
 
-	m, err = app.MarkerKeeper.GetMarker(ctx, user)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, user)
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 30))
 	require.EqualValues(t, m.GetStatus(), types.StatusActive)
@@ -1768,7 +2185,7 @@ func TestAddFinalizeActivateMarker(t *testing.T) {
 	require.Error(t, err, "fails because marker already exists")
 
 	// Load the created marker
-	m, err = app.MarkerKeeper.GetMarker(ctx, user)
+	m, err = app.MarkerKeeper.GetMarkerWithPerms(ctx, user)
 	require.NoError(t, err)
 	require.EqualValues(t, m.GetSupply(), sdk.NewInt64Coin("testcoin", 30))
 	require.EqualValues(t, m.GetStatus(), types.StatusActive)
@@ -1815,7 +2232,7 @@ func TestAddFinalizeActivateMarkerUnrestrictedDenoms(t *testing.T) {
 	user := testUserAddress("test")
 
 	// Require a long unrestricted denom
-	app.MarkerKeeper.SetParams(ctx, types.Params{UnrestrictedDenomRegex: "[a-z]{12,20}"})
+	app.MarkerKeeper.SetParams(ctx, types.Params{UnrestrictedDenomRegex: "[a-z]{12,20}", MaxSupply: types.StringToBigInt(types.DefaultMaxSupply)})
 
 	_, err := server.AddFinalizeActivateMarker(ctx,
 		types.NewMsgAddFinalizeActivateMarkerRequest(
@@ -1852,7 +2269,7 @@ func TestAddFinalizeActivateMarkerUnrestrictedDenoms(t *testing.T) {
 	require.NoError(t, err, "should allow a marker with a sufficiently long denom")
 
 	// Set to an empty string (returns to default expression)
-	app.MarkerKeeper.SetParams(ctx, types.Params{UnrestrictedDenomRegex: ""})
+	app.MarkerKeeper.SetParams(ctx, types.Params{UnrestrictedDenomRegex: "", MaxSupply: types.StringToBigInt(types.DefaultMaxSupply)})
 	_, err = server.AddFinalizeActivateMarker(ctx, types.NewMsgAddFinalizeActivateMarkerRequest(
 		"short",
 		sdkmath.NewInt(30),
@@ -2173,6 +2590,28 @@ func TestMsgUpdateRequiredAttributesRequest(t *testing.T) {
 			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, []string{"foo2.provenance.io", "*.jackthecat.io"}),
 			expectedReqAttr:  []string{"*.provenance.io", "bar.provenance.io", "foo2.provenance.io", "*.jackthecat.io"},
 		},
+		{
+			// The marker has 4 required attributes at this point.
+			name:             "should fail, would have too many required attributes",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, numberedReqAttrs(22)),
+			expectedError:    "too many required attributes (max 25, but found 26)",
+		},
+		{
+			// This only works if the previous failure didn't change anything.
+			name:             "should succeed, to add elements up to the max",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, numberedReqAttrs(21)),
+			expectedReqAttr:  append([]string{"*.provenance.io", "bar.provenance.io", "foo2.provenance.io", "*.jackthecat.io"}, numberedReqAttrs(21)...),
+		},
+		{
+			name:             "should fail, at max and adding one more",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, []string{"onemore.provenance.io"}),
+			expectedError:    "too many required attributes (max 25, but found 26)",
+		},
+		{
+			name:             "should succeed, at max and removing one while adding one",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{"bar.provenance.io"}, []string{"onemore.provenance.io"}),
+			expectedReqAttr:  append([]string{"*.provenance.io", "foo2.provenance.io", "*.jackthecat.io"}, append(numberedReqAttrs(21), "onemore.provenance.io")...),
+		},
 	}
 
 	for _, tc := range testCases {
@@ -2187,12 +2626,21 @@ func TestMsgUpdateRequiredAttributesRequest(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, res, &types.MsgUpdateRequiredAttributesResponse{})
-				actualMarker, err := app.MarkerKeeper.GetMarkerByDenom(ctx, tc.updateMsgRequest.Denom)
+				actualMarker, err := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, tc.updateMsgRequest.Denom)
 				require.NoError(t, err)
 				assert.ElementsMatch(t, tc.expectedReqAttr, actualMarker.GetRequiredAttributes())
 			}
 		})
 	}
+}
+
+// numberedReqAttrs returns count distinct required attribute names.
+func numberedReqAttrs(count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("attr%d.provenance.io", i)
+	}
+	return rv
 }
 
 func TestGetAuthority(t *testing.T) {
@@ -2756,7 +3204,7 @@ func TestGetNetAssetValue(t *testing.T) {
 			markerDenom: "cherry",
 			priceDenom:  "durian",
 			expNav:      nil,
-			expErr:      "could not read nav for marker \"cherry\" with price denom \"durian\": unexpected EOF",
+			expErr:      "could not read nav for marker \"cherry\" with price denom \"durian\": collections: encoding error: value decode: unexpected EOF",
 		},
 		{
 			name:        "good entry: apple usd",
@@ -2856,7 +3304,7 @@ func TestIterateAllNetAssetValues(t *testing.T) {
 				for _, price := range prices {
 					navs = append(navs, types.NewNetAssetValue(price, uint64(1)))
 					navAddr := sdk.AccAddress(price.Denom)
-					if acc, _ := app.MarkerKeeper.GetMarkerByDenom(ctx, price.Denom); acc == nil {
+					if acc, _ := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, price.Denom); acc == nil {
 						navMarker := types.NewEmptyMarkerAccount(price.Denom, navAddr.String(), []types.AccessGrant{})
 						navMarker.Supply = sdkmath.OneInt()
 						require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, navMarker), "AddMarkerAccount() error")
@@ -2876,13 +3324,13 @@ func TestIterateAllNetAssetValues(t *testing.T) {
 			// Destroy the marker
 			for i, prices := range tc.markerNavs {
 				coin := fmt.Sprintf("coin%d", i)
-				marker, err := app.MarkerKeeper.GetMarkerByDenom(ctx, coin)
+				marker, err := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, coin)
 				require.NoError(t, err, "GetMarkerByDenom() error")
 				app.MarkerKeeper.RemoveMarker(ctx, marker)
 
 				// We need to remove the nav markers
 				for _, price := range prices {
-					if navMarker, _ := app.MarkerKeeper.GetMarkerByDenom(ctx, price.Denom); navMarker != nil {
+					if navMarker, _ := app.MarkerKeeper.GetMarkerByDenomWithPerms(ctx, price.Denom); navMarker != nil {
 						app.MarkerKeeper.RemoveMarker(ctx, navMarker)
 					}
 				}
@@ -2895,11 +3343,11 @@ func TestReqAttrBypassAddrs(t *testing.T) {
 	// Tests both GetReqAttrBypassAddrs and IsReqAttrBypassAddr.
 	expectedNames := []string{
 		authtypes.FeeCollectorName,
-		quarantine.ModuleName,
 		govtypes.ModuleName,
 		distrtypes.ModuleName,
 		stakingtypes.BondedPoolName,
 		stakingtypes.NotBondedPoolName,
+		exchange.ModuleName,
 	}
 
 	incByte := func(b byte) byte {
@@ -3094,6 +3542,10 @@ func (d dummyBankKeeper) GetDenomMetaData(_ context.Context, _ string) (banktype
 
 func (d dummyBankKeeper) SetDenomMetaData(_ context.Context, _ banktypes.Metadata) {}
 
+func (d dummyBankKeeper) DeleteDenomMetaData(_ context.Context, _ string) error {
+	return nil
+}
+
 func (d dummyBankKeeper) IterateAllBalances(_ context.Context, _ func(sdk.AccAddress, sdk.Coin) bool) {
 }
 
@@ -3113,7 +3565,9 @@ func TestBypassAddrsLocked(t *testing.T) {
 		sdk.AccAddress("addrs[4]____________"),
 	}
 	var feegrantKeeper = feegrantkeeper.Keeper{}
-	mk := markerkeeper.NewKeeper(nil, nil, nil, &dummyBankKeeper{}, nil, feegrantKeeper, nil, nil, nil, addrs, nil)
+	storeService := runtime.NewKVStoreService(storetypes.NewKVStoreKey("marker"))
+	cdc := simapp.MakeTestEncodingConfig(t).Marshaler
+	mk := markerkeeper.NewKeeper(cdc, storeService, nil, &dummyBankKeeper{}, nil, feegrantKeeper, nil, nil, nil, addrs, nil, "whatever")
 
 	// Now that the keeper has been created using the provided addresses, change the first byte of
 	// the first address to something else. Then, get the addresses back from the keeper and make
@@ -3125,213 +3579,451 @@ func TestBypassAddrsLocked(t *testing.T) {
 	assert.Equal(t, orig00, act00, "first byte of first address returned by GetReqAttrBypassAddrs")
 }
 
-func TestAccountControlsAllSupplyUsesLiveBankSupply(t *testing.T) {
-	app := simapp.Setup(t)
-	ctx := app.BaseApp.NewContext(false)
-	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+func TestMarkerCodecByteIdentity(t *testing.T) {
+	addrCodec := types.MarkerAddrKeyCodec
+	denomCodec := types.DenomStringKeyCodec
+	pairAddrCodec := collections.PairKeyCodec(addrCodec, addrCodec)
+	navPairCodec := collections.PairKeyCodec(addrCodec, denomCodec)
 
-	denom := "testcoin1"
-	manager := testUserAddress("testcoin1manager")
-	partialHolder := testUserAddress("testcoin1partialholder")
-	otherHolder := testUserAddress("testcoin1other")
+	addr := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
+	addr2 := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
 
-	// Create a non-fixed supply testcoin1 marker with 100 initial supply.
-	_, err := server.AddFinalizeActivateMarker(ctx, types.NewMsgAddFinalizeActivateMarkerRequest(
-		denom,
-		sdkmath.NewInt(100),
-		manager,
-		manager,
-		types.MarkerType_Coin,
-		false, // ← non-fixed supply
-		false,
-		false,
-		nil,
-		[]types.AccessGrant{*types.NewAccessGrant(manager, []types.Access{
-			types.Access_Admin,
-			types.Access_Mint,
-			types.Access_Withdraw,
-		})},
-		0,
-		0,
-	))
-	require.NoError(t, err, "create testcoin1 marker")
+	oldMarkerKey := types.MarkerStoreKey(addr)
 
-	marker, err := app.MarkerKeeper.GetMarkerByDenom(ctx, denom)
-	require.NoError(t, err)
-	require.False(t, marker.HasFixedSupply(), "must be non-fixed for this test to be meaningful")
-	require.Equal(t, sdkmath.NewInt(100), marker.GetSupply().Amount, "initial configured supply")
-	require.Error(t, marker.ValidateAddressHasAccess(partialHolder, types.Access_Admin), "partialHolder must not have admin")
-	require.Error(t, marker.ValidateAddressHasAccess(partialHolder, types.Access_Mint), "partialHolder must not have mint")
+	buf := make([]byte, addrCodec.Size(addr))
+	n, err := addrCodec.Encode(buf, addr)
+	require.NoError(t, err, "MarkerAddrKeyCodec.Encode")
+	newMarkerKey := append(types.MarkerStoreKeyPrefix, buf[:n]...)
+	assert.Equal(t, oldMarkerKey, newMarkerKey, "MarkerStoreKey byte identity")
 
-	t.Run("partialHolder cannot self-grant before holding any tokens", func(t *testing.T) {
-		_, err = server.AddAccess(ctx, types.NewMsgAddAccessRequest(
-			denom,
-			partialHolder,
-			*types.NewAccessGrant(partialHolder, []types.Access{types.Access_Admin}),
-		))
-		require.Error(t, err, "partialHolder with zero balance must be denied")
-	})
+	oldDenyKey := types.DenySendKey(addr, addr2)
 
-	// Manager withdraws all 100 testcoin1 to partialHolder.
-	_, err = server.Withdraw(ctx, types.NewMsgWithdrawRequest(
-		manager,
-		partialHolder,
-		denom,
-		sdk.NewCoins(sdk.NewInt64Coin(denom, 100)),
-	))
-	require.NoError(t, err, "withdraw 100 testcoin1 to partialHolder")
+	pair := collections.Join(addr, addr2)
+	buf2 := make([]byte, pairAddrCodec.Size(pair))
+	n2, err := pairAddrCodec.Encode(buf2, pair)
+	require.NoError(t, err, "PairAddrCodec.Encode")
+	newDenyKey := append(types.DenySendKeyPrefix, buf2[:n2]...)
+	assert.Equal(t, oldDenyKey, newDenyKey, "DenySendKey byte identity")
 
-	_, err = server.Mint(ctx, types.NewMsgMintRequest(manager, sdk.NewInt64Coin(denom, 100), otherHolder))
-	require.NoError(t, err, "manager mints 100 more testcoin1")
+	oldDenyPrefix := types.DenySendMarkerPrefix(addr)
 
-	require.Equal(t, sdkmath.NewInt(200), app.BankKeeper.GetSupply(ctx, denom).Amount,
-		"live bank supply must be 200")
-	marker, err = app.MarkerKeeper.GetMarkerByDenom(ctx, denom)
-	require.NoError(t, err)
-	require.Equal(t, sdkmath.NewInt(100), marker.GetSupply().Amount,
-		"non-fixed marker stored supply remains stale at 100")
-	require.Equal(t, sdkmath.NewInt(100), app.BankKeeper.GetBalance(ctx, partialHolder, denom).Amount,
-		"partialHolder holds 100 testcoin1")
-	require.Equal(t, sdkmath.NewInt(100), app.BankKeeper.GetBalance(ctx, otherHolder, denom).Amount,
-		"otherHolder holds 100 testcoin1")
+	buf3 := make([]byte, addrCodec.SizeNonTerminal(addr))
+	n3, err := addrCodec.EncodeNonTerminal(buf3, addr)
+	require.NoError(t, err, "MarkerAddrKeyCodec.EncodeNonTerminal")
+	newDenyPrefix := append(types.DenySendKeyPrefix, buf3[:n3]...)
+	assert.Equal(t, oldDenyPrefix, newDenyPrefix, "DenySendMarkerPrefix byte identity")
 
-	t.Run("core regression: partialHolder holding stale supply amount but only 50pct live supply is denied", func(t *testing.T) {
-		_, err = server.AddAccess(ctx, types.NewMsgAddAccessRequest(
-			denom,
-			partialHolder,
-			*types.NewAccessGrant(partialHolder, []types.Access{
-				types.Access_Admin,
-				types.Access_Mint,
-				types.Access_Withdraw,
-			}),
-		))
-		require.Error(t, err, "partialHolder holds only 100/200 live testcoin1 supply and must be denied")
-		require.ErrorContains(t, err, "not authorized")
+	denom := "usd"
+	oldNavKey := types.NetAssetValueKey(addr, denom)
 
-		marker, err = app.MarkerKeeper.GetMarkerByDenom(ctx, denom)
-		require.NoError(t, err)
-		require.Error(t, marker.ValidateAddressHasAccess(partialHolder, types.Access_Admin),
-			"partialHolder must not have admin after failed attempt")
-		require.Error(t, marker.ValidateAddressHasAccess(partialHolder, types.Access_Mint),
-			"partialHolder must not have mint after failed attempt")
-	})
+	navPair := collections.Join(addr, denom)
+	buf4 := make([]byte, navPairCodec.Size(navPair))
+	n4, err := navPairCodec.Encode(buf4, navPair)
+	require.NoError(t, err, "NavPairCodec.Encode")
+	newNavKey := append(types.NetAssetValuePrefix, buf4[:n4]...)
+	assert.Equal(t, oldNavKey, newNavKey, "NetAssetValueKey byte identity")
 
-	t.Run("partialHolder cannot mint without mint permission", func(t *testing.T) {
-		_, err = server.Mint(ctx, types.NewMsgMintRequest(partialHolder, sdk.NewInt64Coin(denom, 1), partialHolder))
-		require.Error(t, err, "partialHolder without mint permission must not be able to mint")
-		require.Equal(t, sdkmath.NewInt(200), app.BankKeeper.GetSupply(ctx, denom).Amount,
-			"live supply must remain 200 after blocked mint attempt")
-	})
+	oldNavPrefix := types.NetAssetValueKeyPrefix(addr)
 
-	t.Run("legitimate admin can still add access", func(t *testing.T) {
-		_, err = server.AddAccess(ctx, types.NewMsgAddAccessRequest(
-			denom,
-			manager, // ← manager is the signer/caller with Access_Admin
-			*types.NewAccessGrant(partialHolder, []types.Access{types.Access_Deposit}),
-		))
-		require.NoError(t, err, "manager with Access_Admin must still be able to grant access")
-	})
+	buf5 := make([]byte, addrCodec.SizeNonTerminal(addr))
+	n5, err := addrCodec.EncodeNonTerminal(buf5, addr)
+	require.NoError(t, err, "MarkerAddrKeyCodec.EncodeNonTerminal for NAV prefix")
+	newNavPrefix := append(types.NetAssetValuePrefix, buf5[:n5]...)
+	assert.Equal(t, oldNavPrefix, newNavPrefix, "NetAssetValueKeyPrefix byte identity")
 }
 
-func TestAccountControlsAllSupplyNonFixedFullHolderGetsAccess(t *testing.T) {
+func TestMarkerCollectionsRoundTrip(t *testing.T) {
 	app := simapp.Setup(t)
 	ctx := app.BaseApp.NewContext(false)
-	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
 
-	denom := "testcoin2"
-	manager := testUserAddress("testcoin2manager")
-	fullHolder := testUserAddress("testcoin2holder")
+	user := testUserAddress("test")
 
-	// Create a non-fixed testcoin2 marker with 100 supply.
-	_, err := server.AddFinalizeActivateMarker(ctx, types.NewMsgAddFinalizeActivateMarkerRequest(
-		denom,
-		sdkmath.NewInt(100),
-		manager,
-		manager,
-		types.MarkerType_Coin,
-		false, // non-fixed
-		false,
-		false,
-		nil,
-		[]types.AccessGrant{*types.NewAccessGrant(manager, []types.Access{
-			types.Access_Admin,
-			types.Access_Withdraw,
-		})},
-		0,
-		0,
-	))
-	require.NoError(t, err, "create testcoin2 marker")
+	mac := types.NewEmptyMarkerAccount("testround", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Mint, types.Access_Admin}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin("testround", 1000)))
+	require.NoError(t, mac.SetManager(user))
 
-	_, err = server.Withdraw(ctx, types.NewMsgWithdrawRequest(
-		manager,
-		fullHolder,
-		denom,
-		sdk.NewCoins(sdk.NewInt64Coin(denom, 100)),
-	))
-	require.NoError(t, err, "withdraw all testcoin2 to fullHolder")
+	// setNewAccount(app, ctx, mac)
+	app.MarkerKeeper.SetNewMarker(ctx, mac)
 
-	require.Equal(t, sdkmath.NewInt(100), app.BankKeeper.GetSupply(ctx, denom).Amount,
-		"live supply must be 100")
-	require.Equal(t, sdkmath.NewInt(100), app.BankKeeper.GetBalance(ctx, fullHolder, denom).Amount,
-		"fullHolder must hold all 100 testcoin2")
+	assert.True(t, app.MarkerKeeper.IsMarkerAccount(ctx, mac.GetAddress()), "marker should exist after SetMarker")
 
-	_, err = server.AddAccess(ctx, types.NewMsgAddAccessRequest(
-		denom,
-		fullHolder,
-		*types.NewAccessGrant(fullHolder, []types.Access{types.Access_Admin}),
-	))
-	require.NoError(t, err, "holder of 100pct live testcoin2 supply must receive de facto admin access")
+	retrieved, err := app.MarkerKeeper.GetMarkerWithPerms(ctx, mac.GetAddress())
+	require.NoError(t, err, "GetMarker after SetMarker")
+	require.NotNil(t, retrieved, "GetMarker should return non-nil")
+	assert.Equal(t, "testround", retrieved.GetDenom(), "marker denom should match")
+
+	sender := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
+	app.MarkerKeeper.AddSendDeny(ctx, mac.GetAddress(), sender)
+	assert.True(t, app.MarkerKeeper.IsSendDeny(ctx, mac.GetAddress(), sender), "sender should be on deny list")
+
+	denyList := app.MarkerKeeper.GetSendDenyList(ctx, mac.GetAddress())
+	assert.Len(t, denyList, 1, "deny list should have one entry")
+	assert.Equal(t, sender, denyList[0], "deny list entry should match sender")
+
+	app.MarkerKeeper.RemoveSendDeny(ctx, mac.GetAddress(), sender)
+	assert.False(t, app.MarkerKeeper.IsSendDeny(ctx, mac.GetAddress(), sender), "sender should not be on deny list after removal")
+
+	nav := types.NewNetAssetValue(sdk.NewInt64Coin(types.UsdDenom, 100), 1)
+	require.NoError(t, app.MarkerKeeper.SetNetAssetValue(ctx, mac, nav, "test"), "SetNetAssetValue")
+
+	gotNav, err := app.MarkerKeeper.GetNetAssetValue(ctx, "testround", types.UsdDenom)
+	require.NoError(t, err, "GetNetAssetValue")
+	require.NotNil(t, gotNav, "GetNetAssetValue should return non-nil")
+	assert.Equal(t, nav.Price, gotNav.Price, "NAV price should match")
+	assert.Equal(t, nav.Volume, gotNav.Volume, "NAV volume should match")
+
+	gotNone, err := app.MarkerKeeper.GetNetAssetValue(ctx, "testround", "nonexistent")
+	require.NoError(t, err, "GetNetAssetValue for non-existent denom")
+	assert.Nil(t, gotNone, "GetNetAssetValue should return nil for non-existent denom")
+
+	var navs []types.NetAssetValue
+	err = app.MarkerKeeper.IterateNetAssetValues(ctx, mac.GetAddress(), func(n types.NetAssetValue) bool {
+		navs = append(navs, n)
+		return false
+	})
+	require.NoError(t, err, "IterateNetAssetValues")
+	assert.Len(t, navs, 1, "should have one NAV entry")
+
+	app.MarkerKeeper.RemoveNetAssetValues(ctx, mac.GetAddress())
+	var navsAfter []types.NetAssetValue
+	err = app.MarkerKeeper.IterateNetAssetValues(ctx, mac.GetAddress(), func(n types.NetAssetValue) bool {
+		navsAfter = append(navsAfter, n)
+		return false
+	})
+	require.NoError(t, err, "IterateNetAssetValues after removal")
+	assert.Len(t, navsAfter, 0, "should have no NAV entries after removal")
+
+	params := app.MarkerKeeper.GetParams(ctx)
+	assert.Equal(t, types.DefaultEnableGovernance, params.EnableGovernance, "default EnableGovernance")
+
+	newParams := types.Params{
+		EnableGovernance:       false,
+		UnrestrictedDenomRegex: "xyz.*",
+		MaxSupply:              types.StringToBigInt("5000000"),
+	}
+	app.MarkerKeeper.SetParams(ctx, newParams)
+	got := app.MarkerKeeper.GetParams(ctx)
+	assert.Equal(t, false, got.EnableGovernance, "updated EnableGovernance")
+	assert.Equal(t, "xyz.*", got.UnrestrictedDenomRegex, "updated regex")
+
+	nav2 := types.NewNetAssetValue(sdk.NewInt64Coin(types.UsdDenom, 50), 1)
+	require.NoError(t, app.MarkerKeeper.SetNetAssetValue(ctx, mac, nav2, "test"), "SetNetAssetValue before remove")
+	app.MarkerKeeper.AddSendDeny(ctx, mac.GetAddress(), sender)
+
+	app.MarkerKeeper.RemoveMarker(ctx, mac)
+	assert.False(t, app.MarkerKeeper.IsMarkerAccount(ctx, mac.GetAddress()), "marker should not exist after RemoveMarker")
+	assert.False(t, app.MarkerKeeper.IsSendDeny(ctx, mac.GetAddress(), sender), "deny list should be cleared after RemoveMarker")
+
+	var navsAfterRemove []types.NetAssetValue
+	_ = app.MarkerKeeper.IterateNetAssetValues(ctx, mac.GetAddress(), func(n types.NetAssetValue) bool {
+		navsAfterRemove = append(navsAfterRemove, n)
+		return false
+	})
+	assert.Len(t, navsAfterRemove, 0, "NAVs should be cleared after RemoveMarker")
 }
 
-func TestAccountControlsAllSupplyFixedMarkerBehaviorUnchanged(t *testing.T) {
+func TestDeleteMarkerRemovesFeeGrants(t *testing.T) {
 	app := simapp.Setup(t)
 	ctx := app.BaseApp.NewContext(false)
 	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
 
-	denom := "testcoin3"
-	manager := testUserAddress("testcoin3manager")
-	fullHolder := testUserAddress("testcoin3holder")
-	partialHolder := testUserAddress("testcoin3partialholder")
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("feegrantcoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
 
-	// Create a fixed-supply testcoin3 marker with 50 tokens.
-	_, err := server.AddFinalizeActivateMarker(ctx, types.NewMsgAddFinalizeActivateMarkerRequest(
-		denom,
-		sdkmath.NewInt(50),
-		manager,
-		manager,
-		types.MarkerType_Coin,
-		true, // ← fixed supply
-		false,
-		false,
-		nil,
-		[]types.AccessGrant{*types.NewAccessGrant(manager, []types.Access{
-			types.Access_Admin,
-			types.Access_Withdraw,
-		})},
-		0,
-		0,
-	))
-	require.NoError(t, err, "create testcoin3 marker")
+	allowance := func() *feegrant.BasicAllowance {
+		return &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("feegrantcoin", 1))}
+	}
 
-	_, err = server.Withdraw(ctx, types.NewMsgWithdrawRequest(
-		manager,
-		fullHolder,
-		denom,
-		sdk.NewCoins(sdk.NewInt64Coin(denom, 50)),
-	))
-	require.NoError(t, err, "withdraw all testcoin3 to fullHolder")
+	// More than the default page size (100) to make sure they all get removed.
+	const numGrants = 150
+	var grantees []sdk.AccAddress
+	for i := 0; i < numGrants; i++ {
+		grantee := testUserAddress(fmt.Sprintf("grantee%d", i))
+		grantees = append(grantees, grantee)
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance()), "GrantAllowance %d", i)
+	}
 
-	_, err = server.AddAccess(ctx, types.NewMsgAddAccessRequest(
-		denom,
-		fullHolder,
-		*types.NewAccessGrant(fullHolder, []types.Access{types.Access_Admin}),
-	))
-	require.NoError(t, err, "fullHolder of 100pct testcoin3 must get de facto admin")
+	// A grant from a different granter that should not be affected.
+	otherGranter := testUserAddress("othergranter")
+	require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, otherGranter, grantees[0], allowance()), "GrantAllowance from other granter")
 
-	_, err = server.AddAccess(ctx, types.NewMsgAddAccessRequest(
-		denom,
-		partialHolder,
-		*types.NewAccessGrant(partialHolder, []types.Access{types.Access_Admin}),
-	))
-	require.Error(t, err, "partialHolder with zero testcoin3 balance must be denied")
+	countGrants := func(granter sdk.AccAddress) int {
+		resp, err := app.FeeGrantKeeper.AllowancesByGranter(ctx, &feegrant.QueryAllowancesByGranterRequest{
+			Granter:    granter.String(),
+			Pagination: &query.PageRequest{Limit: numGrants * 2},
+		})
+		require.NoError(t, err, "AllowancesByGranter(%s)", granter)
+		return len(resp.Allowances)
+	}
+	require.Equal(t, numGrants, countGrants(markerAddr), "marker grants before Delete")
+	require.Equal(t, 1, countGrants(otherGranter), "other granter grants before Delete")
+
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+	require.Equal(t, numGrants, countGrants(markerAddr), "marker grants after Cancel")
+
+	_, err = server.Delete(ctx, &types.MsgDeleteRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Delete")
+
+	assert.Equal(t, 0, countGrants(markerAddr), "marker grants after Delete")
+	assert.Equal(t, 1, countGrants(otherGranter), "other granter grants after Delete")
+	for i, grantee := range grantees {
+		_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
+		assert.Error(t, err, "GetAllowance(marker, grantee%d) after Delete", i)
+	}
+}
+
+func TestDeleteMarkerFeeGrantLookupGas(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("gascoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	allowance := func() *feegrant.BasicAllowance {
+		return &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+	}
+	for i := 0; i < 3; i++ {
+		grantee := testUserAddress(fmt.Sprintf("grantee%d", i))
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance()), "GrantAllowance %d", i)
+	}
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+
+	deleteGas := func(ctx sdk.Context) storetypes.Gas {
+		ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		_, err := server.Delete(ctx, &types.MsgDeleteRequest{Denom: mac.Denom, Administrator: user.String()})
+		require.NoError(t, err, "Delete")
+		_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, testUserAddress("grantee0"))
+		require.Error(t, err, "GetAllowance(marker, grantee0) after Delete")
+		return ctx.GasMeter().GasConsumed()
+	}
+
+	fewCtx, _ := ctx.CacheContext()
+	fewGas := deleteGas(fewCtx)
+
+	// Lots of allowances from other granters shouldn't change how much gas the delete uses.
+	manyCtx, _ := ctx.CacheContext()
+	for i := 0; i < 500; i++ {
+		granter := testUserAddress(fmt.Sprintf("othergranter%d", i))
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(manyCtx, granter, user, allowance()), "GrantAllowance other %d", i)
+	}
+	manyGas := deleteGas(manyCtx)
+
+	assert.Equal(t, int(fewGas), int(manyGas), "gas used by Delete with few vs many other allowances")
+}
+
+func TestRevokeGrantAllowanceCancelledMarker(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("revokecoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	grantee := testUserAddress("grantee")
+	allowance := &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+	require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance), "GrantAllowance")
+
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+
+	_, err = server.RevokeGrantAllowance(ctx, &types.MsgRevokeGrantAllowanceRequest{
+		Denom:         mac.Denom,
+		Administrator: user.String(),
+		Grantee:       grantee.String(),
+	})
+	require.NoError(t, err, "RevokeGrantAllowance on cancelled marker")
+	_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
+	require.Error(t, err, "GetAllowance after RevokeGrantAllowance")
+}
+
+func TestAddMarkerAccountDeletesDenomMetadata(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	user := testUserAddress("test")
+	newMarker := func(denom string) *types.MarkerAccount {
+		mac := types.NewEmptyMarkerAccount(denom, user.String(), []types.AccessGrant{
+			*types.NewAccessGrant(user, []types.Access{types.Access_Admin}),
+		})
+		require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(denom, 1)), "SetSupply(%q)", denom)
+		return mac
+	}
+	newMetadata := func(denom string) banktypes.Metadata {
+		return banktypes.Metadata{
+			Description: "metadata for " + denom,
+			DenomUnits:  []*banktypes.DenomUnit{{Denom: denom, Exponent: 0}},
+			Base:        denom,
+			Display:     denom,
+			Name:        denom,
+			Symbol:      strings.ToUpper(denom),
+		}
+	}
+
+	// Leftover metadata for the denom of the marker being created, and metadata for an unrelated denom.
+	app.BankKeeper.SetDenomMetaData(ctx, newMetadata("leftovercoin"))
+	app.BankKeeper.SetDenomMetaData(ctx, newMetadata("othercoin"))
+
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, newMarker("leftovercoin")), "AddMarkerAccount(leftovercoin)")
+	assert.False(t, app.BankKeeper.HasDenomMetaData(ctx, "leftovercoin"), "HasDenomMetaData(leftovercoin) after AddMarkerAccount")
+	assert.True(t, app.BankKeeper.HasDenomMetaData(ctx, "othercoin"), "HasDenomMetaData(othercoin) after AddMarkerAccount")
+
+	// Creating a marker that doesn't have any metadata is fine too.
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, newMarker("freshcoin")), "AddMarkerAccount(freshcoin)")
+	assert.False(t, app.BankKeeper.HasDenomMetaData(ctx, "freshcoin"), "HasDenomMetaData(freshcoin) after AddMarkerAccount")
+
+	// A failed attempt to re-add an existing marker should not delete its metadata.
+	app.BankKeeper.SetDenomMetaData(ctx, newMetadata("leftovercoin"))
+	require.Error(t, app.MarkerKeeper.AddMarkerAccount(ctx, newMarker("leftovercoin")), "AddMarkerAccount(leftovercoin) again")
+	assert.True(t, app.BankKeeper.HasDenomMetaData(ctx, "leftovercoin"), "HasDenomMetaData(leftovercoin) after failed AddMarkerAccount")
+}
+
+func TestIterateMarkersCollections(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	user := testUserAddress("test")
+	denoms := []string{"alpha", "bravo", "charlie"}
+	for _, denom := range denoms {
+		mac := types.NewEmptyMarkerAccount(denom, user.String(), []types.AccessGrant{
+			*types.NewAccessGrant(user, []types.Access{types.Access_Mint, types.Access_Admin}),
+		})
+		require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(denom, 1000)))
+		// setNewAccount(app, ctx, mac)
+		app.MarkerKeeper.SetNewMarker(ctx, mac)
+	}
+
+	var found []string
+	app.MarkerKeeper.IterateMarkers(ctx, func(m types.MarkerAccountI) bool {
+		found = append(found, m.GetDenom())
+		return false
+	})
+
+	// nhash marker exists from genesis, so we expect at least our 3 + nhash
+	for _, denom := range denoms {
+		assert.True(t, slices.Contains(found, denom), "should find marker %s in iteration", denom)
+	}
+}
+
+func TestClearSendDenyCollections(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	markerAddr := types.MustGetMarkerAddress("restricted")
+	sender1 := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
+	sender2 := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
+
+	app.MarkerKeeper.AddSendDeny(ctx, markerAddr, sender1)
+	app.MarkerKeeper.AddSendDeny(ctx, markerAddr, sender2)
+
+	list := app.MarkerKeeper.GetSendDenyList(ctx, markerAddr)
+	assert.Len(t, list, 2, "should have two deny entries")
+
+	app.MarkerKeeper.ClearSendDeny(ctx, markerAddr)
+	list = app.MarkerKeeper.GetSendDenyList(ctx, markerAddr)
+	assert.Len(t, list, 0, "deny list should be empty after clear")
+	assert.False(t, app.MarkerKeeper.IsSendDeny(ctx, markerAddr, sender1), "sender1 should not be denied after clear")
+	assert.False(t, app.MarkerKeeper.IsSendDeny(ctx, markerAddr, sender2), "sender2 should not be denied after clear")
+}
+func TestIbcTransferCoinAddsToEscrowPerms(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	manager := testUserAddress("manager")
+	denom := "ibcescrowtest"
+
+	mac := types.NewEmptyMarkerAccount(denom, manager.String(),
+		[]types.AccessGrant{*types.NewAccessGrant(manager, []types.Access{types.Access_Admin, types.Access_Transfer})})
+	mac.MarkerType = types.MarkerType_RestrictedCoin
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+
+	escrow := ibctransfertypes.GetEscrowAddress("transfer", "channel-0")
+	require.NoError(t, app.MarkerKeeper.SetAccess(ctx, mac.GetAddress(), escrow, types.AccessList{types.Access_Deposit}),
+		"SetAccess escrow deposit")
+
+	// The transfer itself fails (there’s no channel), but the escrow’s permissions are updated first.
+	err := app.MarkerKeeper.IbcTransferCoin(ctx, "transfer", "channel-0", sdk.NewInt64Coin(denom, 1),
+		manager, manager, manager.String(), clienttypes.NewHeight(1, 1000), 0, "")
+	require.Error(t, err, "IbcTransferCoin without a channel")
+	assert.Equal(t, types.AccessList{types.Access_Deposit, types.Access_Transfer},
+		app.MarkerKeeper.GetAccess(ctx, mac.GetAddress(), escrow), "escrow access after IbcTransferCoin")
+}
+
+func TestIbcTransferCoinAuthzAllowList(t *testing.T) {
+	granter := testUserAddress("granter")
+	grantee := testUserAddress("grantee")
+	receiver := testUserAddress("receiver")
+	denom := "ibcauthztest"
+	coin := sdk.NewInt64Coin(denom, 1)
+
+	tests := []struct {
+		name      string
+		grant     *types.MarkerTransferAuthorization
+		expErr    string
+		expEscrow types.AccessList
+	}{
+		{
+			name:   "no grant",
+			grant:  nil,
+			expErr: "has not been granted authority",
+		},
+		{
+			name:   "grant with allow list containing receiver",
+			grant:  types.NewMarkerTransferAuthorization(sdk.NewCoins(sdk.NewInt64Coin(denom, 10)), []sdk.AccAddress{receiver}),
+			expErr: "using a grant with an allow list",
+		},
+		{
+			name:  "grant without allow list",
+			grant: types.NewMarkerTransferAuthorization(sdk.NewCoins(sdk.NewInt64Coin(denom, 10)), nil),
+			// Authz passes, so the escrow's permissions get updated. The transfer itself then fails (there's no channel).
+			expEscrow: types.AccessList{types.Access_Transfer},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := simapp.Setup(t)
+			ctx := app.BaseApp.NewContext(false)
+
+			mac := types.NewEmptyMarkerAccount(denom, grantee.String(),
+				[]types.AccessGrant{*types.NewAccessGrant(grantee, []types.Access{types.Access_Admin, types.Access_Transfer})})
+			mac.MarkerType = types.MarkerType_RestrictedCoin
+			require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+
+			if tc.grant != nil {
+				exp := ctx.BlockTime().Add(time.Hour)
+				require.NoError(t, app.AuthzKeeper.SaveGrant(ctx, grantee, granter, tc.grant, &exp), "SaveGrant")
+			}
+
+			err := app.MarkerKeeper.IbcTransferCoin(ctx, "transfer", "channel-0", coin,
+				granter, grantee, receiver.String(), clienttypes.NewHeight(1, 1000), 0, "")
+			require.Error(t, err, "IbcTransferCoin")
+			if len(tc.expErr) > 0 {
+				assert.ErrorContains(t, err, tc.expErr, "IbcTransferCoin error")
+			} else {
+				assert.NotContains(t, err.Error(), "allow list", "IbcTransferCoin error")
+			}
+
+			escrow := ibctransfertypes.GetEscrowAddress("transfer", "channel-0")
+			assert.Equal(t, tc.expEscrow, app.MarkerKeeper.GetAccess(ctx, mac.GetAddress(), escrow), "escrow access")
+		})
+	}
 }

@@ -106,6 +106,9 @@ func (k msgServer) AddScopeDataAccess(
 	}
 
 	existing.AddDataAccess(msg.DataAccess)
+	if err := types.ValidateDataAccessCount("data access addresses on scope", existing.DataAccess); err != nil {
+		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
+	}
 
 	err := k.SetScope(ctx, existing)
 	if err != nil {
@@ -775,7 +778,7 @@ func (k msgServer) AddNetAssetValues(goCtx context.Context, msg *types.MsgAddNet
 		return nil, sdkerrors.ErrNotFound.Wrap(fmt.Sprintf("scope not found: %v", scopeID.String()))
 	}
 
-	_, err = k.validateAllRequiredSigned(ctx, scope.GetAllOwnerAddresses(), msg)
+	err = k.ValidateSignersWithoutParties(ctx, scope.GetAllOwnerAddresses(), msg)
 	if err != nil {
 		return nil, sdkerrors.ErrUnauthorized.Wrap(err.Error())
 	}

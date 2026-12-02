@@ -39,6 +39,11 @@ func (k msgServer) GrantAllowance(goCtx context.Context, msg *types.MsgGrantAllo
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
+	// Cancelled and destroyed markers are on their way out. A grant from a destroyed marker would be left behind
+	// when the marker is removed, since the marker's grants were already revoked during deletion.
+	if m.GetStatus() == types.StatusCancelled || m.GetStatus() == types.StatusDestroyed {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from %s marker %s", m.GetStatus(), msg.Denom)
+	}
 	admin, err := sdk.AccAddressFromBech32(msg.Administrator)
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
@@ -47,8 +52,16 @@ func (k msgServer) GrantAllowance(goCtx context.Context, msg *types.MsgGrantAllo
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
-	if err = m.ValidateAddressHasAccess(admin, types.Access_Admin); err != nil {
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), admin, types.Access_Admin); err != nil {
 		return nil, sdkerrors.ErrUnauthorized.Wrap(err.Error())
+	}
+	if k.isVaultPrincipalMarker(ctx, m) {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from vault principal marker account %s (%s)",
+			m.GetAddress().String(), msg.Denom)
+	}
+	if grantee.Equals(m.GetAddress()) {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from marker account %s (%s) to itself",
+			m.GetAddress().String(), msg.Denom)
 	}
 	allowance, err := msg.GetFeeAllowanceI()
 	if err != nil {
@@ -73,7 +86,7 @@ func (k msgServer) AddMarker(goCtx context.Context, msg *types.MsgAddMarkerReque
 			return nil, fmt.Errorf("marker can only be created with a Proposed or Finalized status")
 		}
 		// There's extra restrictions on the denom.
-		if err = k.ValidateUnrestictedDenom(ctx, msg.Amount.Denom); err != nil {
+		if err = k.ValidateUnrestrictedDenom(ctx, msg.Amount.Denom); err != nil {
 			return nil, err
 		}
 	}
@@ -111,6 +124,7 @@ func (k msgServer) AddMarker(goCtx context.Context, msg *types.MsgAddMarkerReque
 		msg.AllowForcedTransfer,
 		normalizedReqAttrs,
 	)
+	ma.SetRequireDepositAccess(msg.RequireDepositAccess)
 
 	if err = k.AddMarkerAccount(ctx, ma); err != nil {
 		ctx.Logger().Error("unable to add marker", "err", err)
@@ -131,6 +145,9 @@ func (k msgServer) AddMarker(goCtx context.Context, msg *types.MsgAddMarkerReque
 	// Note: The status can only be Active if this is being done via gov prop.
 	if ma.Status == types.StatusActive {
 		// Active markers should have supply set.
+		if err = k.validateSupplyWithinMax(ctx, msg.Amount.Amount); err != nil {
+			return nil, err
+		}
 		if err = k.AdjustCirculation(ctx, ma, msg.Amount); err != nil {
 			return nil, err
 		}
@@ -352,7 +369,10 @@ func (k msgServer) Withdraw(goCtx context.Context, msg *types.MsgWithdrawRequest
 	}
 
 	admin := sdk.MustAccAddressFromBech32(msg.Administrator)
-	to := sdk.MustAccAddressFromBech32(msg.ToAddress)
+	to := admin
+	if len(msg.ToAddress) > 0 {
+		to = sdk.MustAccAddressFromBech32(msg.ToAddress)
+	}
 
 	if err := k.WithdrawCoins(ctx, admin, to, msg.Denom, msg.Amount); err != nil {
 		ctx.Logger().Error("unable to withdraw coins from marker", "err", err)
@@ -505,7 +525,7 @@ func (k msgServer) AddFinalizeActivateMarker(goCtx context.Context, msg *types.M
 
 	var err error
 	// Add marker requests must pass extra validation for denom (in addition to regular coin validation expression)
-	if err = k.ValidateUnrestictedDenom(ctx, msg.Amount.Denom); err != nil {
+	if err = k.ValidateUnrestrictedDenom(ctx, msg.Amount.Denom); err != nil {
 		return nil, err
 	}
 
@@ -544,6 +564,7 @@ func (k msgServer) AddFinalizeActivateMarker(goCtx context.Context, msg *types.M
 		msg.AllowForcedTransfer,
 		normalizedReqAttrs,
 	)
+	ma.SetRequireDepositAccess(msg.RequireDepositAccess)
 
 	// Only create a NAV entry if an explicit value is given for a NAV.  If a zero value is desired this can be set explicitly in a followup call.
 	// This check prevents a proliferation of incorrect NAV entries being recorded when setting up markers.
@@ -617,7 +638,7 @@ func (k msgServer) UpdateRequiredAttributes(goCtx context.Context, msg *types.Ms
 		if !m.HasGovernanceEnabled() {
 			return nil, fmt.Errorf("%s marker does not allow governance control", msg.Denom)
 		}
-	case !m.AddressHasAccess(caller, types.Access_Transfer):
+	case !k.HasAccess(ctx, m.GetAddress(), caller, types.Access_Transfer):
 		return nil, fmt.Errorf("caller does not have authority to update required attributes %s", msg.TransferAuthority)
 	}
 
@@ -679,6 +700,42 @@ func (k msgServer) UpdateForcedTransfer(goCtx context.Context, msg *types.MsgUpd
 	return &types.MsgUpdateForcedTransferResponse{}, nil
 }
 
+// UpdateRequireDepositAccess updates the require_deposit_access field of a marker. The signer must have admin access on
+// the marker or be the governance module account.
+func (k msgServer) UpdateRequireDepositAccess(goCtx context.Context, msg *types.MsgUpdateRequireDepositAccessRequest) (*types.MsgUpdateRequireDepositAccessResponse, error) {
+	ctx := sdk.UnwrapSDKContext(goCtx)
+
+	marker, err := k.GetMarkerByDenom(ctx, msg.Denom)
+	if err != nil {
+		return nil, fmt.Errorf("could not get marker for %s: %w", msg.Denom, err)
+	}
+
+	caller, err := sdk.AccAddressFromBech32(msg.Signer)
+	if err != nil {
+		return nil, err
+	}
+
+	switch {
+	case msg.Signer == k.GetAuthority():
+		if !marker.HasGovernanceEnabled() {
+			return nil, fmt.Errorf("%s marker does not allow governance control", msg.Denom)
+		}
+	case !k.HasAccess(ctx, marker.GetAddress(), caller, types.Access_Admin):
+		return nil, fmt.Errorf("caller %s does not have admin access on marker %s", msg.Signer, msg.Denom)
+	}
+
+	if marker.RequiresDepositAccess() == msg.RequireDepositAccess {
+		return nil, fmt.Errorf("marker %s already has require_deposit_access = %t", msg.Denom, msg.RequireDepositAccess)
+	}
+
+	marker.SetRequireDepositAccess(msg.RequireDepositAccess)
+	if err := k.SetMarker(ctx, marker); err != nil {
+		return nil, err
+	}
+
+	return &types.MsgUpdateRequireDepositAccessResponse{}, nil
+}
+
 // SetAccountData sets the accountdata for a denom. Signer must have deposit authority.
 func (k msgServer) SetAccountData(goCtx context.Context, msg *types.MsgSetAccountDataRequest) (*types.MsgSetAccountDataResponse, error) {
 	ctx := sdk.UnwrapSDKContext(goCtx)
@@ -693,7 +750,11 @@ func (k msgServer) SetAccountData(goCtx context.Context, msg *types.MsgSetAccoun
 			return nil, fmt.Errorf("%s marker does not allow governance control", msg.Denom)
 		}
 	} else {
-		if err = marker.ValidateHasAccess(msg.Signer, types.Access_Deposit); err != nil {
+		signerAddr, err := sdk.AccAddressFromBech32(msg.Signer)
+		if err != nil {
+			return nil, fmt.Errorf("invalid signer %q: %w", msg.Signer, err)
+		}
+		if err = k.ValidateHasAccess(ctx, marker.GetAddress(), signerAddr, types.Access_Deposit); err != nil {
 			return nil, err
 		}
 	}
@@ -723,8 +784,14 @@ func (k msgServer) UpdateSendDenyList(goCtx context.Context, msg *types.MsgUpdat
 		if !marker.HasGovernanceEnabled() {
 			return nil, fmt.Errorf("%s marker does not allow governance control", msg.Denom)
 		}
-	} else if err = marker.ValidateHasAccess(msg.Authority, types.Access_Transfer); err != nil {
-		return nil, err
+	} else {
+		callerAddr, err := sdk.AccAddressFromBech32(msg.Authority)
+		if err != nil {
+			return nil, fmt.Errorf("invalid authority %q: %w", msg.Authority, err)
+		}
+		if err = k.ValidateHasAccess(ctx, marker.GetAddress(), callerAddr, types.Access_Transfer); err != nil {
+			return nil, err
+		}
 	}
 
 	markerAddr := marker.GetAddress()
@@ -766,8 +833,7 @@ func (k msgServer) AddNetAssetValues(goCtx context.Context, msg *types.MsgAddNet
 
 	if !isGovProp {
 		admin := sdk.MustAccAddressFromBech32(msg.Administrator)
-		hasGrants := types.GrantsForAddress(admin, marker.GetAccessList()...).GetAccessList()
-		if len(hasGrants) == 0 {
+		if len(k.GetAccess(ctx, marker.GetAddress(), admin)) == 0 {
 			return nil, fmt.Errorf("signer %v does not have permission to add net asset value for %q", msg.Administrator, marker.GetDenom())
 		}
 	}
@@ -883,8 +949,9 @@ func (k msgServer) RevokeGrantAllowance(goCtx context.Context, msg *types.MsgRev
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
-	if m.GetStatus() != types.StatusActive {
-		return nil, sdkerrors.ErrInvalidRequest.Wrapf("marker %s is not active", msg.Denom)
+	// Cancelled markers are allowed so that allowances can be revoked before deleting the marker.
+	if m.GetStatus() != types.StatusActive && m.GetStatus() != types.StatusCancelled {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("marker %s is not active or cancelled", msg.Denom)
 	}
 	markerAddr := m.GetAddress()
 
@@ -898,7 +965,7 @@ func (k msgServer) RevokeGrantAllowance(goCtx context.Context, msg *types.MsgRev
 		return nil, sdkerrors.ErrInvalidRequest.Wrapf("invalid grantee: %v", err)
 	}
 
-	if err = m.ValidateAddressHasAccess(admin, types.Access_Admin); err != nil {
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), admin, types.Access_Admin); err != nil {
 		return nil, sdkerrors.ErrUnauthorized.Wrap(err.Error())
 	}
 	// verify the grant exists

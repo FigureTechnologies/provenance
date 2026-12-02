@@ -511,9 +511,8 @@ func (s *TestSuite) TestKeeper_CreateAskOrder() {
 			expErr: "market 2 is not accepting orders",
 		},
 		{
-			name: "attrs required: does not have",
-			attrKeeper: NewMockAttributeKeeper().
-				WithGetAllAttributesAddrResult(s.addr4, []string{"ccc.bb.aa"}, ""),
+			name:       "attrs required: does not have",
+			attrKeeper: NewMockAttributeKeeper().WithFindMissingAttributesResult(s.addr4, []string{"cc.bb.aa"}, ""),
 			setup: func() {
 				s.requireCreateMarket(exchange.Market{
 					MarketId:         7,
@@ -713,7 +712,7 @@ func (s *TestSuite) TestKeeper_CreateAskOrder() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr3, amt: s.coins("12fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("1fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("1fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -721,8 +720,7 @@ func (s *TestSuite) TestKeeper_CreateAskOrder() {
 			},
 		},
 		{
-			name:       "attrs required: has",
-			attrKeeper: NewMockAttributeKeeper().WithGetAllAttributesAddrResult(s.addr2, []string{"dd.cc.bb.aa"}, ""),
+			name: "attrs required: has",
 			setup: func() {
 				s.k.SetParams(s.ctx, &exchange.Params{
 					DefaultSplit: 200,
@@ -749,7 +747,7 @@ func (s *TestSuite) TestKeeper_CreateAskOrder() {
 					{fromAddr: s.addr2, toAddr: s.marketAddr3, amt: s.coins("20fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("10fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("10fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -984,9 +982,8 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 			expErr: "market 2 is not accepting orders",
 		},
 		{
-			name: "attrs required: does not have",
-			attrKeeper: NewMockAttributeKeeper().
-				WithGetAllAttributesAddrResult(s.addr4, []string{"ccc.bb.aa"}, ""),
+			name:       "attrs required: does not have",
+			attrKeeper: NewMockAttributeKeeper().WithFindMissingAttributesResult(s.addr4, []string{"cc.bb.aa"}, ""),
 			setup: func() {
 				s.requireCreateMarket(exchange.Market{
 					MarketId:         7,
@@ -1205,7 +1202,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr3, amt: s.coins("12fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("1fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("1fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -1213,8 +1210,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 			},
 		},
 		{
-			name:       "attrs required: has",
-			attrKeeper: NewMockAttributeKeeper().WithGetAllAttributesAddrResult(s.addr2, []string{"dd.cc.bb.aa"}, ""),
+			name: "attrs required: has",
 			setup: func() {
 				s.k.SetParams(s.ctx, &exchange.Params{
 					DefaultSplit: 200,
@@ -1241,7 +1237,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 					{fromAddr: s.addr2, toAddr: s.marketAddr3, amt: s.coins("20fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("10fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("10fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -1289,7 +1285,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr1, amt: s.coins("5fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("1fig")},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("1fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{AddHold: []*AddHoldArgs{{addr: s.addr3, funds: s.coins("100peach"), reason: reason(123)}}},

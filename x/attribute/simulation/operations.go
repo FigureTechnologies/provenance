@@ -16,6 +16,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/simulation"
 
 	simappparams "github.com/provenance-io/provenance/app/params"
+	internalrand "github.com/provenance-io/provenance/internal/rand"
 	"github.com/provenance-io/provenance/x/attribute/keeper"
 	"github.com/provenance-io/provenance/x/attribute/types"
 	namekeeper "github.com/provenance-io/provenance/x/name/keeper"
@@ -239,7 +240,7 @@ func Dispatch(
 	account := ak.GetAccount(ctx, from.Address)
 	spendable := bk.SpendableCoins(ctx, account.GetAddress())
 
-	fees, err := simtypes.RandomFees(r, ctx, spendable)
+	fees, err := internalrand.RandomFees(r, ctx, spendable)
 	if err != nil {
 		return simtypes.NoOpMsg(types.ModuleName, fmt.Sprintf("%T", msg), "unable to generate fees"), nil, err
 	}
@@ -271,7 +272,7 @@ func Dispatch(
 // An error is only returned if there was a problem iterating records.
 func getRandomNameRecord(r *rand.Rand, ctx sdk.Context, nk types.NameKeeper, accs []simtypes.Account) (nametypes.NameRecord, simtypes.Account, bool, error) {
 	var records []nametypes.NameRecord
-	err := nk.IterateRecords(ctx, nametypes.NameKeyPrefix, func(record nametypes.NameRecord) error {
+	err := nk.IterateRecords(ctx, func(record nametypes.NameRecord) error {
 		records = append(records, record)
 		return nil
 	})

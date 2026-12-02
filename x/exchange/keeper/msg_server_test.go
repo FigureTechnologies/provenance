@@ -74,10 +74,13 @@ type msgServerTestCase[R any, F any] struct {
 func runMsgServerTestCase[R any, S any, F any](s *TestSuite, td msgServerTestDef[R, S, F], tc msgServerTestCase[R, F]) {
 	s.T().Helper()
 	origCtx := s.ctx
+	origAccKeeper := s.accKeeper
 	defer func() {
 		s.ctx = origCtx
+		s.accKeeper = origAccKeeper
 	}()
 	s.ctx, _ = s.ctx.CacheContext()
+	s.accKeeper = nil
 
 	var expResp *S
 	if len(tc.expInErr) == 0 {
@@ -238,12 +241,6 @@ func (s *TestSuite) requireSetAttr(addr sdk.AccAddress, name string, owner sdk.A
 	}
 	err := s.app.AttributeKeeper.SetAttribute(s.ctx, attr, owner)
 	s.Require().NoError(err, "SetAttribute(%s, %s)", name, s.getAddrName(owner))
-}
-
-// requireQuarantineOptIn opts an address into quarantine, requiring it to not error.
-func (s *TestSuite) requireQuarantineOptIn(addr sdk.AccAddress) {
-	err := s.app.QuarantineKeeper.SetOptIn(s.ctx, addr)
-	s.Require().NoError(err, "QuarantineKeeper.SetOptIn(%s)", s.getAddrName(addr))
 }
 
 // requireSanctionAddress sanctions an address, requiring it to not error.
@@ -579,8 +576,8 @@ func (s *TestSuite) TestMsgServer_CreateAsk() {
 				s.eventTransfer(s.marketAddr2, s.addr2, "8pear"),
 				s.eventMessageSender(s.addr2),
 				s.eventCoinSpent(s.marketAddr2, "1pear"),
-				s.eventCoinReceived(s.feeCollectorAddr, "1pear"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr2, "1pear"),
+				s.eventCoinReceived(s.exchangeAddr, "1pear"),
+				s.eventTransfer(s.exchangeAddr, s.marketAddr2, "1pear"),
 				s.eventMessageSender(s.marketAddr2),
 				s.eventHoldAddedOrder(s.addr2, "75apple", 7),
 				s.untypeEvent(&exchange.EventOrderCreated{
@@ -622,8 +619,8 @@ func (s *TestSuite) TestMsgServer_CreateAsk() {
 				s.eventTransfer(s.marketAddr3, s.addr2, "8fig"),
 				s.eventMessageSender(s.addr2),
 				s.eventCoinSpent(s.marketAddr3, "1fig"),
-				s.eventCoinReceived(s.feeCollectorAddr, "1fig"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr3, "1fig"),
+				s.eventCoinReceived(s.exchangeAddr, "1fig"),
+				s.eventTransfer(s.exchangeAddr, s.marketAddr3, "1fig"),
 				s.eventMessageSender(s.marketAddr3),
 				s.eventHoldAddedOrder(s.addr2, "75apple,12fig", 12345),
 				s.untypeEvent(&exchange.EventOrderCreated{
@@ -829,8 +826,8 @@ func (s *TestSuite) TestMsgServer_CreateBid() {
 				s.eventTransfer(s.marketAddr2, s.addr2, "8pear"),
 				s.eventMessageSender(s.addr2),
 				s.eventCoinSpent(s.marketAddr2, "1pear"),
-				s.eventCoinReceived(s.feeCollectorAddr, "1pear"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr2, "1pear"),
+				s.eventCoinReceived(s.exchangeAddr, "1pear"),
+				s.eventTransfer(s.exchangeAddr, s.marketAddr2, "1pear"),
 				s.eventMessageSender(s.marketAddr2),
 				s.eventHoldAddedOrder(s.addr2, "87pear", 7),
 				s.untypeEvent(&exchange.EventOrderCreated{
@@ -957,8 +954,8 @@ func (s *TestSuite) TestMsgServer_CommitFunds() {
 				s.eventTransfer(s.marketAddr3, s.addr2, "10cherry"),
 				s.eventMessageSender(s.addr2),
 				s.eventCoinSpent(s.marketAddr3, "1cherry"),
-				s.eventCoinReceived(s.feeCollectorAddr, "1cherry"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr3, "1cherry"),
+				s.eventCoinReceived(s.exchangeAddr, "1cherry"),
+				s.eventTransfer(s.exchangeAddr, s.marketAddr3, "1cherry"),
 				s.eventMessageSender(s.marketAddr3),
 				s.untypeEvent(hold.NewEventHoldAdded(s.addr2, s.coins("50apple,90cherry"), "x/exchange: commitment to 3")),
 				s.untypeEvent(exchange.NewEventFundsCommitted(s.addr2.String(), 3, s.coins("50apple,90cherry"), "yayayayeah")),
@@ -1212,6 +1209,107 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 		},
 	}
 
+	// These are used by both the "okay: fee in restricted denom" and "okay: two bids, all req attrs and fees" cases.
+	fillBidsOkayBalances := []expBalances{
+		{
+			addr:    s.addr1,
+			expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("61pear"), s.coin("90fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:    s.addr2,
+			expBal:  []sdk.Coin{s.coin("10apple"), s.zeroCoin("pear"), s.coin("65fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:    s.addr3,
+			expBal:  []sdk.Coin{s.coin("3apple"), s.zeroCoin("pear"), s.coin("68fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:    s.marketAddr1,
+			expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("8pear"), s.coin("72fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:   s.exchangeAddr,
+			expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("1pear"), s.coin("5fig")},
+		},
+	}
+	fillBidsOkayEvents := sdk.Events{
+		// Hold release events.
+		s.eventHoldReleased(s.addr2, "35fig,50pear"),
+		s.eventHoldReleased(s.addr3, "32fig,20pear"),
+
+		// Asset transfer events.
+		s.eventCoinSpent(s.addr1, "13apple"),
+		s.eventMessageSender(s.addr1),
+		s.eventCoinReceived(s.addr2, "10apple"),
+		s.eventCoinReceived(s.addr3, "3apple"),
+		s.eventTransfer(s.addr2, s.addr1, "10apple"),
+		s.eventTransfer(s.addr3, s.addr1, "3apple"),
+
+		// Price transfer events.
+		s.eventCoinSpent(s.addr2, "50pear"),
+		s.eventMessageSender(s.addr2),
+		s.eventCoinSpent(s.addr3, "20pear"),
+		s.eventMessageSender(s.addr3),
+		s.eventCoinReceived(s.addr1, "70pear"),
+		s.eventTransfer(s.addr1, s.addr2, "50pear"),
+		s.eventTransfer(s.addr1, s.addr3, "20pear"),
+
+		// Settlement fee transfer events.
+		s.eventCoinSpent(s.addr2, "35fig"),
+		s.eventMessageSender(s.addr2),
+		s.eventCoinSpent(s.addr3, "32fig"),
+		s.eventMessageSender(s.addr3),
+		s.eventCoinSpent(s.addr1, "9pear"),
+		s.eventMessageSender(s.addr1),
+		s.eventCoinReceived(s.marketAddr1, "67fig,9pear"),
+		s.eventTransfer(s.marketAddr1, s.addr2, "35fig"),
+		s.eventTransfer(s.marketAddr1, s.addr3, "32fig"),
+		s.eventTransfer(s.marketAddr1, s.addr1, "9pear"),
+
+		// Transfer of exchange portion of settlement fee.
+		s.eventCoinSpent(s.marketAddr1, "4fig,1pear"),
+		s.eventCoinReceived(s.exchangeAddr, "4fig,1pear"),
+		s.eventTransfer(s.exchangeAddr, s.marketAddr1, "4fig,1pear"),
+		s.eventMessageSender(s.marketAddr1),
+
+		// Order filled events.
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId:    12345,
+			Assets:     "10apple",
+			Price:      "50pear",
+			Fees:       "35fig",
+			MarketId:   1,
+			ExternalId: "first order",
+		}),
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId:    98765,
+			Assets:     "3apple",
+			Price:      "20pear",
+			Fees:       "32fig",
+			MarketId:   1,
+			ExternalId: "second order",
+		}),
+
+		// The net-asset-value event.
+		s.markerNavSetEvent("13apple", "70pear", 1),
+
+		// Order creation fee events.
+		s.eventCoinSpent(s.addr1, "10fig"),
+		s.eventCoinReceived(s.marketAddr1, "10fig"),
+		s.eventTransfer(s.marketAddr1, s.addr1, "10fig"),
+		s.eventMessageSender(s.addr1),
+
+		// Transfer of exchange portion of order creation fees.
+		s.eventCoinSpent(s.marketAddr1, "1fig"),
+		s.eventCoinReceived(s.exchangeAddr, "1fig"),
+		s.eventTransfer(s.exchangeAddr, s.marketAddr1, "1fig"),
+		s.eventMessageSender(s.marketAddr1),
+	}
+
 	tests := []msgServerTestCase[exchange.MsgFillBidsRequest, []expBalances]{
 		{
 			name: "user can't create ask",
@@ -1233,7 +1331,7 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 			expInErr: []string{invReqErr, "account " + s.addr1.String() + " is not allowed to create ask orders in market 1"},
 		},
 		{
-			name: "one bid, both quarantined, no markers",
+			name: "one bid, no markers",
 			setup: func() {
 				s.requireFundAccount(s.addr1, "50pear")
 				s.requireFundAccount(s.addr2, "10apple")
@@ -1245,9 +1343,6 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 					MarketId: 3, Buyer: s.addr1.String(), Assets: s.coin("10apple"), Price: s.coin("50pear"),
 				}))
 				s.requireAddHold(s.addr1, "50pear", 54)
-
-				s.requireQuarantineOptIn(s.addr1)
-				s.requireQuarantineOptIn(s.addr2)
 			},
 			msg: exchange.MsgFillBidsRequest{
 				Seller:      s.addr2.String(),
@@ -1286,7 +1381,7 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 			},
 		},
 		{
-			name: "one bid, both quarantined, with markers",
+			name: "one bid, with markers",
 			setup: func() {
 				s.requireAddFinalizeAndActivateMarker(s.coin("10apple"), s.addr5, "got.it")
 				s.requireAddFinalizeAndActivateMarker(s.coin("50pear"), s.addr5, "got.it")
@@ -1303,9 +1398,6 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 					MarketId: 3, Buyer: s.addr1.String(), Assets: s.coin("10apple"), Price: s.coin("50pear"),
 				}))
 				s.requireAddHold(s.addr1, "50pear", 54)
-
-				s.requireQuarantineOptIn(s.addr1)
-				s.requireQuarantineOptIn(s.addr2)
 			},
 			msg: exchange.MsgFillBidsRequest{
 				Seller:      s.addr2.String(),
@@ -1477,7 +1569,7 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 			},
 		},
 		{
-			name: "fee in restricted denom",
+			name: "okay: fee in restricted denom",
 			setup: func() {
 				s.requireAddFinalizeAndActivateMarker(s.coin("13apple"), s.addr5, "*.gonna.have.it")
 				s.requireAddFinalizeAndActivateMarker(s.coin("70pear"), s.addr5, "*.gonna.have.it")
@@ -1523,10 +1615,8 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 				SellerSettlementFlatFee: s.coinP("5pear"),
 				AskOrderCreationFee:     s.coinP("10fig"),
 			},
-			expInErr: []string{invReqErr,
-				"error collecting exchange fee 4fig,1pear (based off 67fig,9pear) from market 1",
-				"restricted denom fig cannot be sent to the fee collector",
-			},
+			fArgs:     fillBidsOkayBalances,
+			expEvents: fillBidsOkayEvents,
 		},
 		{
 			name: "okay: two bids, all req attrs and fees",
@@ -1575,105 +1665,8 @@ func (s *TestSuite) TestMsgServer_FillBids() {
 				SellerSettlementFlatFee: s.coinP("5pear"),
 				AskOrderCreationFee:     s.coinP("10fig"),
 			},
-			fArgs: []expBalances{
-				{
-					addr:    s.addr1,
-					expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("61pear"), s.coin("90fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:    s.addr2,
-					expBal:  []sdk.Coin{s.coin("10apple"), s.zeroCoin("pear"), s.coin("65fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:    s.addr3,
-					expBal:  []sdk.Coin{s.coin("3apple"), s.zeroCoin("pear"), s.coin("68fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:    s.marketAddr1,
-					expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("8pear"), s.coin("72fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:   s.feeCollectorAddr,
-					expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("1pear"), s.coin("5fig")},
-				},
-			},
-			expEvents: sdk.Events{
-				// Hold release events.
-				s.eventHoldReleased(s.addr2, "35fig,50pear"),
-				s.eventHoldReleased(s.addr3, "32fig,20pear"),
-
-				// Asset transfer events.
-				s.eventCoinSpent(s.addr1, "13apple"),
-				s.eventMessageSender(s.addr1),
-				s.eventCoinReceived(s.addr2, "10apple"),
-				s.eventCoinReceived(s.addr3, "3apple"),
-				s.eventTransfer(s.addr2, s.addr1, "10apple"),
-				s.eventTransfer(s.addr3, s.addr1, "3apple"),
-
-				// Price transfer events.
-				s.eventCoinSpent(s.addr2, "50pear"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinSpent(s.addr3, "20pear"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinReceived(s.addr1, "70pear"),
-				s.eventTransfer(s.addr1, s.addr2, "50pear"),
-				s.eventTransfer(s.addr1, s.addr3, "20pear"),
-
-				// Settlement fee transfer events.
-				s.eventCoinSpent(s.addr2, "35fig"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinSpent(s.addr3, "32fig"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinSpent(s.addr1, "9pear"),
-				s.eventMessageSender(s.addr1),
-				s.eventCoinReceived(s.marketAddr1, "67fig,9pear"),
-				s.eventTransfer(s.marketAddr1, s.addr2, "35fig"),
-				s.eventTransfer(s.marketAddr1, s.addr3, "32fig"),
-				s.eventTransfer(s.marketAddr1, s.addr1, "9pear"),
-
-				// Transfer of exchange portion of settlement fee.
-				s.eventCoinSpent(s.marketAddr1, "4fig,1pear"),
-				s.eventCoinReceived(s.feeCollectorAddr, "4fig,1pear"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr1, "4fig,1pear"),
-				s.eventMessageSender(s.marketAddr1),
-
-				// Order filled events.
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId:    12345,
-					Assets:     "10apple",
-					Price:      "50pear",
-					Fees:       "35fig",
-					MarketId:   1,
-					ExternalId: "first order",
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId:    98765,
-					Assets:     "3apple",
-					Price:      "20pear",
-					Fees:       "32fig",
-					MarketId:   1,
-					ExternalId: "second order",
-				}),
-
-				// The net-asset-value event.
-				s.markerNavSetEvent("13apple", "70pear", 1),
-
-				// Order creation fee events.
-				s.eventCoinSpent(s.addr1, "10fig"),
-				s.eventCoinReceived(s.marketAddr1, "10fig"),
-				s.eventTransfer(s.marketAddr1, s.addr1, "10fig"),
-				s.eventMessageSender(s.addr1),
-
-				// Transfer of exchange portion of order creation fees.
-				s.eventCoinSpent(s.marketAddr1, "1fig"),
-				s.eventCoinReceived(s.feeCollectorAddr, "1fig"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr1, "1fig"),
-				s.eventMessageSender(s.marketAddr1),
-			},
+			fArgs:     fillBidsOkayBalances,
+			expEvents: fillBidsOkayEvents,
 		},
 	}
 
@@ -1702,6 +1695,107 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 		},
 	}
 
+	// These are used by both the "okay: fee in restricted denom" and "okay: two asks, all req attrs and fees" cases.
+	fillAsksOkayBalances := []expBalances{
+		{
+			addr:    s.addr1,
+			expBal:  []sdk.Coin{s.coin("13apple"), s.zeroCoin("pear"), s.coin("53fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:    s.addr2,
+			expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("42pear"), s.coin("100fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:    s.addr3,
+			expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("18pear"), s.coin("88fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:    s.marketAddr1,
+			expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("9pear"), s.coin("55fig")},
+			expHold: s.zeroCoins("apple", "pear", "fig"),
+		},
+		{
+			addr:   s.exchangeAddr,
+			expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("1pear"), s.coin("4fig")},
+		},
+	}
+	fillAsksOkayEvents := sdk.Events{
+		// Hold release events.
+		s.eventHoldReleased(s.addr2, "10apple"),
+		s.eventHoldReleased(s.addr3, "3apple,12fig"),
+
+		// Asset transfer events.
+		s.eventCoinSpent(s.addr2, "10apple"),
+		s.eventMessageSender(s.addr2),
+		s.eventCoinSpent(s.addr3, "3apple"),
+		s.eventMessageSender(s.addr3),
+		s.eventCoinReceived(s.addr1, "13apple"),
+		s.eventTransfer(s.addr1, s.addr2, "10apple"),
+		s.eventTransfer(s.addr1, s.addr3, "3apple"),
+
+		// Price transfer events.
+		s.eventCoinSpent(s.addr1, "70pear"),
+		s.eventMessageSender(s.addr1),
+		s.eventCoinReceived(s.addr2, "50pear"),
+		s.eventCoinReceived(s.addr3, "20pear"),
+		s.eventTransfer(s.addr2, s.addr1, "50pear"),
+		s.eventTransfer(s.addr3, s.addr1, "20pear"),
+
+		// Settlement fee transfer events.
+		s.eventCoinSpent(s.addr2, "8pear"),
+		s.eventMessageSender(s.addr2),
+		s.eventCoinSpent(s.addr3, "12fig,2pear"),
+		s.eventMessageSender(s.addr3),
+		s.eventCoinSpent(s.addr1, "37fig"),
+		s.eventMessageSender(s.addr1),
+		s.eventCoinReceived(s.marketAddr1, "49fig,10pear"),
+		s.eventTransfer(s.marketAddr1, s.addr2, "8pear"),
+		s.eventTransfer(s.marketAddr1, s.addr3, "12fig,2pear"),
+		s.eventTransfer(s.marketAddr1, s.addr1, "37fig"),
+
+		// Transfer of exchange portion of settlement fee.
+		s.eventCoinSpent(s.marketAddr1, "3fig,1pear"),
+		s.eventCoinReceived(s.exchangeAddr, "3fig,1pear"),
+		s.eventTransfer(s.exchangeAddr, s.marketAddr1, "3fig,1pear"),
+		s.eventMessageSender(s.marketAddr1),
+
+		// Order filled events.
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId:    12345,
+			Assets:     "10apple",
+			Price:      "50pear",
+			Fees:       "8pear",
+			MarketId:   1,
+			ExternalId: "first order",
+		}),
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId:    98765,
+			Assets:     "3apple",
+			Price:      "20pear",
+			Fees:       "12fig,2pear",
+			MarketId:   1,
+			ExternalId: "second order",
+		}),
+
+		// The net-asset-value event.
+		s.markerNavSetEvent("13apple", "70pear", 1),
+
+		// Order creation fee events.
+		s.eventCoinSpent(s.addr1, "10fig"),
+		s.eventCoinReceived(s.marketAddr1, "10fig"),
+		s.eventTransfer(s.marketAddr1, s.addr1, "10fig"),
+		s.eventMessageSender(s.addr1),
+
+		// Transfer of exchange portion of order creation fees.
+		s.eventCoinSpent(s.marketAddr1, "1fig"),
+		s.eventCoinReceived(s.exchangeAddr, "1fig"),
+		s.eventTransfer(s.exchangeAddr, s.marketAddr1, "1fig"),
+		s.eventMessageSender(s.marketAddr1),
+	}
+
 	tests := []msgServerTestCase[exchange.MsgFillAsksRequest, []expBalances]{
 		{
 			name: "user can't create bid",
@@ -1723,7 +1817,7 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 			expInErr: []string{invReqErr, "account " + s.addr1.String() + " is not allowed to create bid orders in market 1"},
 		},
 		{
-			name: "one ask, both quarantined, no markers",
+			name: "one ask, no markers",
 			setup: func() {
 				s.requireFundAccount(s.addr1, "50pear")
 				s.requireFundAccount(s.addr2, "10apple")
@@ -1735,9 +1829,6 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 					MarketId: 3, Seller: s.addr2.String(), Assets: s.coin("10apple"), Price: s.coin("50pear"),
 				}))
 				s.requireAddHold(s.addr2, "10apple", 54)
-
-				s.requireQuarantineOptIn(s.addr1)
-				s.requireQuarantineOptIn(s.addr2)
 			},
 			msg: exchange.MsgFillAsksRequest{
 				Buyer:       s.addr1.String(),
@@ -1776,7 +1867,7 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 			},
 		},
 		{
-			name: "one ask, both quarantined, with markers",
+			name: "one ask, with markers",
 			setup: func() {
 				s.requireAddFinalizeAndActivateMarker(s.coin("10apple"), s.addr5, "got.it")
 				s.requireAddFinalizeAndActivateMarker(s.coin("50pear"), s.addr5, "got.it")
@@ -1793,9 +1884,6 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 					MarketId: 3, Seller: s.addr2.String(), Assets: s.coin("10apple"), Price: s.coin("50pear"),
 				}))
 				s.requireAddHold(s.addr2, "10apple", 54)
-
-				s.requireQuarantineOptIn(s.addr1)
-				s.requireQuarantineOptIn(s.addr2)
 			},
 			msg: exchange.MsgFillAsksRequest{
 				Buyer:       s.addr1.String(),
@@ -1966,7 +2054,7 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 			},
 		},
 		{
-			name: "fee in restricted denom",
+			name: "okay: fee in restricted denom",
 			setup: func() {
 				s.requireSetNameRecord("buyer.gonna.have.it", s.addr5)
 				s.requireSetNameRecord("seller.gonna.have.it", s.addr5)
@@ -2012,10 +2100,8 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 				BuyerSettlementFees: s.coins("37fig"),
 				BidOrderCreationFee: s.coinP("10fig"),
 			},
-			expInErr: []string{invReqErr,
-				"error collecting exchange fee 3fig,1pear (based off 49fig,10pear) from market 1",
-				"restricted denom fig cannot be sent to the fee collector",
-			},
+			fArgs:     fillAsksOkayBalances,
+			expEvents: fillAsksOkayEvents,
 		},
 		{
 			name: "okay: two asks, all req attrs and fees",
@@ -2064,105 +2150,8 @@ func (s *TestSuite) TestMsgServer_FillAsks() {
 				BuyerSettlementFees: s.coins("37fig"),
 				BidOrderCreationFee: s.coinP("10fig"),
 			},
-			fArgs: []expBalances{
-				{
-					addr:    s.addr1,
-					expBal:  []sdk.Coin{s.coin("13apple"), s.zeroCoin("pear"), s.coin("53fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:    s.addr2,
-					expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("42pear"), s.coin("100fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:    s.addr3,
-					expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("18pear"), s.coin("88fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:    s.marketAddr1,
-					expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("9pear"), s.coin("55fig")},
-					expHold: s.zeroCoins("apple", "pear", "fig"),
-				},
-				{
-					addr:   s.feeCollectorAddr,
-					expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("1pear"), s.coin("4fig")},
-				},
-			},
-			expEvents: sdk.Events{
-				// Hold release events.
-				s.eventHoldReleased(s.addr2, "10apple"),
-				s.eventHoldReleased(s.addr3, "3apple,12fig"),
-
-				// Asset transfer events.
-				s.eventCoinSpent(s.addr2, "10apple"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinSpent(s.addr3, "3apple"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinReceived(s.addr1, "13apple"),
-				s.eventTransfer(s.addr1, s.addr2, "10apple"),
-				s.eventTransfer(s.addr1, s.addr3, "3apple"),
-
-				// Price transfer events.
-				s.eventCoinSpent(s.addr1, "70pear"),
-				s.eventMessageSender(s.addr1),
-				s.eventCoinReceived(s.addr2, "50pear"),
-				s.eventCoinReceived(s.addr3, "20pear"),
-				s.eventTransfer(s.addr2, s.addr1, "50pear"),
-				s.eventTransfer(s.addr3, s.addr1, "20pear"),
-
-				// Settlement fee transfer events.
-				s.eventCoinSpent(s.addr2, "8pear"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinSpent(s.addr3, "12fig,2pear"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinSpent(s.addr1, "37fig"),
-				s.eventMessageSender(s.addr1),
-				s.eventCoinReceived(s.marketAddr1, "49fig,10pear"),
-				s.eventTransfer(s.marketAddr1, s.addr2, "8pear"),
-				s.eventTransfer(s.marketAddr1, s.addr3, "12fig,2pear"),
-				s.eventTransfer(s.marketAddr1, s.addr1, "37fig"),
-
-				// Transfer of exchange portion of settlement fee.
-				s.eventCoinSpent(s.marketAddr1, "3fig,1pear"),
-				s.eventCoinReceived(s.feeCollectorAddr, "3fig,1pear"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr1, "3fig,1pear"),
-				s.eventMessageSender(s.marketAddr1),
-
-				// Order filled events.
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId:    12345,
-					Assets:     "10apple",
-					Price:      "50pear",
-					Fees:       "8pear",
-					MarketId:   1,
-					ExternalId: "first order",
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId:    98765,
-					Assets:     "3apple",
-					Price:      "20pear",
-					Fees:       "12fig,2pear",
-					MarketId:   1,
-					ExternalId: "second order",
-				}),
-
-				// The net-asset-value event.
-				s.markerNavSetEvent("13apple", "70pear", 1),
-
-				// Order creation fee events.
-				s.eventCoinSpent(s.addr1, "10fig"),
-				s.eventCoinReceived(s.marketAddr1, "10fig"),
-				s.eventTransfer(s.marketAddr1, s.addr1, "10fig"),
-				s.eventMessageSender(s.addr1),
-
-				// Transfer of exchange portion of order creation fees.
-				s.eventCoinSpent(s.marketAddr1, "1fig"),
-				s.eventCoinReceived(s.feeCollectorAddr, "1fig"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr1, "1fig"),
-				s.eventMessageSender(s.marketAddr1),
-			},
+			fArgs:     fillAsksOkayBalances,
+			expEvents: fillAsksOkayEvents,
 		},
 	}
 
@@ -2197,6 +2186,113 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 				s.checkBalances(eb)
 			}
 		},
+	}
+
+	// These are used by both the "okay: fee in restricted denom" and "two of each with fees and req attrs" cases.
+	marketSettleOkayBalances := followupArgs{
+		expBals: []expBalances{
+			{
+				addr:    s.addr1,
+				expBal:  s.coins("13apple,169pear,90fig"),
+				expHold: s.zeroCoins("apple", "pear", "fig"),
+			},
+			{
+				addr:    s.addr2,
+				expBal:  []sdk.Coin{s.coin("30apple"), s.zeroCoin("pear"), s.coin("80fig")},
+				expHold: s.zeroCoins("apple", "pear", "fig"),
+			},
+			{
+				addr:    s.addr3,
+				expBal:  s.coins("9apple,192pear,100fig"),
+				expHold: s.zeroCoins("apple", "pear", "fig"),
+			},
+			{
+				addr:    s.addr4,
+				expBal:  s.coins("28apple,5pear,100fig"),
+				expHold: s.zeroCoins("apple", "pear", "fig"),
+			},
+			{
+				addr:   s.marketAddr2,
+				expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("32pear"), s.coin("28fig")},
+			},
+			{
+				addr:   s.exchangeAddr,
+				expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("2pear"), s.coin("2fig")},
+			},
+		},
+	}
+	marketSettleOkayEvents := sdk.Events{
+		// Hold releases
+		s.eventHoldReleased(s.addr1, "7apple,10fig"),
+		s.eventHoldReleased(s.addr3, "11apple"),
+		s.eventHoldReleased(s.addr2, "20fig,100pear"),
+		s.eventHoldReleased(s.addr4, "95pear"),
+
+		// Asset transfers
+		s.eventCoinSpent(s.addr1, "7apple"),
+		s.eventCoinReceived(s.addr2, "7apple"),
+		s.eventTransfer(s.addr2, s.addr1, "7apple"),
+		s.eventMessageSender(s.addr1),
+
+		s.eventCoinSpent(s.addr3, "11apple"),
+		s.eventMessageSender(s.addr3),
+		s.eventCoinReceived(s.addr2, "3apple"),
+		s.eventCoinReceived(s.addr4, "8apple"),
+		s.eventTransfer(s.addr2, s.addr3, "3apple"),
+		s.eventTransfer(s.addr4, s.addr3, "8apple"),
+
+		// Price transfers
+		s.eventCoinSpent(s.addr2, "100pear"),
+		s.eventMessageSender(s.addr2),
+		s.eventCoinReceived(s.addr1, "75pear"),
+		s.eventCoinReceived(s.addr3, "25pear"),
+		s.eventTransfer(s.addr1, s.addr2, "75pear"),
+		s.eventTransfer(s.addr3, s.addr2, "25pear"),
+
+		s.eventCoinSpent(s.addr4, "85pear"),
+		s.eventMessageSender(s.addr4),
+		s.eventCoinReceived(s.addr3, "83pear"),
+		s.eventCoinReceived(s.addr1, "2pear"),
+		s.eventTransfer(s.addr3, s.addr4, "83pear"),
+		s.eventTransfer(s.addr1, s.addr4, "2pear"),
+
+		// Fee transfers to market
+		s.eventCoinSpent(s.addr1, "10fig,8pear"),
+		s.eventMessageSender(s.addr1),
+		s.eventCoinSpent(s.addr3, "16pear"),
+		s.eventMessageSender(s.addr3),
+		s.eventCoinSpent(s.addr2, "20fig"),
+		s.eventMessageSender(s.addr2),
+		s.eventCoinSpent(s.addr4, "10pear"),
+		s.eventMessageSender(s.addr4),
+		s.eventCoinReceived(s.marketAddr2, "30fig,34pear"),
+		s.eventTransfer(s.marketAddr2, s.addr1, "10fig,8pear"),
+		s.eventTransfer(s.marketAddr2, s.addr3, "16pear"),
+		s.eventTransfer(s.marketAddr2, s.addr2, "20fig"),
+		s.eventTransfer(s.marketAddr2, s.addr4, "10pear"),
+
+		// Transfers of exchange portion of fees
+		s.eventCoinSpent(s.marketAddr2, "2fig,2pear"),
+		s.eventCoinReceived(s.exchangeAddr, "2fig,2pear"),
+		s.eventTransfer(s.exchangeAddr, s.marketAddr2, "2fig,2pear"),
+		s.eventMessageSender(s.marketAddr2),
+
+		// Orders filled
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId: 1, Assets: "7apple", Price: "77pear", MarketId: 2, Fees: "10fig,8pear",
+		}),
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId: 333, Assets: "11apple", Price: "108pear", MarketId: 2, Fees: "16pear",
+		}),
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId: 22, Assets: "10apple", Price: "100pear", MarketId: 2, Fees: "20fig",
+		}),
+		s.untypeEvent(&exchange.EventOrderFilled{
+			OrderId: 4444, Assets: "8apple", Price: "85pear", MarketId: 2, Fees: "10pear",
+		}),
+
+		// The net-asset-value event.
+		s.markerNavSetEvent("18apple", "185pear", 2),
 	}
 
 	tests := []msgServerTestCase[exchange.MsgMarketSettleRequest, followupArgs]{
@@ -2376,7 +2472,7 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 						expBal: s.zeroCoins("apple", "pear", "fig"),
 					},
 					{
-						addr:   s.feeCollectorAddr,
+						addr:   s.exchangeAddr,
 						expBal: s.zeroCoins("apple", "pear", "fig"),
 					},
 				},
@@ -2550,7 +2646,7 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 						expBal: s.zeroCoins("apple", "pear", "fig"),
 					},
 					{
-						addr:   s.feeCollectorAddr,
+						addr:   s.exchangeAddr,
 						expBal: s.zeroCoins("apple", "pear", "fig"),
 					},
 				},
@@ -2603,125 +2699,6 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 				}),
 
 				// The net-asset-value event (28).
-				s.markerNavSetEvent("18apple", "185pear", 1),
-			},
-		},
-		{
-			name: "all addresses quarantined",
-			setup: func() {
-				s.requireFundAccount(s.addr1, "7apple")
-				s.requireFundAccount(s.addr2, "100pear")
-				s.requireFundAccount(s.addr3, "11apple")
-				s.requireFundAccount(s.addr4, "85pear")
-
-				s.requireCreateMarketUnmocked(exchange.Market{
-					MarketId: 1, AccessGrants: []exchange.AccessGrant{s.agCanOnly(s.addr5, exchange.Permission_settle)},
-				})
-
-				store := s.getStore()
-				s.requireSetOrderInStore(store, exchange.NewOrder(1).WithAsk(&exchange.AskOrder{
-					MarketId: 1, Seller: s.addr1.String(), Assets: s.coin("7apple"), Price: s.coin("75pear"),
-				}))
-				s.requireAddHold(s.addr1, "7apple", 1)
-				s.requireSetOrderInStore(store, exchange.NewOrder(22).WithBid(&exchange.BidOrder{
-					MarketId: 1, Buyer: s.addr2.String(), Assets: s.coin("10apple"), Price: s.coin("100pear"),
-				}))
-				s.requireAddHold(s.addr2, "100pear", 22)
-				s.requireSetOrderInStore(store, exchange.NewOrder(333).WithAsk(&exchange.AskOrder{
-					MarketId: 1, Seller: s.addr3.String(), Assets: s.coin("11apple"), Price: s.coin("105pear"),
-				}))
-				s.requireAddHold(s.addr3, "11apple", 333)
-				s.requireSetOrderInStore(store, exchange.NewOrder(4444).WithBid(&exchange.BidOrder{
-					MarketId: 1, Buyer: s.addr4.String(), Assets: s.coin("8apple"), Price: s.coin("85pear"),
-				}))
-				s.requireAddHold(s.addr4, "85pear", 4444)
-
-				s.requireQuarantineOptIn(s.addr1)
-				s.requireQuarantineOptIn(s.addr2)
-				s.requireQuarantineOptIn(s.addr3)
-				s.requireQuarantineOptIn(s.addr4)
-				s.requireQuarantineOptIn(s.addr5)
-			},
-			msg: exchange.MsgMarketSettleRequest{
-				Admin:       s.addr5.String(),
-				MarketId:    1,
-				AskOrderIds: []uint64{1, 333},
-				BidOrderIds: []uint64{4444, 22},
-			},
-			fArgs: followupArgs{
-				expBals: []expBalances{
-					{
-						addr:    s.addr1,
-						expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("77pear")},
-						expHold: s.zeroCoins("apple", "pear"),
-					},
-					{
-						addr:    s.addr2,
-						expBal:  []sdk.Coin{s.coin("10apple"), s.zeroCoin("pear")},
-						expHold: s.zeroCoins("apple", "pear"),
-					},
-					{
-						addr:    s.addr3,
-						expBal:  []sdk.Coin{s.zeroCoin("apple"), s.coin("108pear")},
-						expHold: s.zeroCoins("apple", "pear"),
-					},
-					{
-						addr:    s.addr4,
-						expBal:  []sdk.Coin{s.coin("8apple"), s.zeroCoin("pear")},
-						expHold: s.zeroCoins("apple", "pear"),
-					},
-				},
-			},
-			expEvents: sdk.Events{
-				// Hold releases
-				s.eventHoldReleased(s.addr1, "7apple"),
-				s.eventHoldReleased(s.addr3, "11apple"),
-				s.eventHoldReleased(s.addr4, "85pear"),
-				s.eventHoldReleased(s.addr2, "100pear"),
-
-				// Asset transfers
-				s.eventCoinSpent(s.addr1, "7apple"),
-				s.eventCoinReceived(s.addr4, "7apple"),
-				s.eventTransfer(s.addr4, s.addr1, "7apple"),
-				s.eventMessageSender(s.addr1),
-
-				s.eventCoinSpent(s.addr3, "11apple"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinReceived(s.addr4, "1apple"),
-				s.eventCoinReceived(s.addr2, "10apple"),
-				s.eventTransfer(s.addr4, s.addr3, "1apple"),
-				s.eventTransfer(s.addr2, s.addr3, "10apple"),
-
-				// Price transfers
-				s.eventCoinSpent(s.addr4, "85pear"),
-				s.eventMessageSender(s.addr4),
-				s.eventCoinReceived(s.addr1, "75pear"),
-				s.eventCoinReceived(s.addr3, "10pear"),
-				s.eventTransfer(s.addr1, s.addr4, "75pear"),
-				s.eventTransfer(s.addr3, s.addr4, "10pear"),
-
-				s.eventCoinSpent(s.addr2, "100pear"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinReceived(s.addr3, "98pear"),
-				s.eventCoinReceived(s.addr1, "2pear"),
-				s.eventTransfer(s.addr3, s.addr2, "98pear"),
-				s.eventTransfer(s.addr1, s.addr2, "2pear"),
-
-				// Orders filled
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 1, Assets: "7apple", Price: "77pear", MarketId: 1,
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 333, Assets: "11apple", Price: "108pear", MarketId: 1,
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 4444, Assets: "8apple", Price: "85pear", MarketId: 1,
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 22, Assets: "10apple", Price: "100pear", MarketId: 1,
-				}),
-
-				// The net-asset-value event.
 				s.markerNavSetEvent("18apple", "185pear", 1),
 			},
 		},
@@ -2878,7 +2855,7 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 			},
 		},
 		{
-			name: "fee in restricted denom",
+			name: "okay: fee in restricted denom",
 			setup: func() {
 				s.requireAddFinalizeAndActivateMarker(s.coin("185pear"), s.addr5, "*.have.it")
 				s.requireAddFinalizeAndActivateMarker(s.coin("18apple"), s.addr5, "*.have.it")
@@ -2928,10 +2905,8 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 				AskOrderIds: []uint64{1, 333},
 				BidOrderIds: []uint64{22, 4444},
 			},
-			expInErr: []string{invReqErr,
-				"error collecting exchange fee 2fig,2pear (based off 30fig,34pear) from market 2",
-				"restricted denom pear cannot be sent to the fee collector",
-			},
+			fArgs:     marketSettleOkayBalances,
+			expEvents: marketSettleOkayEvents,
 		},
 		{
 			name: "two of each with fees and req attrs",
@@ -2984,111 +2959,8 @@ func (s *TestSuite) TestMsgServer_MarketSettle() {
 				AskOrderIds: []uint64{1, 333},
 				BidOrderIds: []uint64{22, 4444},
 			},
-			fArgs: followupArgs{
-				expBals: []expBalances{
-					{
-						addr:    s.addr1,
-						expBal:  s.coins("13apple,169pear,90fig"),
-						expHold: s.zeroCoins("apple", "pear", "fig"),
-					},
-					{
-						addr:    s.addr2,
-						expBal:  []sdk.Coin{s.coin("30apple"), s.zeroCoin("pear"), s.coin("80fig")},
-						expHold: s.zeroCoins("apple", "pear", "fig"),
-					},
-					{
-						addr:    s.addr3,
-						expBal:  s.coins("9apple,192pear,100fig"),
-						expHold: s.zeroCoins("apple", "pear", "fig"),
-					},
-					{
-						addr:    s.addr4,
-						expBal:  s.coins("28apple,5pear,100fig"),
-						expHold: s.zeroCoins("apple", "pear", "fig"),
-					},
-					{
-						addr:   s.marketAddr2,
-						expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("32pear"), s.coin("28fig")},
-					},
-					{
-						addr:   s.feeCollectorAddr,
-						expBal: []sdk.Coin{s.zeroCoin("apple"), s.coin("2pear"), s.coin("2fig")},
-					},
-				},
-			},
-			expEvents: sdk.Events{
-				// Hold releases
-				s.eventHoldReleased(s.addr1, "7apple,10fig"),
-				s.eventHoldReleased(s.addr3, "11apple"),
-				s.eventHoldReleased(s.addr2, "20fig,100pear"),
-				s.eventHoldReleased(s.addr4, "95pear"),
-
-				// Asset transfers
-				s.eventCoinSpent(s.addr1, "7apple"),
-				s.eventCoinReceived(s.addr2, "7apple"),
-				s.eventTransfer(s.addr2, s.addr1, "7apple"),
-				s.eventMessageSender(s.addr1),
-
-				s.eventCoinSpent(s.addr3, "11apple"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinReceived(s.addr2, "3apple"),
-				s.eventCoinReceived(s.addr4, "8apple"),
-				s.eventTransfer(s.addr2, s.addr3, "3apple"),
-				s.eventTransfer(s.addr4, s.addr3, "8apple"),
-
-				// Price transfers
-				s.eventCoinSpent(s.addr2, "100pear"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinReceived(s.addr1, "75pear"),
-				s.eventCoinReceived(s.addr3, "25pear"),
-				s.eventTransfer(s.addr1, s.addr2, "75pear"),
-				s.eventTransfer(s.addr3, s.addr2, "25pear"),
-
-				s.eventCoinSpent(s.addr4, "85pear"),
-				s.eventMessageSender(s.addr4),
-				s.eventCoinReceived(s.addr3, "83pear"),
-				s.eventCoinReceived(s.addr1, "2pear"),
-				s.eventTransfer(s.addr3, s.addr4, "83pear"),
-				s.eventTransfer(s.addr1, s.addr4, "2pear"),
-
-				// Fee transfers to market
-				s.eventCoinSpent(s.addr1, "10fig,8pear"),
-				s.eventMessageSender(s.addr1),
-				s.eventCoinSpent(s.addr3, "16pear"),
-				s.eventMessageSender(s.addr3),
-				s.eventCoinSpent(s.addr2, "20fig"),
-				s.eventMessageSender(s.addr2),
-				s.eventCoinSpent(s.addr4, "10pear"),
-				s.eventMessageSender(s.addr4),
-				s.eventCoinReceived(s.marketAddr2, "30fig,34pear"),
-				s.eventTransfer(s.marketAddr2, s.addr1, "10fig,8pear"),
-				s.eventTransfer(s.marketAddr2, s.addr3, "16pear"),
-				s.eventTransfer(s.marketAddr2, s.addr2, "20fig"),
-				s.eventTransfer(s.marketAddr2, s.addr4, "10pear"),
-
-				// Transfers of exchange portion of fees
-				s.eventCoinSpent(s.marketAddr2, "2fig,2pear"),
-				s.eventCoinReceived(s.feeCollectorAddr, "2fig,2pear"),
-				s.eventTransfer(s.feeCollectorAddr, s.marketAddr2, "2fig,2pear"),
-				s.eventMessageSender(s.marketAddr2),
-
-				// Orders filled
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 1, Assets: "7apple", Price: "77pear", MarketId: 2, Fees: "10fig,8pear",
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 333, Assets: "11apple", Price: "108pear", MarketId: 2, Fees: "16pear",
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 22, Assets: "10apple", Price: "100pear", MarketId: 2, Fees: "20fig",
-				}),
-				s.untypeEvent(&exchange.EventOrderFilled{
-					OrderId: 4444, Assets: "8apple", Price: "85pear", MarketId: 2, Fees: "10pear",
-				}),
-
-				// The net-asset-value event.
-				s.markerNavSetEvent("18apple", "185pear", 2),
-			},
+			fArgs:     marketSettleOkayBalances,
+			expEvents: marketSettleOkayEvents,
 		},
 	}
 

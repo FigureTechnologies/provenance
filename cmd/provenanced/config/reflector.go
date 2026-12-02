@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	stdmaps "maps"
 	"reflect"
 	"sort"
 	"strconv"
@@ -63,7 +64,7 @@ func getFieldValueMap(valIn reflect.Value, fillNilsWithZero bool) FieldValueMap 
 		fVal := deref(objVal.Field(i), fillNilsWithZero)
 		fKind := fVal.Kind()
 		switch {
-		case fKind == reflect.Ptr && fVal.IsNil():
+		case fKind == reflect.Pointer && fVal.IsNil():
 			keys[key] = fVal
 		case squash:
 			for k, v := range getFieldValueMap(fVal, fillNilsWithZero) {
@@ -111,7 +112,7 @@ func getFieldName(field reflect.StructField) (string, bool) {
 // If fillNilsWithZero is false, and the pointer chain ends at a nil, the originally provided v is returned.
 func deref(v reflect.Value, fillNilsWithZero bool) reflect.Value {
 	vOrig := v
-	for v.Kind() == reflect.Ptr {
+	for v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			if !fillNilsWithZero {
 				return vOrig
@@ -476,9 +477,7 @@ func (m FieldValueMap) SetToNil(key string) {
 // If the same key exists in both maps, the value from the one provided will overwrite the one in this map.
 func (m FieldValueMap) AddEntriesFrom(maps ...FieldValueMap) {
 	for _, m2 := range maps {
-		for k, v := range m2 {
-			m[k] = v
-		}
+		stdmaps.Copy(m, m2)
 	}
 }
 

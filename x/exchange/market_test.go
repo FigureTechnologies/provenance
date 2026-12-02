@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sdkmath "cosmossdk.io/math"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/testutil/assertions"
@@ -169,6 +170,43 @@ func TestMarket_Validate(t *testing.T) {
 			name:   "invalid commitment required attributes",
 			market: Market{ReqAttrCreateCommitment: []string{"this-attr-waaaaaah"}},
 			expErr: []string{`invalid create-commitment required attribute "this-attr-waaaaaah"`},
+		},
+		{
+			name: "max required attributes",
+			market: Market{
+				ReqAttrCreateAsk:        NumberedReqAttrs("ask", MaxReqAttrs),
+				ReqAttrCreateBid:        NumberedReqAttrs("bid", MaxReqAttrs),
+				ReqAttrCreateCommitment: NumberedReqAttrs("com", MaxReqAttrs),
+			},
+			expErr: nil,
+		},
+		{
+			name:   "too many ask required attributes",
+			market: Market{ReqAttrCreateAsk: NumberedReqAttrs("ask", MaxReqAttrs+1)},
+			expErr: []string{"too many create-ask required attributes (max 25, but found 26)"},
+		},
+		{
+			name:   "too many bid required attributes",
+			market: Market{ReqAttrCreateBid: NumberedReqAttrs("bid", MaxReqAttrs+1)},
+			expErr: []string{"too many create-bid required attributes (max 25, but found 26)"},
+		},
+		{
+			name:   "too many commitment required attributes",
+			market: Market{ReqAttrCreateCommitment: NumberedReqAttrs("com", MaxReqAttrs+1)},
+			expErr: []string{"too many create-commitment required attributes (max 25, but found 26)"},
+		},
+		{
+			name: "too many of all required attributes",
+			market: Market{
+				ReqAttrCreateAsk:        NumberedReqAttrs("ask", MaxReqAttrs+1),
+				ReqAttrCreateBid:        NumberedReqAttrs("bid", MaxReqAttrs+2),
+				ReqAttrCreateCommitment: NumberedReqAttrs("com", MaxReqAttrs+3),
+			},
+			expErr: []string{
+				"too many create-ask required attributes (max 25, but found 26)",
+				"too many create-bid required attributes (max 25, but found 27)",
+				"too many create-commitment required attributes (max 25, but found 28)",
+			},
 		},
 		{
 			name: "multiple errors",
@@ -564,6 +602,34 @@ func TestValidateFeeRatios(t *testing.T) {
 				{Price: coin(1, "bender"), Fee: coin(1, "professor")},
 			},
 			exp: "",
+		},
+		{
+			name: "lots of ratios with some price denoms missing from each side",
+			sellerRatios: []FeeRatio{
+				{Price: coin(100, "leela"), Fee: coin(1, "leela")},
+				{Price: coin(200, "bender"), Fee: coin(2, "bender")},
+				{Price: coin(300, "fry"), Fee: coin(3, "fry")},
+				{Price: coin(400, "amy"), Fee: coin(4, "amy")},
+				{Price: coin(500, "hermes"), Fee: coin(5, "hermes")},
+			},
+			buyerRatios: []FeeRatio{
+				{Price: coin(10, "leela"), Fee: coin(1, "leela")},
+				{Price: coin(11, "zoidberg"), Fee: coin(1, "leela")},
+				{Price: coin(12, "leela"), Fee: coin(2, "fry")},
+				{Price: coin(13, "zoidberg"), Fee: coin(2, "fry")},
+				{Price: coin(14, "fry"), Fee: coin(3, "fry")},
+				{Price: coin(15, "nibbler"), Fee: coin(3, "fry")},
+				{Price: coin(16, "zoidberg"), Fee: coin(3, "bender")},
+				{Price: coin(17, "kif"), Fee: coin(4, "bender")},
+			},
+			exp: joinErrs(
+				`denom "bender" is defined in the seller settlement fee ratios but not buyer`,
+				`denom "amy" is defined in the seller settlement fee ratios but not buyer`,
+				`denom "hermes" is defined in the seller settlement fee ratios but not buyer`,
+				`denom "zoidberg" is defined in the buyer settlement fee ratios but not seller`,
+				`denom "nibbler" is defined in the buyer settlement fee ratios but not seller`,
+				`denom "kif" is defined in the buyer settlement fee ratios but not seller`,
+			),
 		},
 	}
 
@@ -1530,6 +1596,68 @@ func TestIntersectionOfFeeRatios(t *testing.T) {
 				feeRatio(5, "fan", 6, "bottle"),
 			},
 		},
+		// Cases with 10+ total entries use the map-based approach.
+		{
+			name: "five five none common",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(1, "rug", 2, "mat"), feeRatio(3, "pen", 4, "ink"), feeRatio(5, "jar", 6, "lid"),
+				feeRatio(7, "sock", 8, "shoe"), feeRatio(9, "hat", 1, "coat"),
+			},
+			expected: nil,
+		},
+		{
+			name: "five five same denoms different amounts",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(10, "lamp", 2, "bag"), feeRatio(3, "kays", 40, "phone"), feeRatio(50, "fan", 60, "bottle"),
+				feeRatio(8, "cup", 7, "plate"), feeRatio(1, "desk", 9, "chair"),
+			},
+			expected: nil,
+		},
+		{
+			name: "five five two common",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(9, "desk", 1, "chair"), feeRatio(3, "pen", 4, "ink"), feeRatio(3, "kays", 4, "phone"),
+				feeRatio(7, "sock", 8, "shoe"), feeRatio(9, "hat", 1, "coat"),
+			},
+			expected: []FeeRatio{feeRatio(3, "kays", 4, "phone"), feeRatio(9, "desk", 1, "chair")},
+		},
+		{
+			name: "six four duplicates in first list",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(1, "lamp", 2, "bag"),
+				feeRatio(5, "fan", 6, "bottle"), feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"),
+			},
+			options2: []FeeRatio{
+				feeRatio(3, "kays", 4, "phone"), feeRatio(1, "lamp", 2, "bag"), feeRatio(9, "hat", 1, "coat"),
+				feeRatio(1, "lamp", 2, "bag"),
+			},
+			expected: []FeeRatio{feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone")},
+		},
+		{
+			// These would both have the String() "1abc:2def:3ghi" and all the denoms are valid.
+			name: "ratios that would collide if their strings were used",
+			options1: []FeeRatio{
+				feeRatio(1, "abc:2def", 3, "ghi"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(1, "abc", 2, "def:3ghi"), feeRatio(3, "pen", 4, "ink"), feeRatio(5, "jar", 6, "lid"),
+				feeRatio(7, "sock", 8, "shoe"), feeRatio(9, "hat", 1, "coat"),
+			},
+			expected: nil,
+		},
 	}
 
 	for _, tc := range tests {
@@ -1540,6 +1668,8 @@ func TestIntersectionOfFeeRatios(t *testing.T) {
 			}
 			require.NotPanics(t, testFunc, "IntersectionOfFeeRatios")
 			assert.Equal(t, tc.expected, actual, "IntersectionOfFeeRatios result")
+			naive := intersection(tc.options1, tc.options2, FeeRatio.Equals)
+			assert.Equal(t, naive, actual, "IntersectionOfFeeRatios result compared to naive intersection")
 		})
 	}
 }
@@ -3658,12 +3788,82 @@ func TestValidateReqAttrs(t *testing.T) {
 				`invalid ♪ but a bit ain't one ♪ required attribute "*.ex-am-ple.pb"`,
 			),
 		},
+		{
+			name:  "max entries",
+			field: "FEYULD",
+			attrs: NumberedReqAttrs("max", MaxReqAttrs),
+			exp:   "",
+		},
+		{
+			name:  "one too many entries",
+			field: "FEYULD",
+			attrs: NumberedReqAttrs("over", MaxReqAttrs+1),
+			exp:   "too many FEYULD required attributes (max 25, but found 26)",
+		},
+		{
+			name:  "one too many entries, some invalid and duplicated",
+			field: "FEYULD",
+			attrs: append(NumberedReqAttrs("over", MaxReqAttrs-1), "x.*.wildcard", "over0.attr"),
+			exp:   "too many FEYULD required attributes (max 25, but found 26)",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateReqAttrs(tc.field, tc.attrs)
 			assertions.AssertErrorValue(t, err, tc.exp, "ValidateReqAttrs")
+		})
+	}
+}
+
+// NumberedReqAttrs returns count distinct, valid, normalized required attributes that start with the given prefix.
+func NumberedReqAttrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("%s%d.attr", prefix, i)
+	}
+	return rv
+}
+
+func TestValidateReqAttrsLen(t *testing.T) {
+	tests := []struct {
+		name  string
+		field string
+		attrs []string
+		exp   string
+	}{
+		{name: "nil list", field: "fieldname", attrs: nil, exp: ""},
+		{name: "empty list", field: "fieldname", attrs: []string{}, exp: ""},
+		{name: "one entry", field: "fieldname", attrs: []string{"one.attr"}, exp: ""},
+		{name: "max entries", field: "fieldname", attrs: NumberedReqAttrs("a", MaxReqAttrs), exp: ""},
+		{
+			name:  "one too many entries",
+			field: "fieldname",
+			attrs: NumberedReqAttrs("a", MaxReqAttrs+1),
+			exp:   "too many fieldname required attributes (max 25, but found 26)",
+		},
+		{
+			name:  "way too many entries",
+			field: "other field",
+			attrs: NumberedReqAttrs("a", 1000),
+			exp:   "too many other field required attributes (max 25, but found 1000)",
+		},
+		{
+			name:  "too many entries, all invalid and the same",
+			field: "fieldname",
+			attrs: slices.Repeat([]string{"x.*.wildcard"}, MaxReqAttrs+1),
+			exp:   "too many fieldname required attributes (max 25, but found 26)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			testFunc := func() {
+				err = ValidateReqAttrsLen(tc.field, tc.attrs)
+			}
+			require.NotPanics(t, testFunc, "ValidateReqAttrsLen")
+			assertions.AssertErrorValue(t, err, tc.exp, "ValidateReqAttrsLen")
 		})
 	}
 }
@@ -3819,6 +4019,42 @@ func TestIntersectionOfAttributes(t *testing.T) {
 			options2: []string{"one", "one", "one"},
 			expected: []string{"one"},
 		},
+		{
+			name:     "six to six: none in common",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"seven", "eight", "nine", "ten", "eleven", "twelve"},
+			expected: nil,
+		},
+		{
+			name:     "six to six: one in common",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"seven", "eight", "four", "ten", "eleven", "twelve"},
+			expected: []string{"four"},
+		},
+		{
+			name:     "six to six: two in common",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"seven", "five", "nine", "ten", "two", "twelve"},
+			expected: []string{"two", "five"},
+		},
+		{
+			name:     "six to six: all equal",
+			options1: []string{"one", "one", "one", "one", "one", "one"},
+			options2: []string{"one", "one", "one", "one", "one", "one"},
+			expected: []string{"one"},
+		},
+		{
+			name:     "six to six: case ignored",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX"},
+			expected: []string{"one", "two", "three", "four", "five", "six"},
+		},
+		{
+			name:     "six to six: case ignored in same list",
+			options1: []string{"one", "One", "ONE", "four", "five", "six"},
+			options2: []string{"seven", "eight", "oNe", "ten", "eleven", "twelve"},
+			expected: []string{"one"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -3887,6 +4123,64 @@ func TestValidateAddRemoveReqAttrs(t *testing.T) {
 			toRemove: []string{"four", "five", "six", "Two", "seven"},
 			expErr:   "cannot add and remove the same -<({[FIELD]})>- required attributes \"SEvEN\",\"two\"",
 		},
+		{
+			name:     "entries in both lists differently cased: 10+ total entries",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    append(NumberedReqAttrs("add", 6), "same.attr"),
+			toRemove: append(NumberedReqAttrs("rem", 6), "SAME.attr"),
+			expErr:   "cannot add and remove the same -<({[FIELD]})>- required attributes \"same.attr\"",
+		},
+		{
+			name:     "max to add and max to remove",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", MaxReqAttrs),
+			toRemove: NumberedReqAttrs("rem", MaxReqAttrs),
+		},
+		{
+			name:     "too many to add",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", MaxReqAttrs+1),
+			toRemove: NumberedReqAttrs("rem", 1),
+			expErr:   "too many -<({[FIELD]})>- to add required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "too many to remove",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", 1),
+			toRemove: NumberedReqAttrs("rem", MaxReqAttrs+1),
+			expErr:   "too many -<({[FIELD]})>- to remove required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "too many to remove: invalid entries",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    nil,
+			toRemove: slices.Repeat([]string{"this has too many spaces"}, MaxReqAttrs+1),
+			expErr:   "too many -<({[FIELD]})>- to remove required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "too many in both lists",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", MaxReqAttrs+1),
+			toRemove: NumberedReqAttrs("rem", MaxReqAttrs+2),
+			expErr: joinErrs(
+				"too many -<({[FIELD]})>- to add required attributes (max 25, but found 26)",
+				"too many -<({[FIELD]})>- to remove required attributes (max 25, but found 27)",
+			),
+		},
+		{
+			name:     "too many to add and same entry in both: only the length error",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    append(NumberedReqAttrs("add", MaxReqAttrs), "same.attr"),
+			toRemove: []string{"same.attr"},
+			expErr:   "too many -<({[FIELD]})>- to add required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "invalid to-add entry and same entry in both: only the invalid error",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    []string{"this has too many spaces", "same.attr"},
+			toRemove: []string{"same.attr"},
+			expErr:   "invalid -<({[FIELD]})>- to add required attribute \"this has too many spaces\"",
+		},
 	}
 
 	for _, tc := range tests {
@@ -3924,536 +4218,6 @@ func TestIsValidReqAttr(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ok := IsValidReqAttr(tc.reqAttr)
 			assert.Equal(t, tc.exp, ok, "IsValidReqAttr(%q)", tc.reqAttr)
-		})
-	}
-}
-
-func TestFindUnmatchedReqAttrs(t *testing.T) {
-	tests := []struct {
-		name     string
-		reqAttrs []string
-		accAttrs []string
-		exp      []string
-	}{
-		{
-			name:     "nil req attrs",
-			reqAttrs: nil,
-			accAttrs: []string{"one"},
-			exp:      nil,
-		},
-		{
-			name:     "empty req attrs",
-			reqAttrs: []string{},
-			accAttrs: []string{"one"},
-			exp:      nil,
-		},
-		{
-			name:     "one req attr no wildcard: in acc attrs",
-			reqAttrs: []string{"one"},
-			accAttrs: []string{"one", "two"},
-			exp:      nil,
-		},
-		{
-			name:     "one req attr with wildcard: in acc attrs",
-			reqAttrs: []string{"*.one"},
-			accAttrs: []string{"zero.one", "two"},
-			exp:      nil,
-		},
-		{
-			name:     "three req attrs: nil acc attrs",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: nil,
-			exp:      []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-		},
-		{
-			name:     "three req attrs: empty acc attrs",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{},
-			exp:      []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-		},
-		{
-			name:     "three req attrs: only first in acc attrs",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"lamp.corner.desk"},
-			exp:      []string{"nickel.dime.quarter", "*.x.y.z"},
-		},
-		{
-			name:     "three req attrs: only second in acc attrs",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"nickel.dime.quarter"},
-			exp:      []string{"*.desk", "*.x.y.z"},
-		},
-		{
-			name:     "three req attrs: only third in acc attrs",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"w.x.y.z"},
-			exp:      []string{"*.desk", "nickel.dime.quarter"},
-		},
-		{
-			name:     "three req attrs: missing first",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"nickel.dime.quarter", "w.x.y.z"},
-			exp:      []string{"*.desk"},
-		},
-		{
-			name:     "three req attrs: missing middle",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"lamp.corner.desk", "w.x.y.z"},
-			exp:      []string{"nickel.dime.quarter"},
-		},
-		{
-			name:     "three req attrs: missing last",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"lamp.corner.desk", "nickel.dime.quarter"},
-			exp:      []string{"*.x.y.z"},
-		},
-		{
-			name:     "three req attrs: has all",
-			reqAttrs: []string{"*.desk", "nickel.dime.quarter", "*.x.y.z"},
-			accAttrs: []string{"just.some.first", "w.x.y.z", "other", "lamp.corner.desk", "random.entry", "nickel.dime.quarter", "what.is.this"},
-			exp:      nil,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			unmatched := FindUnmatchedReqAttrs(tc.reqAttrs, tc.accAttrs)
-			assert.Equal(t, tc.exp, unmatched, "FindUnmatchedReqAttrs(%q, %q", tc.reqAttrs, tc.accAttrs)
-		})
-	}
-}
-
-func TestHasReqAttrMatch(t *testing.T) {
-	tests := []struct {
-		name     string
-		reqAttr  string
-		accAttrs []string
-		exp      bool
-	}{
-		{
-			name:     "nil acc attrs",
-			reqAttr:  "nickel.dime.quarter",
-			accAttrs: nil,
-			exp:      false,
-		},
-		{
-			name:     "empty acc attrs",
-			reqAttr:  "nickel.dime.quarter",
-			accAttrs: []string{},
-			exp:      false,
-		},
-		{
-			name:    "no wildcard: not in acc attrs",
-			reqAttr: "nickel.dime.quarter",
-			accAttrs: []string{
-				"xnickel.dime.quarter",
-				"nickelx.dime.quarter",
-				"nickel.xdime.quarter",
-				"nickel.dimex.quarter",
-				"nickel.dime.xquarter",
-				"nickel.dime.quarterx",
-				"penny.nickel.dime.quarter",
-				"nickel.dime.quarter.dollar",
-			},
-			exp: false,
-		},
-		{
-			name:     "no wildcard: only one in acc attrs",
-			reqAttr:  "nickel.dime.quarter",
-			accAttrs: []string{"nickel.dime.quarter"},
-			exp:      true,
-		},
-		{
-			name:    "no wildcard: first in acc attrs",
-			reqAttr: "nickel.dime.quarter",
-			accAttrs: []string{
-				"nickel.dime.quarter",
-				"xnickel.dime.quarter",
-				"nickelx.dime.quarter",
-				"nickel.xdime.quarter",
-				"nickel.dimex.quarter",
-				"nickel.dime.xquarter",
-				"nickel.dime.quarterx",
-				"penny.nickel.dime.quarter",
-				"nickel.dime.quarter.dollar",
-			},
-			exp: true,
-		},
-		{
-			name:    "no wildcard: in middle of acc attrs",
-			reqAttr: "nickel.dime.quarter",
-			accAttrs: []string{
-				"xnickel.dime.quarter",
-				"nickelx.dime.quarter",
-				"nickel.xdime.quarter",
-				"nickel.dimex.quarter",
-				"nickel.dime.quarter",
-				"nickel.dime.xquarter",
-				"nickel.dime.quarterx",
-				"penny.nickel.dime.quarter",
-				"nickel.dime.quarter.dollar",
-			},
-			exp: true,
-		},
-		{
-			name:    "no wildcard: at end of acc attrs",
-			reqAttr: "nickel.dime.quarter",
-			accAttrs: []string{
-				"xnickel.dime.quarter",
-				"nickelx.dime.quarter",
-				"nickel.xdime.quarter",
-				"nickel.dimex.quarter",
-				"nickel.dime.xquarter",
-				"nickel.dime.quarterx",
-				"penny.nickel.dime.quarter",
-				"nickel.dime.quarter.dollar",
-				"nickel.dime.quarter",
-			},
-			exp: true,
-		},
-
-		{
-			name:    "with wildcard: no match",
-			reqAttr: "*.dime.quarter",
-			accAttrs: []string{
-				"dime.quarter",
-				"penny.xdime.quarter",
-				"penny.dimex.quarter",
-				"penny.dime.xquarter",
-				"penny.dime.quarterx",
-				"penny.quarter",
-				"penny.dime",
-			},
-			exp: false,
-		},
-		{
-			name:    "with wildcard: matches only entry",
-			reqAttr: "*.dime.quarter",
-			accAttrs: []string{
-				"penny.dime.quarter",
-			},
-			exp: true,
-		},
-		{
-			name:    "with wildcard: matches first entry",
-			reqAttr: "*.dime.quarter",
-			accAttrs: []string{
-				"penny.dime.quarter",
-				"dime.quarter",
-				"penny.xdime.quarter",
-				"penny.dimex.quarter",
-				"penny.dime.xquarter",
-				"penny.dime.quarterx",
-				"penny.quarter",
-				"penny.dime",
-			},
-			exp: true,
-		},
-		{
-			name:    "with wildcard: matches middle entry",
-			reqAttr: "*.dime.quarter",
-			accAttrs: []string{
-				"dime.quarter",
-				"penny.xdime.quarter",
-				"penny.dimex.quarter",
-				"penny.dime.xquarter",
-				"penny.dime.quarter",
-				"penny.dime.quarterx",
-				"penny.quarter",
-				"penny.dime",
-			},
-			exp: true,
-		},
-		{
-			name:    "with wildcard: matches last entry",
-			reqAttr: "*.dime.quarter",
-			accAttrs: []string{
-				"dime.quarter",
-				"penny.xdime.quarter",
-				"penny.dimex.quarter",
-				"penny.dime.xquarter",
-				"penny.dime.quarterx",
-				"penny.quarter",
-				"penny.dime",
-				"penny.dime.quarter",
-			},
-			exp: true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			hasMatch := HasReqAttrMatch(tc.reqAttr, tc.accAttrs)
-			assert.Equal(t, tc.exp, hasMatch, "HasReqAttrMatch(%q, %q)", tc.reqAttr, tc.accAttrs)
-		})
-	}
-}
-
-func TestIsReqAttrMatch(t *testing.T) {
-	tests := []struct {
-		name    string
-		reqAttr string
-		accAttr string
-		exp     bool
-	}{
-		{
-			name:    "empty req attr",
-			reqAttr: "",
-			accAttr: "foo",
-			exp:     false,
-		},
-		{
-			name:    "empty acc attr",
-			reqAttr: "foo",
-			accAttr: "",
-			exp:     false,
-		},
-		{
-			name:    "both empty",
-			reqAttr: "",
-			accAttr: "",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: exact match",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dime.quarter",
-			exp:     true,
-		},
-		{
-			name:    "no wildcard: opposite order",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "quarter.dime.penny",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: missing 1st char from 1st name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "enny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: missing last char from 1st name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penn.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: missing 1st char from middle name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.ime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: missing last char from middle name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dim.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: missing 1st char from last name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dime.uarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: missing last char from last name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dime.quarte",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra char at start of first name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "xpenny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra char at end of first name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "pennyx.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra char at start of middle name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.xdime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra char at end of middle name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dimex.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra char at start of last name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dime.xquarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra char at end of first name",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dime.quarterx",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra name at start",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "mil.penny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "no wildcard: extra name at end",
-			reqAttr: "penny.dime.quarter",
-			accAttr: "penny.dime.quarter.dollar",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: just base",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: missing 1st char from 1st name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "enny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: missing last char from 1st name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penn.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: missing 1st char from middle name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.ime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: missing last char from middle name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dim.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: missing 1st char from last name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.uarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: missing last char from last name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.quarte",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra char at start of first name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "xpenny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra char at end of first name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "pennyx.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra char at start of middle name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.xdime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra char at end of middle name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dimex.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra char at start of last name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.xquarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra char at end of first name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.quarterx",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra name at start",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "mil.penny.dime.quarter",
-			exp:     true,
-		},
-		{
-			name:    "with wildcard: two extra names at start",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "scraps.mil.penny.dime.quarter",
-			exp:     true,
-		},
-		{
-			name:    "with wildcard: extra name at start but wrong 1st req name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "mil.xpenny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: only base name",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra name at end",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "penny.dime.quarter.dollar",
-			exp:     false,
-		},
-		{
-			name:    "with wildcard: extra name at start but wrong base order",
-			reqAttr: "*.penny.dime.quarter",
-			accAttr: "dollar.quarter.dime.penny",
-			exp:     false,
-		},
-		{
-			name:    "star in middle",
-			reqAttr: "penny.*.quarter",
-			accAttr: "penny.dime.quarter",
-			exp:     false,
-		},
-		{
-			name:    "just a star: empty account attribute",
-			reqAttr: "*",
-			accAttr: "",
-			exp:     false,
-		},
-		{
-			name:    "just wildcard: empty account attribute",
-			reqAttr: "*.",
-			accAttr: "",
-			exp:     false,
-		},
-		{
-			name:    "just a star",
-			reqAttr: "*",
-			accAttr: "penny.dime.quarter",
-			exp:     false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			isMatch := IsReqAttrMatch(tc.reqAttr, tc.accAttr)
-			assert.Equal(t, tc.exp, isMatch, "IsReqAttrMatch(%q, %q)", tc.reqAttr, tc.accAttr)
 		})
 	}
 }

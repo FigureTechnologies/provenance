@@ -174,16 +174,12 @@ import (
 	namekeeper "github.com/provenance-io/provenance/x/name/keeper"
 	nametypes "github.com/provenance-io/provenance/x/name/types"
 	"github.com/provenance-io/provenance/x/quarantine"
-	quarantinekeeper "github.com/provenance-io/provenance/x/quarantine/keeper"
-	quarantinemodule "github.com/provenance-io/provenance/x/quarantine/module"
 	registrykeeper "github.com/provenance-io/provenance/x/registry/keeper"
 	registrymodule "github.com/provenance-io/provenance/x/registry/module"
 	registrytypes "github.com/provenance-io/provenance/x/registry/types"
 	"github.com/provenance-io/provenance/x/sanction"
 	sanctionkeeper "github.com/provenance-io/provenance/x/sanction/keeper"
 	sanctionmodule "github.com/provenance-io/provenance/x/sanction/module"
-	triggerkeeper "github.com/provenance-io/provenance/x/trigger/keeper"
-	triggermodule "github.com/provenance-io/provenance/x/trigger/module"
 	triggertypes "github.com/provenance-io/provenance/x/trigger/types"
 )
 
@@ -211,9 +207,9 @@ var (
 		attributetypes.ModuleName: nil,
 		markertypes.ModuleName:    {authtypes.Minter, authtypes.Burner},
 		wasmtypes.ModuleName:      {authtypes.Burner},
-		triggertypes.ModuleName:   nil,
 		metadatatypes.ModuleName:  {authtypes.Minter, authtypes.Burner},
 		nft.ModuleName:            nil,
+		exchange.ModuleName:       nil,
 	}
 )
 
@@ -266,9 +262,7 @@ type App struct {
 	EvidenceKeeper        evidencekeeper.Keeper
 	FeeGrantKeeper        feegrantkeeper.Keeper
 	FlatFeesKeeper        flatfeeskeeper.Keeper
-	QuarantineKeeper      quarantinekeeper.Keeper
 	SanctionKeeper        sanctionkeeper.Keeper
-	TriggerKeeper         triggerkeeper.Keeper
 	ConsensusParamsKeeper consensusparamkeeper.Keeper
 
 	IBCKeeper          *ibckeeper.Keeper // IBC Keeper must be a pointer in the app, so we can SetRouter on it correctly
@@ -387,9 +381,7 @@ func New(
 		nametypes.StoreKey,
 		flatfeestypes.StoreKey,
 		wasmtypes.StoreKey,
-		quarantine.StoreKey,
 		sanction.StoreKey,
-		triggertypes.StoreKey,
 		hold.StoreKey,
 		registrytypes.StoreKey,
 		ledger.StoreKey,
@@ -550,7 +542,7 @@ func New(
 	hooksTransferModule := ibchooks.NewIBCMiddleware(app.RateLimitMiddleware, &app.HooksICS4Wrapper)
 	app.TransferStack = &hooksTransferModule
 
-	app.NameKeeper = namekeeper.NewKeeper(appCodec, keys[nametypes.StoreKey])
+	app.NameKeeper = namekeeper.NewKeeper(appCodec, runtime.NewKVStoreService(keys[nametypes.StoreKey]))
 
 	app.AttributeKeeper = attributekeeper.NewKeeper(
 		appCodec, keys[attributetypes.StoreKey], app.AccountKeeper, &app.NameKeeper,
@@ -558,18 +550,19 @@ func New(
 
 	markerReqAttrBypassAddrs := []sdk.AccAddress{
 		authtypes.NewModuleAddress(authtypes.FeeCollectorName),     // Allow collecting fees in restricted coins.
-		authtypes.NewModuleAddress(quarantine.ModuleName),          // Allow quarantine to hold onto restricted coins.
 		authtypes.NewModuleAddress(govtypes.ModuleName),            // Allow restricted coins in deposits.
 		authtypes.NewModuleAddress(distrtypes.ModuleName),          // Allow fee denoms to be restricted coins.
 		authtypes.NewModuleAddress(stakingtypes.BondedPoolName),    // Allow bond denom to be a restricted coin.
 		authtypes.NewModuleAddress(stakingtypes.NotBondedPoolName), // Allow bond denom to be a restricted coin.
+		authtypes.NewModuleAddress(exchange.ModuleName),            // Allow collecting exchange fees in restricted coins.
 	}
 
 	markerKeeper := markerkeeper.NewKeeper(
-		appCodec, keys[markertypes.StoreKey], app.AccountKeeper,
-		app.BankKeeper, app.AuthzKeeper, app.FeeGrantKeeper,
+		appCodec, runtime.NewKVStoreService(keys[markertypes.StoreKey]), app.AccountKeeper,
+		markerkeeper.NewWrappedBankKeeper(&app.BankKeeper), app.AuthzKeeper, app.FeeGrantKeeper,
 		app.AttributeKeeper, app.NameKeeper, app.TransferKeeper,
 		markerReqAttrBypassAddrs, NewGroupCheckerFunc(app.GroupKeeper),
+		pioconfig.GetProvConfig().FeeDenom,
 	)
 
 	app.MarkerKeeper = &markerKeeper
@@ -598,7 +591,7 @@ func New(
 	app.ExchangeKeeper = exchangekeeper.NewKeeper(
 		appCodec, keys[exchange.StoreKey], authtypes.FeeCollectorName,
 		app.AccountKeeper, app.AttributeKeeper, app.BankKeeper, app.HoldKeeper, app.MarkerKeeper,
-		app.MetadataKeeper,
+		app.MetadataKeeper, pioconfig.GetProvConfig().FeeDenom,
 	)
 
 	// MarkerKeeper needs ExchangeKeeper for the MsgWithdrawRequest commitment feature.
@@ -612,12 +605,13 @@ func New(
 		sdk.MustAccAddressFromBech32(govAuthority),
 		app.AccountKeeper,
 		*app.MarkerKeeper,
+		app.MetadataKeeper,
 		app.BankKeeper,
 		app.NameKeeper,
 		app.AttributeKeeper,
+		app.ExchangeKeeper,
+		exchangekeeper.NewQueryServer(app.ExchangeKeeper),
 	)
-
-	app.TriggerKeeper = triggerkeeper.NewKeeper(appCodec, keys[triggertypes.StoreKey], app.MsgServiceRouter())
 
 	icaHostKeeper := icahostkeeper.NewKeeper(
 		appCodec, runtime.NewKVStoreService(keys[icahosttypes.StoreKey]), nil,
@@ -643,8 +637,7 @@ func New(
 	supportedFeatures := []string{
 		"staking", "provenance", "stargate", "iterator",
 		"cosmwasm_1_1", "cosmwasm_1_2", "cosmwasm_1_3", "cosmwasm_1_4",
-		"cosmwasm_2_0", "cosmwasm_2_1",
-		"cosmwasm_3_0",
+		"cosmwasm_2_0", "cosmwasm_2_1", "cosmwasm_2_2", "cosmwasm_3_0",
 	}
 
 	// The last arguments contain custom message handlers, and custom query handlers,
@@ -680,11 +673,10 @@ func New(
 
 	app.IbcHooks.SendPacketPreProcessors = []ibchookstypes.PreSendPacketDataProcessingFn{app.Ics20WasmHooks.GetWasmSendPacketPreProcessor}
 
-	unsanctionableAddrs := make([]sdk.AccAddress, 0, len(maccPerms)+1)
+	unsanctionableAddrs := make([]sdk.AccAddress, 0, len(maccPerms))
 	for mName := range maccPerms {
 		unsanctionableAddrs = append(unsanctionableAddrs, authtypes.NewModuleAddress(mName))
 	}
-	unsanctionableAddrs = append(unsanctionableAddrs, authtypes.NewModuleAddress(quarantine.ModuleName))
 	app.SanctionKeeper = sanctionkeeper.NewKeeper(appCodec, keys[sanction.StoreKey],
 		app.BankKeeper, &app.GovKeeper,
 		govAuthority, unsanctionableAddrs)
@@ -728,8 +720,6 @@ func New(
 	)
 	// If evidence needs to be handled for the app, set routes in router here and seal
 	app.EvidenceKeeper = *evidenceKeeper
-
-	app.QuarantineKeeper = quarantinekeeper.NewKeeper(appCodec, keys[quarantine.StoreKey], app.BankKeeper, authtypes.NewModuleAddress(quarantine.ModuleName))
 
 	// Light client modules
 	clientKeeper := app.IBCKeeper.ClientKeeper
@@ -778,12 +768,10 @@ func New(
 		flatfeesmodule.NewAppModule(appCodec, app.FlatFeesKeeper, app.interfaceRegistry),
 		msgfeesmodule.NewAppModule(appCodec, flatfeeskeeper.NewQueryServer(app.FlatFeesKeeper)),
 		wasm.NewAppModule(appCodec, app.WasmKeeper, app.StakingKeeper, app.AccountKeeper, app.BankKeeper, app.MsgServiceRouter(), nil),
-		triggermodule.NewAppModule(appCodec, app.TriggerKeeper, app.AccountKeeper, app.BankKeeper),
 		holdmodule.NewAppModule(appCodec, app.HoldKeeper),
 		registrymodule.NewAppModule(appCodec, app.RegistryKeeper),
 		ledgermodule.NewAppModule(appCodec, app.LedgerKeeper),
 		exchangemodule.NewAppModule(appCodec, app.ExchangeKeeper),
-		quarantinemodule.NewAppModule(appCodec, app.QuarantineKeeper, app.AccountKeeper, app.BankKeeper, app.interfaceRegistry),
 		sanctionmodule.NewAppModule(appCodec, app.SanctionKeeper, app.AccountKeeper, app.BankKeeper, app.GovKeeper, app.interfaceRegistry),
 
 		vaultmodule.NewAppModule(app.VaultKeeper, app.MarkerKeeper, app.BankKeeper, app.NameKeeper, app.AttributeKeeper, address.Bech32Codec{Bech32Prefix: addrPrefix}),
@@ -819,6 +807,12 @@ func New(
 	paramprops.RegisterLegacyAminoCodec(legacyAmino)
 	paramprops.RegisterInterfaces(interfaceRegistry)
 
+	// We also removed the quarantine module, but need to keep the msg types registered.
+	quarantine.RegisterInterfaces(interfaceRegistry)
+
+	// We also removed the trigger module, but need to keep the msg types registered.
+	triggertypes.RegisterInterfaces(interfaceRegistry)
+
 	// NOTE: upgrade module is required to be prioritized
 	app.mm.SetOrderPreBlockers(
 		upgradetypes.ModuleName,
@@ -839,8 +833,8 @@ func New(
 		markertypes.ModuleName,
 		attributetypes.ModuleName,
 		authz.ModuleName,
-		triggertypes.ModuleName,
 		vaulttypes.ModuleName,
+		sanction.ModuleName,
 	)
 
 	app.mm.SetOrderEndBlockers(
@@ -849,7 +843,6 @@ func New(
 		stakingtypes.ModuleName,
 		feegrant.ModuleName,
 		group.ModuleName,
-		triggertypes.ModuleName,
 		vaulttypes.ModuleName,
 	)
 
@@ -879,7 +872,6 @@ func New(
 		consensusparamtypes.ModuleName,
 		circuittypes.ModuleName,
 
-		quarantine.ModuleName,
 		sanction.ModuleName,
 		nft.ModuleName,
 		nametypes.ModuleName,
@@ -899,7 +891,6 @@ func New(
 		ibcratelimit.ModuleName,
 		ibchookstypes.ModuleName,
 		wasmtypes.ModuleName, // must be after ibctransfer.
-		triggertypes.ModuleName,
 	}
 	app.mm.SetOrderInitGenesis(moduleGenesisOrder...)
 	app.mm.SetOrderExportGenesis(moduleGenesisOrder...)
@@ -923,7 +914,6 @@ func New(
 		ibctransfertypes.ModuleName,
 		upgradetypes.ModuleName,
 		vestingtypes.ModuleName,
-		quarantine.ModuleName,
 		sanction.ModuleName,
 		hold.ModuleName,
 		exchange.ModuleName,
@@ -944,7 +934,6 @@ func New(
 		msgfeestypes.ModuleName,
 		metadatatypes.ModuleName,
 		nametypes.ModuleName,
-		triggertypes.ModuleName,
 		assettypes.ModuleName,
 
 		vaulttypes.ModuleName,
@@ -1028,6 +1017,7 @@ func (app *App) setAnteHandler() {
 			FlatFeesKeeper:      app.FlatFeesKeeper,
 			CircuitKeeper:       &app.CircuitKeeper,
 			SigGasConsumer:      ante.DefaultSigVerificationGasConsumer,
+			FeeDenom:            pioconfig.GetProvConfig().FeeDenom,
 		})
 	if err != nil {
 		panic(err)

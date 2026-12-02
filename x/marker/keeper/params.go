@@ -1,9 +1,11 @@
 package keeper
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 
+	"cosmossdk.io/collections"
 	sdkmath "cosmossdk.io/math"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -13,14 +15,13 @@ import (
 
 // GetParams returns the total set of marker parameters.
 func (k Keeper) GetParams(ctx sdk.Context) (params types.Params) {
-	store := ctx.KVStore(k.storeKey)
-	params = types.DefaultParams() // Assuming a method that returns default parameters
-
-	// Deserialize parameters if they are set
-	if bz := store.Get(types.MarkerParamStoreKey); bz != nil {
-		k.cdc.MustUnmarshal(bz, &params)
+	params, err := k.params.Get(ctx)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return types.DefaultParams()
+		}
+		panic(err)
 	}
-
 	return params
 }
 
@@ -29,9 +30,9 @@ func (k Keeper) SetParams(ctx sdk.Context, params types.Params) {
 	if err := params.Validate(); err != nil {
 		panic(err)
 	}
-	store := ctx.KVStore(k.storeKey)
-	bz := k.cdc.MustMarshal(&params)
-	store.Set(types.MarkerParamStoreKey, bz)
+	if err := k.params.Set(ctx, params); err != nil {
+		panic(err)
+	}
 }
 
 // GetMaxSupply returns the current parameter value for the max allowed supply.
@@ -49,8 +50,8 @@ func (k Keeper) GetUnrestrictedDenomRegex(ctx sdk.Context) (regex string) {
 	return k.GetParams(ctx).UnrestrictedDenomRegex
 }
 
-// ValidateUnrestictedDenom checks if the supplied denom is valid based on the module params
-func (k Keeper) ValidateUnrestictedDenom(ctx sdk.Context, denom string) error {
+// ValidateUnrestrictedDenom checks if the supplied denom is valid based on the module params
+func (k Keeper) ValidateUnrestrictedDenom(ctx sdk.Context, denom string) error {
 	// Anchors are enforced on the denom validation expression.  Similar to how the SDK does hits.
 	// https://github.com/cosmos/cosmos-sdk/blob/512b533242d34926972a8fc2f5639e8cf182f5bd/types/coin.go#L625
 	exp := k.GetUnrestrictedDenomRegex(ctx)

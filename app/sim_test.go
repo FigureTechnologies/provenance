@@ -53,6 +53,8 @@ import (
 
 func init() {
 	simcli.GetSimulatorFlags()
+	// This has to be set before any app is created so that things like the marker keeper get the right fee denom.
+	pioconfig.SetProvConfig(sdk.DefaultBondDenom)
 }
 
 // provAppStateFn wraps the simtypes.AppStateFn and sets the ICA and ICQ GenesisState if isn't yet defined in the appState.
@@ -286,7 +288,7 @@ func TestAppImportExport(t *testing.T) {
 			feegrant.StoreKey:      {feegrant.FeeAllowanceQueueKeyPrefix},
 			slashingtypes.StoreKey: {slashingtypes.ValidatorMissedBlockBitmapKeyPrefix},
 			wasmtypes.StoreKey:     {wasmtypes.TXCounterPrefix, wasmtypes.ContractCodeHistoryElementPrefix},
-			vaulttypes.StoreKey:    {vaulttypes.VaultPayoutVerificationSetPrefix},
+			vaulttypes.StoreKey:    {vaulttypes.VaultPayoutVerificationSetPrefix, vaulttypes.VaultPayoutVerificationCursorPrefix},
 			attrtypes.StoreKey:     {attrtypes.AttributeAddrLookupKeyPrefix, attrtypes.AttributeExpirationKeyPrefix}, //0x03 -derived the secondary index rebuilt on import
 		}
 		AssertEqualStores(tb, app, newApp, app.SimulationManager().StoreDecoders, skipPrefixes)

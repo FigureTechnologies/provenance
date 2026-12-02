@@ -9,6 +9,7 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	"github.com/provenance-io/provenance/x/exchange"
 )
 
@@ -132,7 +133,7 @@ func (s *TestSuite) TestKeeper_DoTransfer() {
 			outputs: []banktypes.Output{{Address: s.addr2.String(), Coins: s.coins("10apple")}},
 			expErr:  "test error X from SendCoins",
 			expSends: []*SendCoinsArgs{
-				{ctxHasQuarantineBypass: true, fromAddr: s.addr1, toAddr: s.addr2, amt: s.coins("10apple")},
+				{fromAddr: s.addr1, toAddr: s.addr2, amt: s.coins("10apple")},
 			},
 			expBlockedAddrs: []sdk.AccAddress{s.addr2},
 		},
@@ -141,7 +142,7 @@ func (s *TestSuite) TestKeeper_DoTransfer() {
 			inputs:  []banktypes.Input{{Address: s.addr2.String(), Coins: s.coins("15banana")}},
 			outputs: []banktypes.Output{{Address: s.addr3.String(), Coins: s.coins("15banana")}},
 			expSends: []*SendCoinsArgs{
-				{ctxHasQuarantineBypass: true, fromAddr: s.addr2, toAddr: s.addr3, amt: s.coins("15banana")},
+				{fromAddr: s.addr2, toAddr: s.addr3, amt: s.coins("15banana")},
 			},
 			expBlockedAddrs: []sdk.AccAddress{s.addr3},
 		},
@@ -224,9 +225,8 @@ func (s *TestSuite) TestKeeper_DoTransfer() {
 			}
 			if tc.expIO {
 				expCalls.InputOutputCoins = append(expCalls.InputOutputCoins, &InputOutputCoinsArgs{
-					ctxHasQuarantineBypass: true,
-					inputs:                 tc.inputs,
-					outputs:                tc.outputs,
+					inputs:  tc.inputs,
+					outputs: tc.outputs,
 				})
 			}
 
@@ -346,6 +346,7 @@ func (s *TestSuite) TestKeeper_CalculateExchangeSplit() {
 }
 
 func (s *TestSuite) TestKeeper_CollectFee() {
+	feeDenom := pioconfig.GetProvConfig().FeeDenom
 	// define our own default params for these tests.
 	defaultParams := &exchange.Params{
 		DefaultSplit: 250,
@@ -382,7 +383,7 @@ func (s *TestSuite) TestKeeper_CollectFee() {
 			expErr:   "error transferring 750apple from " + s.addr1.String() + " to market 1: test error F from SendCoins",
 			expCalls: BankCalls{
 				SendCoins: []*SendCoinsArgs{
-					{ctxHasQuarantineBypass: false, fromAddr: s.addr1, toAddr: s.marketAddr1, amt: s.coins("750apple")},
+					{fromAddr: s.addr1, toAddr: s.marketAddr1, amt: s.coins("750apple")},
 				},
 			},
 		},
@@ -398,7 +399,7 @@ func (s *TestSuite) TestKeeper_CollectFee() {
 					{fromAddr: s.addr4, toAddr: s.marketAddr2, amt: s.coins("750apple")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr2, recipientModule: s.feeCollector, amt: s.coins("19apple")},
+					{senderAddr: s.marketAddr2, recipientModule: s.exchangeModule, amt: s.coins("19apple")},
 				},
 			},
 		},
@@ -425,7 +426,69 @@ func (s *TestSuite) TestKeeper_CollectFee() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr1, amt: s.coins("1005apple,5000fig,999999zucchini")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("26apple,500fig")},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("26apple,500fig")},
+				},
+			},
+		},
+		{
+			name:     "with exchange split: only fee denom",
+			marketID: 2,
+			payer:    s.addr3,
+			feeAmt:   s.coins("1000" + feeDenom),
+			expCalls: BankCalls{
+				SendCoins: []*SendCoinsArgs{
+					{fromAddr: s.addr3, toAddr: s.marketAddr2, amt: s.coins("1000" + feeDenom)},
+				},
+				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
+					{senderAddr: s.marketAddr2, recipientModule: s.feeCollector, amt: s.coins("25" + feeDenom)},
+				},
+			},
+		},
+		{
+			name:     "with exchange split: fee denom and others",
+			marketID: 1,
+			payer:    s.addr3,
+			feeAmt:   s.coins("1005apple,5000fig,1000" + feeDenom),
+			expCalls: BankCalls{
+				SendCoins: []*SendCoinsArgs{
+					{fromAddr: s.addr3, toAddr: s.marketAddr1, amt: s.coins("1005apple,5000fig,1000" + feeDenom)},
+				},
+				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
+					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("25" + feeDenom)},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("26apple,500fig")},
+				},
+			},
+		},
+		{
+			name:     "err sending fee denom split",
+			bk:       NewMockBankKeeper().WithSendCoinsFromAccountToModuleResults("test error N from SendCoinsFromAccountToModule"),
+			marketID: 1,
+			payer:    s.addr3,
+			feeAmt:   s.coins("1005apple,1000" + feeDenom),
+			expErr:   "error collecting exchange fee 26apple,25" + feeDenom + " (based off 1005apple,1000" + feeDenom + ") from market 1: test error N from SendCoinsFromAccountToModule",
+			expCalls: BankCalls{
+				SendCoins: []*SendCoinsArgs{
+					{fromAddr: s.addr3, toAddr: s.marketAddr1, amt: s.coins("1005apple,1000" + feeDenom)},
+				},
+				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
+					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("25" + feeDenom)},
+				},
+			},
+		},
+		{
+			name:     "err sending non-fee denom split",
+			bk:       NewMockBankKeeper().WithSendCoinsFromAccountToModuleResults("", "test error X from SendCoinsFromAccountToModule"),
+			marketID: 1,
+			payer:    s.addr3,
+			feeAmt:   s.coins("1005apple,1000" + feeDenom),
+			expErr:   "error collecting exchange fee 26apple,25" + feeDenom + " (based off 1005apple,1000" + feeDenom + ") from market 1: test error X from SendCoinsFromAccountToModule",
+			expCalls: BankCalls{
+				SendCoins: []*SendCoinsArgs{
+					{fromAddr: s.addr3, toAddr: s.marketAddr1, amt: s.coins("1005apple,1000" + feeDenom)},
+				},
+				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
+					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("25" + feeDenom)},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("26apple")},
 				},
 			},
 		},
@@ -454,6 +517,7 @@ func (s *TestSuite) TestKeeper_CollectFee() {
 }
 
 func (s *TestSuite) TestKeeper_CollectFees() {
+	feeDenom := pioconfig.GetProvConfig().FeeDenom
 	// define our own default params for these tests.
 	defaultParams := &exchange.Params{
 		DefaultSplit: 250,
@@ -503,7 +567,7 @@ func (s *TestSuite) TestKeeper_CollectFees() {
 					{fromAddr: s.addr1, toAddr: s.marketAddr2, amt: s.coins("1000apple")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr2, recipientModule: s.feeCollector, amt: s.coins("25apple")},
+					{senderAddr: s.marketAddr2, recipientModule: s.exchangeModule, amt: s.coins("25apple")},
 				},
 			},
 		},
@@ -567,7 +631,7 @@ func (s *TestSuite) TestKeeper_CollectFees() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("25apple,301fig")},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("25apple,301fig")},
 				},
 			},
 		},
@@ -617,7 +681,34 @@ func (s *TestSuite) TestKeeper_CollectFees() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("25apple,301fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("25apple,301fig")},
+				},
+			},
+		},
+		{
+			name:     "three inputs: with split including fee denom",
+			marketID: 3,
+			inputs: []banktypes.Input{
+				{Address: s.addr1.String(), Coins: s.coins("1000apple,600" + feeDenom)},
+				{Address: s.addr3.String(), Coins: s.coins("3000fig")},
+				{Address: s.addr5.String(), Coins: s.coins("400" + feeDenom)},
+			},
+			expCalls: BankCalls{
+				InputOutputCoins: []*InputOutputCoinsArgs{
+					{
+						inputs: []banktypes.Input{
+							{Address: s.addr1.String(), Coins: s.coins("1000apple,600" + feeDenom)},
+							{Address: s.addr3.String(), Coins: s.coins("3000fig")},
+							{Address: s.addr5.String(), Coins: s.coins("400" + feeDenom)},
+						},
+						outputs: []banktypes.Output{
+							{Address: s.marketAddr3.String(), Coins: s.coins("1000apple,3000fig,1000" + feeDenom)},
+						},
+					},
+				},
+				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
+					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("25" + feeDenom)},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("25apple,300fig")},
 				},
 			},
 		},

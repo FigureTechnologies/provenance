@@ -2,8 +2,10 @@ package keeper_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
+	vaulttypes "github.com/provlabs/vault/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -15,19 +17,21 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	simapp "github.com/provenance-io/provenance/app"
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
 	attrTypes "github.com/provenance-io/provenance/x/attribute/types"
-	"github.com/provenance-io/provenance/x/marker/keeper"
 	markerkeeper "github.com/provenance-io/provenance/x/marker/keeper"
 	"github.com/provenance-io/provenance/x/marker/types"
 )
 
 func TestSendRestrictionFn(t *testing.T) {
 	c := func(amt int64, denom string) sdk.Coin {
-		return sdk.NewInt64Coin(denom, amt)
+		return sdk.Coin{Denom: denom, Amount: sdkmath.NewInt(amt)}
 	}
 	cz := func(coins ...sdk.Coin) sdk.Coins {
-		return sdk.NewCoins(coins...)
+		rv := sdk.Coins(coins)
+		rv.Sort()
+		return rv
 	}
 
 	app := simapp.Setup(t)
@@ -76,10 +80,12 @@ func TestSendRestrictionFn(t *testing.T) {
 	addrOther2 := sdk.AccAddress("addrOther2__________")              // cosmos1v9jxguj0w35x2u3jta047h6lta047h6lucvw6t
 
 	addrFeeCollector := app.MarkerKeeper.GetFeeCollectorAddr() // cosmos17xpfvakm2amg962yls6f84z3kell8c5lserqta
+	addrDist := app.MarkerKeeper.GetDistModuleAddr()           // cosmos1jv65s3grqf6v6jl3dp4t6c9t9rk99cd88lyufl
 	bypassAddrs := app.MarkerKeeper.GetReqAttrBypassAddrs()
 	var addrWithBypass, addrWithBypassNoDep sdk.AccAddress
 	for _, addr := range bypassAddrs {
-		if addr.Equals(addrFeeCollector) {
+		// The fee collector and distribution accounts can only receive the fee denom, so skip them here.
+		if addr.Equals(addrFeeCollector) || addr.Equals(addrDist) {
 			continue
 		}
 		if len(addrWithBypass) == 0 {
@@ -89,8 +95,8 @@ func TestSendRestrictionFn(t *testing.T) {
 		addrWithBypassNoDep = addr
 		break
 	}
-	require.NotEmpty(t, addrWithBypass, "addrWithBypass (first bypass address that is not the fee collector)")
-	require.NotEmpty(t, addrWithBypassNoDep, "addrWithBypassNoDep (second bypass address that is not the fee collector)")
+	require.NotEmpty(t, addrWithBypass, "addrWithBypass (first bypass address that is not the fee collector or distribution)")
+	require.NotEmpty(t, addrWithBypassNoDep, "addrWithBypassNoDep (second bypass address that is not the fee collector or distribution)")
 
 	coin := types.MarkerType_Coin
 	restricted := types.MarkerType_RestrictedCoin
@@ -151,6 +157,15 @@ func TestSendRestrictionFn(t *testing.T) {
 	nrDenom := "nonrestrictedmarker" // cosmos1kfpnkyu2vln5ywrhhvuwdy5pe9an5krxm09mzm
 	nrMarker := newMarker(nrDenom, coin, nil)
 
+	// dpmDenom is an unrestricted (coin) marker that opts in to deposit-access enforcement via require_deposit_access.
+	dpmDenom := "depositprotectedmarker"
+	dpmMarker := newMarkerAcc(dpmDenom, coin, nil)
+	dpmMarker.RequireDepositAccess = true
+	dpmMarker.AccessControl = []types.AccessGrant{
+		{Address: addrWithDeposit.String(), Permissions: types.AccessList{types.Access_Deposit}},
+	}
+	dpmMarker = createActiveMarker(dpmMarker)
+
 	// Create a marker similar to the ones we use for hash grants.
 	gDenom := "grantmarker" // cosmos1j6pqqrczarugl3zxunvnwgsrq04rzm9wujnlj4
 	gMarker := newMarkerAcc(gDenom, coin, nil)
@@ -166,6 +181,24 @@ func TestSendRestrictionFn(t *testing.T) {
 	require.NoError(t,
 		testutil.FundAccount(types.WithBypass(ctx), app.BankKeeper, gMarker.GetAddress(), cz(c(5000, denomOther))),
 		"Adding funds to %s marker account", gDenom)
+
+	feeDenom := pioconfig.GetProvConfig().FeeDenom
+	nftDenom := "nft/scope1qpz0e5p8py55wa9mhckh3qg5qsasjwvmh2" // A metadata scope's value owner denom.
+
+	vpDenom := "vaultshares"
+	vpMarker := newMarkerAcc(vpDenom, coin, nil)
+	vpMarker.Supply = sdkmath.ZeroInt()
+	vpMarker.AccessControl = gMarker.AccessControl
+	vpMarker = createActiveMarker(vpMarker)
+	vault := vaulttypes.NewVaultAccount(
+		authtypes.NewBaseAccountWithAddress(vaulttypes.GetVaultAddress(vpDenom)),
+		owner.String(), vpDenom, denomOther,
+		0, vaulttypes.DefaultAumFeeBips, "", "", "", "",
+	)
+	app.AccountKeeper.SetAccount(ctx, app.AccountKeeper.NewAccount(ctx, vault))
+	require.NoError(t,
+		testutil.FundAccount(types.WithBypass(ctx), app.BankKeeper, vpMarker.GetAddress(), cz(c(5000, denomOther))),
+		"Adding funds to %s marker account", vpDenom)
 
 	rDenomNoAttr := "restrictedmarkernoreqattributes" // cosmos1y4lw4mu35znxeuu00t2waemytpprkv9kazmkp2
 	rMarkerNoAttr := newMarker(rDenomNoAttr, restricted, nil)
@@ -209,6 +242,9 @@ func TestSendRestrictionFn(t *testing.T) {
 		}
 		return fmt.Sprintf("none of %q have %s on %s marker (%s)", strs, role, denom, mAddr)
 	}
+	nonFeeDenomErr := func(denom string) string {
+		return fmt.Sprintf("cannot send non-%s denom %s to the fee collector or distribution module account", feeDenom, denom)
+	}
 
 	testCases := []struct {
 		name       string
@@ -234,13 +270,37 @@ func TestSendRestrictionFn(t *testing.T) {
 			expErr: "",
 		},
 		{
+			name:   "non-fee denom to fee collector on sim chain",
+			ctx:    ctxP(ctx.WithChainID(pioconfig.SimAppChainID)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: "",
+		},
+		{
+			name:   "non-fee denom to distribution on sim chain",
+			ctx:    ctxP(ctx.WithChainID(pioconfig.SimAppChainID)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: "",
+		},
+		{
+			name:   "non-fee denom to fee collector on other chain",
+			ctx:    ctxP(ctx.WithChainID("pio-mainnet-1")),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
 			name: "restricted to fee collector from normal account",
 			// include a transfer agent just to make sure that doesn't bypass anything.
 			ctx:    ctxP(types.WithTransferAgents(ctx, addrWithTransfer)),
 			from:   addrOther,
 			to:     addrFeeCollector,
 			amt:    cz(c(1, rDenomNoAttr)),
-			expErr: "restricted denom " + rDenomNoAttr + " cannot be sent to the fee collector",
+			expErr: nonFeeDenomErr(rDenomNoAttr),
 		},
 		{
 			name: "restricted to fee collector from marker module account",
@@ -249,7 +309,7 @@ func TestSendRestrictionFn(t *testing.T) {
 			from:   app.MarkerKeeper.GetMarkerModuleAddr(),
 			to:     addrFeeCollector,
 			amt:    cz(c(1, rDenomNoAttr)),
-			expErr: "cannot send restricted denom " + rDenomNoAttr + " to the fee collector",
+			expErr: nonFeeDenomErr(rDenomNoAttr),
 		},
 		{
 			name: "restricted to fee collector from ibc transfer module account",
@@ -258,7 +318,290 @@ func TestSendRestrictionFn(t *testing.T) {
 			from:   app.MarkerKeeper.GetIbcTransferModuleAddr(),
 			to:     addrFeeCollector,
 			amt:    cz(c(1, rDenomNoAttr)),
-			expErr: "cannot send restricted denom " + rDenomNoAttr + " to the fee collector",
+			expErr: nonFeeDenomErr(rDenomNoAttr),
+		},
+		{
+			name: "restricted to distribution from normal account",
+			// include a transfer agent just to make sure that doesn't bypass anything.
+			ctx:    ctxP(types.WithTransferAgents(ctx, addrWithTransfer)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, rDenomNoAttr)),
+			expErr: nonFeeDenomErr(rDenomNoAttr),
+		},
+		{
+			name:   "restricted to distribution from marker module account",
+			from:   app.MarkerKeeper.GetMarkerModuleAddr(),
+			to:     addrDist,
+			amt:    cz(c(1, rDenomNoAttr)),
+			expErr: nonFeeDenomErr(rDenomNoAttr),
+		},
+		{
+			name:   "restricted to distribution from ibc transfer module account",
+			from:   app.MarkerKeeper.GetIbcTransferModuleAddr(),
+			to:     addrDist,
+			amt:    cz(c(1, rDenomNoAttr)),
+			expErr: nonFeeDenomErr(rDenomNoAttr),
+		},
+		{
+			name:   "unrestricted marker denom to fee collector",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nrDenom)),
+			expErr: nonFeeDenomErr(nrDenom),
+		},
+		{
+			name:   "unrestricted marker denom to distribution",
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, nrDenom)),
+			expErr: nonFeeDenomErr(nrDenom),
+		},
+		{
+			name:   "non-marker denom to fee collector",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
+			name:   "non-marker denom to distribution",
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
+			name:   "fee denom and other denom to fee collector",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(10, feeDenom), c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
+			name:   "fee denom and other denom to distribution",
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(10, feeDenom), c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
+			name:   "fee denom to fee collector",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name:   "fee denom to distribution",
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name:   "fee denom from fee collector to distribution",
+			from:   addrFeeCollector,
+			to:     addrDist,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name:   "other denom from fee collector to distribution",
+			from:   addrFeeCollector,
+			to:     addrDist,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
+			name:   "empty amount to fee collector",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    sdk.Coins{},
+			expErr: "",
+		},
+		{
+			name:   "empty amount to distribution",
+			from:   addrOther,
+			to:     addrDist,
+			amt:    sdk.Coins{},
+			expErr: "",
+		},
+		{
+			name: "empty amount from fee collector to distribution",
+			// This happens every block that no fees were collected.
+			from:   addrFeeCollector,
+			to:     addrDist,
+			amt:    sdk.Coins{},
+			expErr: "",
+		},
+		{
+			name:   "nil amount from fee collector to distribution",
+			from:   addrFeeCollector,
+			to:     addrDist,
+			amt:    nil,
+			expErr: "",
+		},
+		{
+			name:   "fee denom from distribution to normal account",
+			from:   addrDist,
+			to:     addrOther,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name:   "other denom from distribution to normal account",
+			from:   addrDist,
+			to:     addrOther,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: "",
+		},
+		{
+			name:   "nft to normal account",
+			from:   addrOther,
+			to:     addrOther2,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "",
+		},
+		{
+			name:   "nft to fee collector from normal account",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "nft and fee denom to fee collector from normal account",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom), c(10, feeDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name: "nft to fee collector from normal account with transfer agent",
+			// include a transfer agent just to make sure that doesn't bypass anything.
+			ctx:    ctxP(types.WithTransferAgents(ctx, addrWithTransfer)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name: "nft to fee collector from normal account with feegrant in use",
+			// The PostHandler pays fees with this when a feegrant is used.
+			ctx:    ctxP(internalsdk.WithFeeGrantInUse(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "fee denom to fee collector with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name:   "fee denom to distribution with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name:   "restricted to distribution with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, rDenomNoAttr)),
+			expErr: nonFeeDenomErr(rDenomNoAttr),
+		},
+		{
+			name:   "nft to distribution from normal account",
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "nft to distribution with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name: "restricted to distribution from normal account with feegrant in use",
+			// The PostHandler pays fees with this when a feegrant is used.
+			ctx:    ctxP(internalsdk.WithFeeGrantInUse(ctx)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, rDenomNoAttr)),
+			expErr: nonFeeDenomErr(rDenomNoAttr),
+		},
+		{
+			name:   "non-fee denom from marker account to fee collector with feegrant in use",
+			ctx:    ctxP(internalsdk.WithFeeGrantInUse(ctx)),
+			from:   gMarker.GetAddress(),
+			to:     addrFeeCollector,
+			amt:    cz(c(1, denomOther)),
+			expErr: nonFeeDenomErr(denomOther),
+		},
+		{
+			name:   "nft to fee collector with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "nft and fee denom to fee collector with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom), c(10, feeDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "nft to fee collector from marker module account",
+			from:   app.MarkerKeeper.GetMarkerModuleAddr(),
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "nft to fee collector from ibc transfer module account",
+			from:   app.MarkerKeeper.GetIbcTransferModuleAddr(),
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: nonFeeDenomErr(nftDenom),
+		},
+		{
+			name:   "nft to normal account with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrOther2,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "",
+		},
+		{
+			name:   "ctx with bypass, going to fee collector, invalid denom",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(10, strings.Repeat("p", 200))),
+			expErr: nonFeeDenomErr(strings.Repeat("p", 200)),
+		},
+		{
+			name: "invalid denom",
+			from: addrOther,
+			to:   addrOther2,
+			amt:  cz(c(10, strings.Repeat("p", 200))),
 		},
 		{
 			name:   "addr has transfer, denom without attrs",
@@ -283,11 +626,11 @@ func TestSendRestrictionFn(t *testing.T) {
 		},
 		{
 			name:       "error getting attrs",
-			attrKeeper: NewWrappedAttrKeeper().WithGetAllAttributesAddrErrs("crazy injected attr error"),
+			attrKeeper: NewWrappedAttrKeeper().WithFindMissingAttributesErrs("crazy injected attr error"),
 			from:       addrOther,
 			to:         addrWithAttrs,
 			amt:        cz(c(1, rDenom3Attrs)),
-			expErr:     "could not get attributes for " + addrWithAttrsStr + ": crazy injected attr error",
+			expErr:     "error finding missing attributes for " + addrWithAttrs.String() + " (" + rDenom3Attrs + "): crazy injected attr error",
 		},
 		{
 			name:   "restricted marker with empty required attributes and no transfer rights",
@@ -446,6 +789,20 @@ func TestSendRestrictionFn(t *testing.T) {
 			expErr: "",
 		},
 		{
+			name:   "deposit protected unrestricted marker from account without deposit",
+			from:   addrWithoutAttrs,
+			to:     dpmMarker.GetAddress(),
+			amt:    cz(c(1, nrDenom)),
+			expErr: noAccessErr(addrWithoutAttrs, types.Access_Deposit, dpmDenom),
+		},
+		{
+			name:   "deposit protected unrestricted marker from account with deposit",
+			from:   addrWithDeposit,
+			to:     dpmMarker.GetAddress(),
+			amt:    cz(c(1, nrDenom)),
+			expErr: "",
+		},
+		{
 			name:   "to a marker from addr with bypass but no deposit",
 			from:   addrWithBypassNoDep,
 			to:     rMarkerNoAttr.GetAddress(),
@@ -552,6 +909,37 @@ func TestSendRestrictionFn(t *testing.T) {
 			to:     addrWithAttrs,
 			amt:    cz(c(6, denomOther)),
 			expErr: "cannot withdraw from marker account " + gMarker.GetAddress().String() + " (" + gDenom + ")",
+		},
+		{
+			name:   "from vault principal marker: no admin, with feegrant in use",
+			ctx:    ctxP(internalsdk.WithFeeGrantInUse(ctx)),
+			from:   vpMarker.GetAddress(),
+			to:     addrWithAttrs,
+			amt:    cz(c(3, denomOther)),
+			expErr: "cannot pay fees from vault principal marker account " + vpMarker.GetAddress().String() + " (" + vpDenom + ")",
+		},
+		{
+			name:   "from vault principal marker: admin with withdraw, with feegrant in use",
+			ctx:    ctxP(types.WithTransferAgents(internalsdk.WithFeeGrantInUse(ctx), owner)),
+			from:   vpMarker.GetAddress(),
+			to:     addrWithAttrs,
+			amt:    cz(c(3, denomOther)),
+			expErr: "cannot pay fees from vault principal marker account " + vpMarker.GetAddress().String() + " (" + vpDenom + ")",
+		},
+		{
+			name:   "from vault principal marker: no admin, without feegrant in use",
+			ctx:    ctxP(internalsdk.WithoutFeeGrantInUse(ctx)),
+			from:   vpMarker.GetAddress(),
+			to:     addrWithAttrs,
+			amt:    cz(c(3, denomOther)),
+			expErr: "cannot withdraw from marker account " + vpMarker.GetAddress().String() + " (" + vpDenom + ")",
+		},
+		{
+			name: "from vault principal marker: admin with withdraw, without feegrant in use",
+			ctx:  ctxP(types.WithTransferAgents(ctx, owner)),
+			from: vpMarker.GetAddress(),
+			to:   addrWithAttrs,
+			amt:  cz(c(3, denomOther)),
 		},
 		{
 			name:   "from marker: admin without withdraw permission",
@@ -772,11 +1160,75 @@ func TestSendRestrictionFn(t *testing.T) {
 			if tc.attrKeeper != nil {
 				kpr = kpr.WithAttrKeeper(tc.attrKeeper.WithParent(app.AttributeKeeper))
 			}
-			newTo, err := kpr.SendRestrictionFn(tCtx, tc.from, tc.to, tc.amt)
+			var newTo sdk.AccAddress
+			var err error
+			testFunc := func() {
+				newTo, err = kpr.SendRestrictionFn(tCtx, tc.from, tc.to, tc.amt)
+			}
+			require.NotPanics(t, testFunc, "SendRestrictionFn")
 			if len(tc.expErr) > 0 {
 				assert.EqualError(t, err, tc.expErr, "SendRestrictionFn error")
 			} else {
 				assert.NoError(t, err, "SendRestrictionFn error")
+				assert.Equal(t, tc.to, newTo, "SendRestrictionFn returned address")
+			}
+		})
+	}
+}
+
+func TestSendRestrictionFnSquattedMarkerAddr(t *testing.T) {
+	// Anyone can create a (non-marker) account at a denom's marker address (e.g. with MsgCreateVestingAccount).
+	// That account must not cause the send restriction to block sends of that denom.
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	addr1 := sdk.AccAddress("addr1_______________")
+	addr2 := sdk.AccAddress("addr2_______________")
+
+	squatDenom := "squatteddenom"
+	nftDenom := "nft/scope1qpz0e5p8py55wa9mhckh3qg5qsasjwvmh2" // A metadata scope's value owner denom.
+	for _, denom := range []string{squatDenom, nftDenom} {
+		addr, err := types.MarkerAddress(denom)
+		require.NoError(t, err, "MarkerAddress(%q)", denom)
+		app.AccountKeeper.SetAccount(ctx, app.AccountKeeper.NewAccountWithAddress(ctx, addr))
+		_, err = app.MarkerKeeper.GetMarker(ctx, addr)
+		require.Error(t, err, "GetMarker(%q) after planting a non-marker account", denom)
+	}
+
+	tests := []struct {
+		name string
+		ctx  sdk.Context
+		from sdk.AccAddress
+		to   sdk.AccAddress
+		amt  sdk.Coins
+	}{
+		{
+			name: "squatted denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
+		},
+		{
+			name: "squatted nft denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(nftDenom, 1)),
+		},
+		{
+			name: "squatted denoms with another denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1), sdk.NewInt64Coin(nftDenom, 1), sdk.NewInt64Coin("otherdenom", 1)),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			newTo, err := app.MarkerKeeper.SendRestrictionFn(tc.ctx, tc.from, tc.to, tc.amt)
+			if assert.NoError(t, err, "SendRestrictionFn error") {
 				assert.Equal(t, tc.to, newTo, "SendRestrictionFn returned address")
 			}
 		})
@@ -1102,295 +1554,4 @@ func TestNormalizeRequiredAttributes(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestMatchAttribute(t *testing.T) {
-	testCases := []struct {
-		name           string
-		reqAttr        string
-		attr           string
-		expectedResult bool
-	}{
-		{
-			name:           "should succeed - wildcard on single name",
-			reqAttr:        "*.provenance.io",
-			attr:           "test.provenance.io",
-			expectedResult: true,
-		},
-		{
-			name:           "should succeed - wildcard on multiple names",
-			reqAttr:        "*.provenance.io",
-			attr:           "test.test.test.provenance.io",
-			expectedResult: true,
-		},
-		{
-			name:           "should succeed - literal match",
-			reqAttr:        "test.provenance.io",
-			attr:           "test.provenance.io",
-			expectedResult: true,
-		},
-		{
-			name:           "should fail - wildcard match",
-			reqAttr:        "*.provenance.io",
-			attr:           "test.provenance.com",
-			expectedResult: false,
-		},
-		{
-			name:           "should fail - literal match",
-			reqAttr:        "test.provenance.io",
-			attr:           "test.provenance.com",
-			expectedResult: false,
-		},
-		{
-			name:           "should fail - empty required attr",
-			reqAttr:        "",
-			attr:           "test.provenance.com",
-			expectedResult: false,
-		},
-		{
-			name:           "should fail - empty required attr and attr",
-			reqAttr:        "",
-			attr:           "",
-			expectedResult: false,
-		},
-		{
-			name:           "should fail - extra ending",
-			reqAttr:        "test.provenance.io",
-			attr:           "test.provenance.iox",
-			expectedResult: false,
-		},
-		{
-			name:           "should fail - wildcard extra ending",
-			reqAttr:        "*.provenance.io",
-			attr:           "test.provenance.iox",
-			expectedResult: false,
-		},
-		{
-			name:           "should fail - wildcard extra beginning",
-			reqAttr:        "*.provenance.io",
-			attr:           "test.xprovenance.io",
-			expectedResult: false,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			result := keeper.MatchAttribute(tc.reqAttr, tc.attr)
-			require.Equal(t, tc.expectedResult, result, "MatchAttribute")
-		})
-	}
-}
-
-func TestQuarantineOfRestrictedCoins(t *testing.T) {
-	// Directly tests the bug described in https://github.com/provenance-io/provenance/issues/1626
-
-	app := simapp.Setup(t)
-	ctx := app.BaseApp.NewContext(false)
-	owner := sdk.AccAddress("owner_address_______")
-	app.AccountKeeper.SetAccount(ctx, app.AccountKeeper.NewAccountWithAddress(ctx, owner))
-	reqAttr := "quarantinetest.provenance.io"
-	require.NoError(t, app.NameKeeper.SetNameRecord(ctx, reqAttr, owner, false), "SetNameRecord(%q)", reqAttr)
-
-	// Two source addresses, one with transfer on both markers, one without on either.
-	addrWithTransfer := sdk.AccAddress("addrWithTransfer____")
-	addrWithWithdraw := sdk.AccAddress("addrWithWithdraw____")
-	addrWithoutTransfer := sdk.AccAddress("addrWithoutTransfer_")
-	nav := []types.NetAssetValue{types.NewNetAssetValue(sdk.NewInt64Coin(types.UsdDenom, int64(1)), 1)}
-
-	newMarker := func(denom string, reqAttrs []string) *types.MarkerAccount {
-		rv := types.NewMarkerAccount(
-			app.AccountKeeper.NewAccountWithAddress(ctx, types.MustGetMarkerAddress(denom)).(*authtypes.BaseAccount),
-			sdk.NewInt64Coin(denom, 1000),
-			owner,
-			[]types.AccessGrant{
-				{Address: addrWithTransfer.String(), Permissions: types.AccessList{types.Access_Transfer}},
-				{Address: addrWithWithdraw.String(), Permissions: types.AccessList{types.Access_Withdraw}},
-			},
-			types.StatusProposed,
-			types.MarkerType_RestrictedCoin,
-			true,  // supply fixed
-			true,  // allow gov
-			false, // no force transfer
-			reqAttrs,
-		)
-		err := app.MarkerKeeper.AddSetNetAssetValues(ctx, rv, nav, types.ModuleName)
-		require.NoError(t, err, "AddSetNetAssetValues(%v, %v, %v)", rv, nav, types.ModuleName)
-		err = app.MarkerKeeper.AddFinalizeAndActivateMarker(ctx, rv)
-		require.NoError(t, err, "AddFinalizeAndActivateMarker(%s)", denom)
-		return rv
-	}
-
-	// Two markers, one with a required attribute, one without any.
-	denomNoReqAttr := "denomNoReqAttr"
-	denom1ReqAttr := "denom1ReqAttr"
-
-	coinsNoReqAttr := sdk.NewCoins(sdk.NewInt64Coin(denomNoReqAttr, 3))
-	coins1ReqAttr := sdk.NewCoins(sdk.NewInt64Coin(denom1ReqAttr, 2))
-
-	newMarker(denomNoReqAttr, nil)
-	newMarker(denom1ReqAttr, []string{reqAttr})
-
-	mustWithdraw := func(recipient sdk.AccAddress, denom string) {
-		coins := sdk.NewCoins(sdk.NewInt64Coin(denom, 100))
-		err := app.MarkerKeeper.WithdrawCoins(ctx, addrWithWithdraw, recipient, denom, coins)
-		require.NoError(t, err, "WithdrawCoins(%q, %q)", string(recipient), coins)
-	}
-	mustWithdraw(addrWithTransfer, denomNoReqAttr)
-	mustWithdraw(addrWithTransfer, denom1ReqAttr)
-	mustWithdraw(addrWithoutTransfer, denomNoReqAttr)
-	mustWithdraw(addrWithoutTransfer, denom1ReqAttr)
-
-	// Create two quarantined address: one with the required attributes, one without.
-	optIn := func(t *testing.T, addr sdk.AccAddress) {
-		require.NoError(t, app.QuarantineKeeper.SetOptIn(ctx, addr), "SetOptIn(%q)", string(addr))
-	}
-	addrQWithAttr := sdk.AccAddress("addrQWithReqAttrs____")
-	addrQWithoutAttr := sdk.AccAddress("addrQWithoutReqAttrs____")
-	optIn(t, addrQWithAttr)
-	optIn(t, addrQWithoutAttr)
-
-	attrVal := []byte("string value")
-	setAttr := func(t *testing.T, addr sdk.AccAddress) {
-		attr := attrTypes.Attribute{
-			Name:          reqAttr,
-			Value:         attrVal,
-			Address:       addr.String(),
-			AttributeType: attrTypes.AttributeType_String,
-		}
-		err := app.AttributeKeeper.SetAttribute(ctx, attr, owner)
-		require.NoError(t, err, "SetAttribute(%q, %q)", string(addr), attr.Name)
-	}
-	setAttr(t, addrQWithAttr)
-
-	noTransErr := addrWithoutTransfer.String() + " does not have transfer permissions for " + denomNoReqAttr
-	noAttrErr := func(addr sdk.AccAddress) string {
-		return fmt.Sprintf("address %s does not contain the %q required attribute: %q", addr, denom1ReqAttr, reqAttr)
-	}
-
-	quarantineModAddr := authtypes.NewModuleAddress("quarantine")
-
-	tests := []struct {
-		name         string
-		fromAddr     sdk.AccAddress
-		toAddr       sdk.AccAddress
-		amt          sdk.Coins
-		expSendErr   string
-		expAcceptErr string
-	}{
-		{
-			name:     "no req attrs from addr with transfer to quarantined",
-			fromAddr: addrWithTransfer,
-			toAddr:   addrQWithoutAttr,
-			amt:      coinsNoReqAttr,
-		},
-		{
-			name:       "no req attrs from addr without transfer to quarantined",
-			fromAddr:   addrWithoutTransfer,
-			toAddr:     addrQWithoutAttr,
-			amt:        coinsNoReqAttr,
-			expSendErr: noTransErr,
-		},
-		{
-			name:         "with req attrs from addr with transfer to quarantined without attrs",
-			fromAddr:     addrWithTransfer,
-			toAddr:       addrQWithoutAttr,
-			amt:          coins1ReqAttr,
-			expSendErr:   "",
-			expAcceptErr: noAttrErr(addrQWithoutAttr),
-		},
-		{
-			name:     "with req attrs from addr with transfer to quarantined with attrs",
-			fromAddr: addrWithTransfer,
-			toAddr:   addrQWithAttr,
-			amt:      coins1ReqAttr,
-		},
-		{
-			name:       "with req attrs from addr without transfer to quarantined without attrs",
-			fromAddr:   addrWithoutTransfer,
-			toAddr:     addrQWithoutAttr,
-			amt:        coins1ReqAttr,
-			expSendErr: noAttrErr(addrQWithoutAttr),
-		},
-		{
-			name:     "with req attrs from addr without transfer to quarantined with attrs",
-			fromAddr: addrWithoutTransfer,
-			toAddr:   addrQWithAttr,
-			amt:      coins1ReqAttr,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			defer func() {
-				if t.Failed() {
-					t.Logf("fromAddr: %s", tc.fromAddr)
-					t.Logf("  toAddr: %s", tc.toAddr)
-					t.Logf("quarantine module address: %s", quarantineModAddr)
-				}
-			}()
-			sendErr := app.BankKeeper.SendCoins(ctx, tc.fromAddr, tc.toAddr, tc.amt)
-			if len(tc.expSendErr) != 0 {
-				require.EqualError(t, sendErr, tc.expSendErr, "SendCoins")
-			} else {
-				require.NoError(t, sendErr, "SendCoins")
-			}
-			if sendErr != nil {
-				return
-			}
-
-			amt, acceptErr := app.QuarantineKeeper.AcceptQuarantinedFunds(ctx, tc.toAddr, tc.fromAddr)
-			if len(tc.expAcceptErr) != 0 {
-				require.EqualError(t, acceptErr, tc.expAcceptErr, "AcceptQuarantinedFunds")
-			} else {
-				require.NoError(t, acceptErr, "AcceptQuarantinedFunds")
-				assert.Equal(t, tc.amt.String(), amt.String(), "accepted quarantined funds")
-			}
-		})
-	}
-
-	t.Run("attr deleted after funds quarantined", func(t *testing.T) {
-		fromAddr := addrWithoutTransfer
-		toAddr := sdk.AccAddress("addr_attr_del_______")
-		amt := coins1ReqAttr
-		optIn(t, toAddr)
-		setAttr(t, toAddr)
-		sendErr := app.BankKeeper.SendCoins(ctx, fromAddr, toAddr, amt)
-		require.NoError(t, sendErr, "SendCoins")
-		delErr := app.AttributeKeeper.DeleteAttribute(ctx, toAddr.String(), reqAttr, &attrVal, owner)
-		require.NoError(t, delErr, "DeleteAttribute")
-		expAcceptErr := noAttrErr(toAddr)
-		_, acceptErr := app.QuarantineKeeper.AcceptQuarantinedFunds(ctx, toAddr, fromAddr)
-		require.EqualError(t, acceptErr, expAcceptErr, "AcceptQuarantinedFunds")
-	})
-
-	t.Run("attr added after funds quarantined", func(t *testing.T) {
-		fromAddr := addrWithTransfer
-		toAddr := sdk.AccAddress("addr_attr_add_______")
-		amt := coins1ReqAttr
-		optIn(t, toAddr)
-		sendErr := app.BankKeeper.SendCoins(ctx, fromAddr, toAddr, amt)
-		require.NoError(t, sendErr, "SendCoins")
-		setAttr(t, toAddr)
-		acceptedAmt, acceptErr := app.QuarantineKeeper.AcceptQuarantinedFunds(ctx, toAddr, fromAddr)
-		require.NoError(t, acceptErr, "AcceptQuarantinedFunds error")
-		assert.Equal(t, amt.String(), acceptedAmt.String(), "AcceptQuarantinedFunds amount")
-	})
-
-	t.Run("marker restriction applied before quarantine", func(t *testing.T) {
-		// This test makes sure that the marker SendRestrictionFn is being applied before the quarantine one.
-		// If the quarantine one is applied first, then the toAddr in the marker's restriction will be the
-		// quarantine module, which will have a bypass.
-		// So we attempt to send from the addr without transfer permission to the address without the required attribute.
-		// If we get an error about the attribute not being there, we're good.
-		// If we don't get an error, the toAddr was probably the quarantine module which bypasses that attribute check.
-		fromAddr := addrWithoutTransfer
-		toAddr := addrQWithoutAttr
-		amt := coins1ReqAttr
-
-		err := app.BankKeeper.SendCoins(ctx, fromAddr, toAddr, amt)
-		require.Error(t, err, "SendCoins error\n"+
-			"If this assertion fails, it's probably because the quarantine\n"+
-			"SendRestrictionFn is being applied before the marker's")
-		require.EqualError(t, err, noAttrErr(toAddr))
-	})
 }
