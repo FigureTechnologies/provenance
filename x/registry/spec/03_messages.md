@@ -19,6 +19,7 @@ A registry is initially created and assigned to an NFT using a `MsgRegisterNFT`.
 
 It is expected to fail if:
 * The NFT does not exist.
+* The NFT is a Provenance Metadata Scope, and the `asset_class_id` is not the scope's specification id.
 * The NFT already has a registry.
 * The `signer` is not the owner of the NFT.
 * The msg is invalid.
@@ -105,6 +106,7 @@ This action will overwrite any existing registry entry to the one provided.
 
 It is expected to fail if:
 * The `signer` is not the owner of one or more NFTs involved.
+* A new entry is for a Provenance Metadata Scope, and its `asset_class_id` is not the scope's specification id.
 * The msg is invalid.
 
 ### MsgRegistryBulkUpdate

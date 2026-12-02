@@ -1568,9 +1568,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeDataOwnerCanAssociate(
 
 	// Create a real Provenance Metadata Scope.
 	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
 	scope := metadatatypes.NewScope(
 		scopeID,
-		metadatatypes.MetadataAddress{}, // no spec required for this test
+		specID,
 		[]metadatatypes.Party{
 			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_OWNER},
 		},
@@ -1580,14 +1581,9 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeDataOwnerCanAssociate(
 	)
 	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
 
-	// The "asset class" for a Scope is a scope-spec address; for this test we reuse the existing
-	// nft class and rely on the fact that the registry module validates the NFT exists via scope
-	// lookup, not class lookup for scope-type NFTs.  Use the scope bech32 as the nftID.
-	scopeBech32 := scopeID.String()
-
-	// We need an asset_class_id for the RegistryKey — use the NFT class id as a stand-in.
-	assetClassID := s.validNFTClass.Id
-	key := &types.RegistryKey{AssetClassId: assetClassID, NftId: scopeBech32}
+	// A scope's asset class id is its scope specification id.
+	assetClassID := specID.String()
+	key := &types.RegistryKey{AssetClassId: assetClassID, NftId: scopeID.String()}
 
 	class := types.RegistryClass{
 		RegistryClassId: "scope-class",
@@ -1618,9 +1614,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected(
 	require := s.Require()
 
 	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
 	scope := metadatatypes.NewScope(
 		scopeID,
-		metadatatypes.MetadataAddress{},
+		specID,
 		[]metadatatypes.Party{
 			// user1 is an originator — not a data owner.
 			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_ORIGINATOR},
@@ -1629,7 +1626,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected(
 	)
 	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
 
-	assetClassID := s.validNFTClass.Id
+	assetClassID := specID.String()
 	key := &types.RegistryKey{AssetClassId: assetClassID, NftId: scopeID.String()}
 
 	class := types.RegistryClass{
@@ -1648,7 +1645,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected(
 		RegistryClassId: "scope-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.Error(err, "scope party with non-OWNER role must be rejected")
+	require.ErrorContains(err, "PARTY_TYPE_OWNER", "scope party with non-OWNER role must be rejected")
 }
 
 

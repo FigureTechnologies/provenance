@@ -256,6 +256,9 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 	if err := k.validateRegistryClassForEntry(ctx, msg.RegistryClassId, entry.Key.AssetClassId); err != nil {
 		return nil, err
 	}
+	if err := k.validateScopeAssetClass(ctx, entry.Key); err != nil {
+		return nil, err
+	}
 
 	entry.RegistryClassId = msg.RegistryClassId
 	if err := k.SetRegistry(ctx, *entry); err != nil {
@@ -435,6 +438,13 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		orig, err := k.GetRegistry(ctx, entry.Key)
 		if err != nil {
 			return nil, fmt.Errorf("could not get existing registry entry [%d]: %w", i, err)
+		}
+
+		// A new entry for a scope must be keyed by the scope's own specification.
+		if orig == nil {
+			if err = k.validateScopeAssetClass(ctx, entry.Key); err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
 		}
 
 		// When updating an existing entry, validate each role change through the authorization

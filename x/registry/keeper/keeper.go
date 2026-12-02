@@ -146,6 +146,9 @@ func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, role
 	if err := k.validateRegistryClassForEntry(ctx, registryClassID, key.AssetClassId); err != nil {
 		return err
 	}
+	if err := k.validateScopeAssetClass(ctx, key); err != nil {
+		return err
+	}
 
 	// Already exists check
 	has, err := k.Registry.Has(ctx, key.CollKey())
