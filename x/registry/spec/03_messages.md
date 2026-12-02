@@ -22,7 +22,20 @@ It is expected to fail if:
 * The NFT is a Provenance Metadata Scope, and the `asset_class_id` is not the scope's specification id.
 * The NFT already has a registry.
 * The `signer` is not the owner of the NFT.
+* A role would have more than one address while the entry's authorization policies read it with `ASSIGNMENT_CURRENT` (see [Single-address roles](#single-address-roles)).
 * The msg is invalid.
+
+### Single-address roles
+
+`ASSIGNMENT_CURRENT` resolves exactly one address, so a policy that reads a role with it fails if the role
+has more than one address. Any change that would leave a role with more than one address, while the policies
+that apply to the entry (its registry class's, or the module params' if it has none) read that role with
+`ASSIGNMENT_CURRENT`, is rejected. This applies to `MsgRegisterNFT`, `MsgGrantRole`, `MsgSetRoles`,
+`MsgProposeRoleChange`, `MsgApproveRoleChange`, `MsgAssociateRegistryClass`, and `MsgRegistryBulkUpdate`,
+including bulk updates by the authority addresses.
+
+Changing a registry class's policies or the module params does not check existing entries. That is how an entry
+already holding several addresses in such a role can be recovered.
 
 ### MsgRegisterNFT
 
@@ -43,6 +56,7 @@ It is expected to fail if:
 * The NFT does not yet have a registry.
 * The `signer` is not the owner of the NFT.
 * A provided address already has the provided role.
+* The role would have more than one address while it must have only one (see [Single-address roles](#single-address-roles)).
 * The msg is invalid.
 
 ### MsgGrantRole
@@ -107,6 +121,7 @@ This action will overwrite any existing registry entry to the one provided.
 It is expected to fail if:
 * The `signer` is not the owner of one or more NFTs involved.
 * A new entry is for a Provenance Metadata Scope, and its `asset_class_id` is not the scope's specification id.
+* An entry would have more than one address in a role that must have only one (see [Single-address roles](#single-address-roles)).
 * The msg is invalid.
 
 ### MsgRegistryBulkUpdate

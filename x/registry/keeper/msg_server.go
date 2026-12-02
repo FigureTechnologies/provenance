@@ -261,6 +261,9 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 	}
 
 	entry.RegistryClassId = msg.RegistryClassId
+	if err := k.validateSingleAddressRoles(ctx, entry); err != nil {
+		return nil, err
+	}
 	if err := k.SetRegistry(ctx, *entry); err != nil {
 		return nil, err
 	}
@@ -486,6 +489,19 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 					}
 				}
 			}
+		}
+
+		/*
+		 * The entry must not have more than one address in a role its policies read with
+		 * ASSIGNMENT_CURRENT. This applies to the authority addresses too: they can still set any
+		 * single address, but must not leave the entry in a state no authorization path can satisfy.
+		 */
+		newRoleAuths, err := getRoleAuths(&entry)
+		if err != nil {
+			return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
+		}
+		if err = entry.ValidateSingleAddressRoles(types.SingleAddressRoles(newRoleAuths)); err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
 
 		// Store the registry.

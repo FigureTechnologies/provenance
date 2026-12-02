@@ -149,3 +149,43 @@ func TestRoleAuthorizationMapFrom(t *testing.T) {
 		require.Equal(t, "second", m[types.RegistryRole_REGISTRY_ROLE_CONTROLLER].Authorizations[0].Description)
 	})
 }
+
+func TestSingleAddressRoles(t *testing.T) {
+	ra := func(role types.RegistryRole, assignment types.Assignment) *types.RoleAssignment {
+		return &types.RoleAssignment{RoleSelector: &types.RoleAssignment_RegistryRole{RegistryRole: role}, Assignment: assignment}
+	}
+	priority := &types.RoleAssignment{
+		RoleSelector: &types.RoleAssignment_RolePriority{RolePriority: &types.RolePriority{Entries: []*types.RolePriorityEntry{
+			{Role: &types.RolePriorityEntry_RegistryRole{RegistryRole: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER}},
+			{Role: &types.RolePriorityEntry_NftRole{NftRole: types.NftRole_NFT_ROLE_NFT_OWNER}},
+		}}},
+		Assignment: types.Assignment_ASSIGNMENT_CURRENT,
+	}
+	roleAuths := types.RoleAuthorizationMapFrom([]types.RoleAuthorization{
+		{
+			Role: types.RegistryRole_REGISTRY_ROLE_SERVICER,
+			Authorizations: []*types.Authorization{{Signatures: []*types.SignatureRequirement{{
+				Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{
+					ra(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_CURRENT),
+					ra(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_NEW),
+					ra(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_CURRENT_ALL),
+					ra(types.RegistryRole_REGISTRY_ROLE_PLEDGEE, types.Assignment_ASSIGNMENT_CURRENT_ANY),
+				},
+			}}}},
+		},
+		{
+			Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER,
+			Authorizations: []*types.Authorization{nil, {Signatures: []*types.SignatureRequirement{nil, {
+				Type:  types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{nil, priority},
+			}}}},
+		},
+	})
+
+	require.Equal(t, map[types.RegistryRole]bool{
+		types.RegistryRole_REGISTRY_ROLE_CONTROLLER: true,
+		types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER: true,
+	}, types.SingleAddressRoles(roleAuths))
+	require.Empty(t, types.SingleAddressRoles(nil))
+}

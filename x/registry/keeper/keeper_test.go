@@ -1201,9 +1201,12 @@ func (s *KeeperTestSuite) TestPendingRoleChange_ExpiredBlocksProposal() {
 	var newID string
 	require.NoError(s.runTx(func(ctx sdk.Context) error {
 		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{
-			Signer:      s.user1,
-			Key:         key,
-			RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1, s.user2}}},
+			Signer: s.user1,
+			Key:    key,
+			RoleUpdates: []types.RoleUpdate{
+				{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
+				{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
+			},
 		})
 		if err == nil {
 			newID = resp.ChangeId

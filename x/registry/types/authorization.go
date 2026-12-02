@@ -74,6 +74,45 @@ func RoleAuthorizationMapFrom(auths []RoleAuthorization) map[RegistryRole]RoleAu
 	return m
 }
 
+// SingleAddressRoles returns the registry roles that the given policies read with ASSIGNMENT_CURRENT,
+// directly or through a role_priority chain. ASSIGNMENT_CURRENT requires the role to have exactly one
+// address, so a role in the result must never have more than one, or every authorization path that
+// reads it fails.
+func SingleAddressRoles(roleAuths map[RegistryRole]RoleAuthorization) map[RegistryRole]bool {
+	roles := make(map[RegistryRole]bool)
+	for _, roleAuth := range roleAuths {
+		for _, auth := range roleAuth.Authorizations {
+			if auth == nil {
+				continue
+			}
+			for _, req := range auth.Signatures {
+				if req == nil {
+					continue
+				}
+				for _, ra := range req.Roles {
+					if ra == nil || ra.Assignment != Assignment_ASSIGNMENT_CURRENT {
+						continue
+					}
+					switch sel := ra.RoleSelector.(type) {
+					case *RoleAssignment_RegistryRole:
+						roles[sel.RegistryRole] = true
+					case *RoleAssignment_RolePriority:
+						if sel.RolePriority == nil {
+							continue
+						}
+						for _, e := range sel.RolePriority.Entries {
+							if r, ok := e.Role.(*RolePriorityEntry_RegistryRole); ok {
+								roles[r.RegistryRole] = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return roles
+}
+
 // controllerRoleAuthorization defines the CONTROLLER role authorization policy.
 //
 // A Controller update requires all of the following to sign:

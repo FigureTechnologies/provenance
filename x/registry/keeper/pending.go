@@ -134,6 +134,10 @@ func (k Keeper) EvaluateRoleChange(ctx context.Context, key *types.RegistryKey, 
 	if err != nil {
 		return err
 	}
+	desired := withRoleUpdates(*entry, roleUpdates)
+	if err = k.validateSingleAddressRoles(ctx, &desired); err != nil {
+		return err
+	}
 	for _, update := range roleUpdates {
 		roleAuth, ok := roleAuths[update.Role]
 		if !ok {
@@ -192,6 +196,13 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 		}
 		change = nil
 	}
+
+	// Reject a change that would leave a single-address role with several addresses.
+	desired := withRoleUpdates(*entry, roleUpdates)
+	if err = k.validateSingleAddressRoles(ctx, &desired); err != nil {
+		return "", false, err
+	}
+
 	if change == nil {
 		// Reject if there's already a different pending change for this key. Limiting to one
 		// pending change per NFT prevents conflicting proposals from accumulating; the existing
