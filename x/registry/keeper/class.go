@@ -79,8 +79,8 @@ func (k Keeper) CreateRegistryClass(ctx context.Context, class types.RegistryCla
 }
 
 // UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
-// class. Only the current maintainer (the provided signer) may update the rules. The maintainer
-// and asset class id are immutable.
+// class. Only the current maintainer (the provided signer) may update the rules. The asset class id
+// is immutable; the maintainer can only be changed with UpdateRegistryClassMaintainer.
 func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer, registryClassID string, roleAuths []types.RoleAuthorization) error {
 	class, err := k.GetRegistryClass(ctx, registryClassID)
 	if err != nil {
@@ -105,6 +105,41 @@ func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer
 	}
 
 	k.EmitEvent(ctx, types.NewEventRegistryClassUpdated(class))
+	return nil
+}
+
+// UpdateRegistryClassMaintainer transfers a registry class to newMaintainer. If signer is not empty,
+// it must be the current maintainer; the caller is responsible for authorizing an empty signer (e.g.
+// a governance proposal). The new maintainer must differ from the current one.
+func (k Keeper) UpdateRegistryClassMaintainer(ctx context.Context, signer, registryClassID, newMaintainer string) error {
+	class, err := k.GetRegistryClass(ctx, registryClassID)
+	if err != nil {
+		return fmt.Errorf("could not get registry class: %w", err)
+	}
+	if class == nil {
+		return types.NewErrCodeRegistryClassNotFound(registryClassID)
+	}
+
+	if signer != "" && signer != class.Maintainer {
+		return types.NewErrCodeUnauthorized(
+			fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, registryClassID),
+		)
+	}
+	if newMaintainer == class.Maintainer {
+		return types.NewErrCodeInvalidField("new_maintainer",
+			"%q is already the maintainer of registry class %q", newMaintainer, registryClassID)
+	}
+
+	previous := class.Maintainer
+	class.Maintainer = newMaintainer
+	if err = class.Validate(); err != nil {
+		return err
+	}
+	if err = k.SetRegistryClass(ctx, *class); err != nil {
+		return fmt.Errorf("could not set registry class: %w", err)
+	}
+
+	k.EmitEvent(ctx, types.NewEventRegistryClassMaintainerUpdated(registryClassID, previous, newMaintainer))
 	return nil
 }
 

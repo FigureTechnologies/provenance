@@ -38,6 +38,8 @@ func CmdTx() *cobra.Command {
 		CmdApproveRoleChange(),
 		CmdCreateRegistryClass(),
 		CmdUpdateRegistryClassRoleAuthorization(),
+		CmdUpdateRegistryClassMaintainer(),
+		CmdGovUpdateRegistryClassMaintainer(),
 		CmdUpdateParams(),
 	)
 
@@ -391,6 +393,70 @@ role_authorizations field is used.`,
 		},
 	}
 
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdUpdateRegistryClassMaintainer returns the command to transfer a registry class to a new maintainer.
+func CmdUpdateRegistryClassMaintainer() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "update-registry-class-maintainer <registry_class_id> <new_maintainer>",
+		Short: "Transfer a registry class to a new maintainer",
+		Long: `Transfer a registry class to a new maintainer. The --from signer must be the current
+maintainer, and the new maintainer must also sign the transaction, e.g. by generating it with
+--generate-only and having both keys sign it.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+
+			msg := types.MsgUpdateRegistryClassMaintainer{
+				Signer:          clientCtx.GetFromAddress().String(),
+				RegistryClassId: args[0],
+				NewMaintainer:   args[1],
+			}
+
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdGovUpdateRegistryClassMaintainer returns the command to submit a governance proposal that
+// transfers a registry class to a new maintainer.
+func CmdGovUpdateRegistryClassMaintainer() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "gov-update-registry-class-maintainer <registry_class_id> <new_maintainer>",
+		Short: "Submit a governance proposal to transfer a registry class to a new maintainer",
+		Long: `Submit a governance proposal to transfer a registry class to a new maintainer without the
+current maintainer's signature, e.g. when the current maintainer's key is lost or compromised.
+
+The message is wrapped in a governance proposal and must be passed by governance. The authority
+defaults to the governance module account address; use --authority to override.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+
+			flagSet := cmd.Flags()
+			msg := types.MsgGovUpdateRegistryClassMaintainer{
+				Authority:       provcli.GetAuthority(flagSet),
+				RegistryClassId: args[0],
+				NewMaintainer:   args[1],
+			}
+
+			return provcli.GenerateOrBroadcastTxCLIAsGovProp(clientCtx, flagSet, &msg)
+		},
+	}
+
+	govcli.AddGovPropFlagsToCmd(cmd)
+	provcli.AddAuthorityFlagToCmd(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }

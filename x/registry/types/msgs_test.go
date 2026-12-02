@@ -4,7 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	"github.com/provenance-io/provenance/app"
 	"github.com/provenance-io/provenance/testutil"
 	"github.com/provenance-io/provenance/testutil/assertions"
 
@@ -25,11 +29,61 @@ func TestAllMsgsGetSigners(t *testing.T) {
 		func(signer string) sdk.Msg { return &MsgSetRoles{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgCreateRegistryClass{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgUpdateRegistryClassRoleAuthorization{Signer: signer} },
+		func(signer string) sdk.Msg { return &MsgGovUpdateRegistryClassMaintainer{Authority: signer} },
 		func(signer string) sdk.Msg { return &MsgUpdateParams{Authority: signer} },
 	}
 	msgMakersMulti := []testutil.MsgMakerMulti{}
 
-	testutil.RunGetSignersTests(t, AllRequestMsgs, msgMakers, msgMakersMulti)
+	// MsgUpdateRegistryClassMaintainer has two fixed signer fields, so it is tested separately.
+	var allRequestMsgs []sdk.Msg
+	for _, msg := range AllRequestMsgs {
+		if _, ok := msg.(*MsgUpdateRegistryClassMaintainer); !ok {
+			allRequestMsgs = append(allRequestMsgs, msg)
+		}
+	}
+
+	testutil.RunGetSignersTests(t, allRequestMsgs, msgMakers, msgMakersMulti)
+}
+
+func TestMsgUpdateRegistryClassMaintainer_GetSigners(t *testing.T) {
+	encCfg := app.MakeTestEncodingConfig(t)
+	current := sdk.AccAddress("current_maintainer__")
+	newMaintainer := sdk.AccAddress("new_maintainer______")
+
+	tests := []struct {
+		name   string
+		msg    *MsgUpdateRegistryClassMaintainer
+		exp    [][]byte
+		expErr string
+	}{
+		{
+			name: "both signers",
+			msg:  &MsgUpdateRegistryClassMaintainer{Signer: current.String(), NewMaintainer: newMaintainer.String()},
+			exp:  [][]byte{current, newMaintainer},
+		},
+		{
+			name:   "no new maintainer",
+			msg:    &MsgUpdateRegistryClassMaintainer{Signer: current.String()},
+			expErr: "empty address string is not allowed",
+		},
+		{
+			name:   "bad signer",
+			msg:    &MsgUpdateRegistryClassMaintainer{Signer: "badaddr", NewMaintainer: newMaintainer.String()},
+			expErr: "decoding bech32 failed",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			signers, _, err := encCfg.Marshaler.GetMsgV1Signers(tc.msg)
+			if tc.expErr != "" {
+				assertions.RequireErrorContents(t, err, []string{tc.expErr})
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.exp, signers)
+		})
+	}
 }
 
 func TestMsgRegisterNFT_ValidateBasic(t *testing.T) {
@@ -272,6 +326,63 @@ func TestMsgAssociateRegistryClass_ValidateBasic(t *testing.T) {
 		{name: "max length registry_class_id", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: strings.Repeat("r", MaxLenRegistryClassID)}},
 		{name: "registry_class_id too long", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: strings.Repeat("r", MaxLenRegistryClassID+1)}, exp: "invalid registry_class_id: must be between 1 and 128 characters"},
 		{name: "registry_class_id with invalid characters", msg: MsgAssociateRegistryClass{Signer: validAddr, Key: validKey, RegistryClassId: "r_class"}, exp: "invalid registry_class_id: \"r_class\" must only contain alphanumeric"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.msg.ValidateBasic()
+			if tc.exp == "" {
+				assertions.RequireErrorContents(t, err, nil)
+			} else {
+				assertions.RequireErrorContents(t, err, []string{tc.exp})
+			}
+		})
+	}
+}
+
+func TestMsgUpdateRegistryClassMaintainer_ValidateBasic(t *testing.T) {
+	current := sdk.AccAddress("current_maintainer__").String()
+	newMaintainer := sdk.AccAddress("new_maintainer______").String()
+
+	tests := []struct {
+		name string
+		msg  MsgUpdateRegistryClassMaintainer
+		exp  string
+	}{
+		{name: "valid", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass", NewMaintainer: newMaintainer}},
+		{name: "bad signer", msg: MsgUpdateRegistryClassMaintainer{Signer: "bad", RegistryClassId: "rclass", NewMaintainer: newMaintainer}, exp: "invalid signer: decoding bech32"},
+		{name: "empty registry_class_id", msg: MsgUpdateRegistryClassMaintainer{Signer: current, NewMaintainer: newMaintainer}, exp: "invalid registry_class_id: must be between 1 and 128 characters"},
+		{name: "registry_class_id with invalid characters", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "r_class", NewMaintainer: newMaintainer}, exp: "invalid registry_class_id: \"r_class\" must only contain alphanumeric"},
+		{name: "empty new_maintainer", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass"}, exp: "invalid new_maintainer: empty address string is not allowed"},
+		{name: "bad new_maintainer", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass", NewMaintainer: "bad"}, exp: "invalid new_maintainer: decoding bech32"},
+		{name: "new_maintainer is the signer", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass", NewMaintainer: current}, exp: "invalid new_maintainer: new_maintainer must differ from the signer"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.msg.ValidateBasic()
+			if tc.exp == "" {
+				assertions.RequireErrorContents(t, err, nil)
+			} else {
+				assertions.RequireErrorContents(t, err, []string{tc.exp})
+			}
+		})
+	}
+}
+
+func TestMsgGovUpdateRegistryClassMaintainer_ValidateBasic(t *testing.T) {
+	authority := sdk.AccAddress("authority___________").String()
+	newMaintainer := sdk.AccAddress("new_maintainer______").String()
+
+	tests := []struct {
+		name string
+		msg  MsgGovUpdateRegistryClassMaintainer
+		exp  string
+	}{
+		{name: "valid", msg: MsgGovUpdateRegistryClassMaintainer{Authority: authority, RegistryClassId: "rclass", NewMaintainer: newMaintainer}},
+		{name: "bad authority", msg: MsgGovUpdateRegistryClassMaintainer{Authority: "bad", RegistryClassId: "rclass", NewMaintainer: newMaintainer}, exp: "invalid authority: decoding bech32"},
+		{name: "empty registry_class_id", msg: MsgGovUpdateRegistryClassMaintainer{Authority: authority, NewMaintainer: newMaintainer}, exp: "invalid registry_class_id: must be between 1 and 128 characters"},
+		{name: "bad new_maintainer", msg: MsgGovUpdateRegistryClassMaintainer{Authority: authority, RegistryClassId: "rclass", NewMaintainer: "bad"}, exp: "invalid new_maintainer: decoding bech32"},
 	}
 
 	for _, tc := range tests {

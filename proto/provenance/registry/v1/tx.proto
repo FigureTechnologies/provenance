@@ -64,6 +64,17 @@ service Msg {
   rpc UpdateRegistryClassRoleAuthorization(MsgUpdateRegistryClassRoleAuthorization)
       returns (MsgUpdateRegistryClassRoleAuthorizationResponse);
 
+  // UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. Both the current
+  // maintainer and the new maintainer must sign.
+  rpc UpdateRegistryClassMaintainer(MsgUpdateRegistryClassMaintainer)
+      returns (MsgUpdateRegistryClassMaintainerResponse);
+
+  // GovUpdateRegistryClassMaintainer is a governance proposal endpoint for transferring a registry
+  // class to a new maintainer, e.g. when the current maintainer's key is lost or compromised. The
+  // authority must be the governance module account address.
+  rpc GovUpdateRegistryClassMaintainer(MsgGovUpdateRegistryClassMaintainer)
+      returns (MsgGovUpdateRegistryClassMaintainerResponse);
+
   // CancelRoleChange cancels an open pending role change.
   // Only the original proposer may cancel.
   rpc CancelRoleChange(MsgCancelRoleChange) returns (MsgCancelRoleChangeResponse);
@@ -322,8 +333,8 @@ message MsgCreateRegistryClass {
   // asset_class_id is the Scope Specification ID or NFT Class ID this registry class governs.
   string asset_class_id = 3;
 
-  // maintainer is the address authorized to manage this registry class. It is permanent and
-  // cannot be changed after creation.
+  // maintainer is the address authorized to manage this registry class. It can only be changed with
+  // MsgUpdateRegistryClassMaintainer or MsgGovUpdateRegistryClassMaintainer.
   string maintainer = 4 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 
   // role_authorizations are the initial authorization rules for this asset class.
@@ -351,6 +362,46 @@ message MsgUpdateRegistryClassRoleAuthorization {
 // MsgUpdateRegistryClassRoleAuthorizationResponse defines the response for
 // UpdateRegistryClassRoleAuthorization.
 message MsgUpdateRegistryClassRoleAuthorizationResponse {}
+
+// MsgUpdateRegistryClassMaintainer transfers a registry class to a new maintainer. Requiring the new
+// maintainer's signature ensures the class cannot be transferred to an address nobody controls.
+message MsgUpdateRegistryClassMaintainer {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (cosmos.msg.v1.signer) = "new_maintainer";
+
+  // signer must be the current maintainer address.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // registry_class_id identifies the registry class to update.
+  string registry_class_id = 2;
+
+  // new_maintainer is the address that becomes the maintainer. It must also sign, and must differ
+  // from the current maintainer.
+  string new_maintainer = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
+// MsgUpdateRegistryClassMaintainerResponse defines the response for UpdateRegistryClassMaintainer.
+message MsgUpdateRegistryClassMaintainerResponse {}
+
+// MsgGovUpdateRegistryClassMaintainer is a governance proposal message that transfers a registry
+// class to a new maintainer without the current maintainer's signature.
+message MsgGovUpdateRegistryClassMaintainer {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  // authority should be the governance module account address.
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // registry_class_id identifies the registry class to update.
+  string registry_class_id = 2;
+
+  // new_maintainer is the address that becomes the maintainer. It must differ from the current
+  // maintainer.
+  string new_maintainer = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
+// MsgGovUpdateRegistryClassMaintainerResponse defines the response for
+// GovUpdateRegistryClassMaintainer.
+message MsgGovUpdateRegistryClassMaintainerResponse {}
 
 // MsgUpdateParams is a request to update the registry module's params.
 message MsgUpdateParams {

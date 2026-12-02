@@ -9,6 +9,8 @@ The `x/registry` module has several `Msg` endpoints.
   - [RevokeRole](#revokerole)
   - [UnregisterNFT](#unregisternft)
   - [RegistryBulkUpdate](#registrybulkupdate)
+  - [UpdateRegistryClassMaintainer](#updateregistryclassmaintainer)
+  - [GovUpdateRegistryClassMaintainer](#govupdateregistryclassmaintainer)
 
 
 ## RegisterNFT
@@ -114,3 +116,29 @@ See also: [RegistryEntry](01_concepts.md#registryentry).
 ### MsgRegistryBulkUpdateResponse
 
 +++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L145-L147
+
+
+## UpdateRegistryClassMaintainer
+
+A registry class can be transferred to a new maintainer using a `MsgUpdateRegistryClassMaintainer`.
+Both the current maintainer (`signer`) and the `new_maintainer` must sign it, so a class cannot be transferred to
+an address nobody controls.
+
+It is expected to fail if:
+* The registry class does not exist.
+* The `signer` is not the class's maintainer.
+* The `new_maintainer` is the current maintainer.
+* The msg is invalid.
+
+
+## GovUpdateRegistryClassMaintainer
+
+A registry class can be transferred to a new maintainer by governance using a
+`MsgGovUpdateRegistryClassMaintainer`, without the current maintainer's signature. This allows a class to be
+recovered when its maintainer's key is lost or compromised.
+
+It is expected to fail if:
+* The `authority` is not the governance module account address.
+* The registry class does not exist.
+* The `new_maintainer` is the current maintainer.
+* The msg is invalid.

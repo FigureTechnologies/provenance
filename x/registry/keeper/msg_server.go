@@ -288,6 +288,27 @@ func (k msgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, msg
 	return &types.MsgUpdateRegistryClassRoleAuthorizationResponse{}, nil
 }
 
+// UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be the
+// current maintainer, and the new maintainer must also sign (enforced by the msg's signers).
+func (k msgServer) UpdateRegistryClassMaintainer(ctx context.Context, msg *types.MsgUpdateRegistryClassMaintainer) (*types.MsgUpdateRegistryClassMaintainerResponse, error) {
+	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, msg.Signer, msg.RegistryClassId, msg.NewMaintainer); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateRegistryClassMaintainerResponse{}, nil
+}
+
+// GovUpdateRegistryClassMaintainer is a governance proposal endpoint that transfers a registry class
+// to a new maintainer without the current maintainer's signature.
+func (k msgServer) GovUpdateRegistryClassMaintainer(ctx context.Context, msg *types.MsgGovUpdateRegistryClassMaintainer) (*types.MsgGovUpdateRegistryClassMaintainerResponse, error) {
+	if err := k.ValidateAuthority(msg.Authority); err != nil {
+		return nil, err
+	}
+	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, "", msg.RegistryClassId, msg.NewMaintainer); err != nil {
+		return nil, err
+	}
+	return &types.MsgGovUpdateRegistryClassMaintainerResponse{}, nil
+}
+
 // UpdateParams is a governance proposal endpoint for updating the registry module's params,
 // including the default role authorization policies.
 func (k msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {

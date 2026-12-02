@@ -105,6 +105,15 @@ func NewEventRegistryClassUpdated(class *RegistryClass) *EventRegistryClassUpdat
 	}
 }
 
+// NewEventRegistryClassMaintainerUpdated returns a new EventRegistryClassMaintainerUpdated.
+func NewEventRegistryClassMaintainerUpdated(registryClassID, previousMaintainer, newMaintainer string) *EventRegistryClassMaintainerUpdated {
+	return &EventRegistryClassMaintainerUpdated{
+		RegistryClassId:    registryClassID,
+		PreviousMaintainer: previousMaintainer,
+		NewMaintainer:      newMaintainer,
+	}
+}
+
 // NewEventParamsUpdated returns a new EventParamsUpdated.
 func NewEventParamsUpdated() *EventParamsUpdated {
 	return &EventParamsUpdated{}
