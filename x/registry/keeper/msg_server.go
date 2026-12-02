@@ -68,7 +68,7 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 	if roleAuth, ok := roleAuths[msg.Role]; ok {
 		// Policy-based path: the incoming addresses are the "new" assignment. A single signer must
 		// satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-		if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, msg.Addresses, []string{msg.Signer}); err != nil {
+		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, msg.Addresses, []string{msg.Signer}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -114,7 +114,7 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 	if roleAuth, ok := roleAuths[msg.Role]; ok {
 		// Policy-based path. For revoke, no new addresses are being assigned. A single signer must
 		// satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-		if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, nil, []string{msg.Signer}); err != nil {
+		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, nil, []string{msg.Signer}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -164,7 +164,7 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 			// additions relative to the current state (not the full desired set). A single signer
 			// must satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
 			newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
-			if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, []string{msg.Signer}); err != nil {
+			if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, []string{msg.Signer}); err != nil {
 				return nil, err
 			}
 		} else {
@@ -467,7 +467,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 					// GrantRole / SetRoles, where ASSIGNMENT_NEW* policies are evaluated against
 					// addresses that are incoming — not those already holding the role.
 					newAddrs := additions(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses)
-					if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, newAddrs, []string{msg.Signer}); err != nil {
+					if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, newAddrs, []string{msg.Signer}); err != nil {
 						return nil, fmt.Errorf("[%d] unauthorized update for role %s: %w", i, roleEntry.Role.ShortString(), err)
 					}
 				}
@@ -483,7 +483,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 				}
 				if !hasInNew {
 					if roleAuth, ok := roleAuths[origRole.Role]; ok {
-						if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, nil, []string{msg.Signer}); err != nil {
+						if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, nil, []string{msg.Signer}); err != nil {
 							return nil, fmt.Errorf("[%d] unauthorized removal of role %s: %w", i, origRole.Role.ShortString(), err)
 						}
 					}

@@ -71,8 +71,7 @@ func (k Keeper) PruneExpiredPendingRoleChanges(ctx context.Context, limit int) (
 	for ; iter.Valid() && len(ids) < limit; iter.Next() {
 		key, kerr := iter.Key()
 		if kerr != nil {
-			iter.Close()
-			return 0, kerr
+			return 0, errors.Join(kerr, iter.Close())
 		}
 		ids = append(ids, key.K2())
 	}
