@@ -64,8 +64,13 @@ message EventRoleChangeApplied {
 
 // EventRoleChangeCancelled is emitted when a pending role change is cancelled by its proposer.
 message EventRoleChangeCancelled {
-  string change_id  = 1;
+  string change_id    = 1;
   string cancelled_by = 2;
+}
+
+// EventRoleChangeExpired is emitted when an expired pending role change is removed from state.
+message EventRoleChangeExpired {
+  string change_id = 1;
 }
 
 // EventRegistryClassCreated is emitted when a registry class is created.
@@ -79,6 +84,14 @@ message EventRegistryClassCreated {
 message EventRegistryClassUpdated {
   string registry_class_id = 1;
   string maintainer        = 2;
+}
+
+// EventRegistryClassMaintainerUpdated is emitted when a registry class is transferred to a new
+// maintainer.
+message EventRegistryClassMaintainerUpdated {
+  string registry_class_id   = 1;
+  string previous_maintainer = 2;
+  string new_maintainer      = 3;
 }
 
 // EventParamsUpdated is emitted when the registry module's params are updated via governance.

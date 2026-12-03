@@ -164,8 +164,9 @@ type RegistryClass struct {
 	RegistryClassId string `protobuf:"bytes,1,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
 	// asset_class_id is the Scope Specification ID or NFT Class ID this registry class governs.
 	AssetClassId string `protobuf:"bytes,2,opt,name=asset_class_id,json=assetClassId,proto3" json:"asset_class_id,omitempty"`
-	// maintainer is the address authorized to manage this registry class. It is permanent and
-	// cannot be changed once set.
+	// maintainer is the address authorized to manage this registry class. It can only be changed with
+	// MsgUpdateRegistryClassMaintainer (signed by the current and new maintainer) or
+	// MsgGovUpdateRegistryClassMaintainer (governance).
 	Maintainer string `protobuf:"bytes,3,opt,name=maintainer,proto3" json:"maintainer,omitempty"`
 	// role_authorizations are the authorization rules for role updates within this asset class.
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,4,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`

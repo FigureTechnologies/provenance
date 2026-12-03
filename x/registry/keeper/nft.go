@@ -31,6 +31,28 @@ func (k Keeper) ValidateNFTExists(ctx context.Context, assetClassID, nftID *stri
 	return nil
 }
 
+// validateScopeAssetClass returns an error if the key's NFT is a Provenance Metadata Scope and the
+// key's asset class id is not that scope's specification id. Keys for other NFTs are not checked.
+//
+// The registry stores entries by asset class id and NFT id, but scope lookups only use the NFT id.
+// Without this check, a scope's value owner could register the same scope again under any other
+// asset class id and assign roles there that the registry class governing the scope never approved.
+func (k Keeper) validateScopeAssetClass(ctx context.Context, key *types.RegistryKey) error {
+	scopeAddr, isScope := types.MetadataScopeID(key.NftId)
+	if !isScope {
+		return nil
+	}
+	scope, found := k.MetadataKeeper.GetScope(sdk.UnwrapSDKContext(ctx), scopeAddr)
+	if !found {
+		return types.NewErrCodeNFTNotFound(key.NftId)
+	}
+	specAddr, isSpec := types.MetadataScopeSpecID(key.AssetClassId)
+	if !isSpec || scope.SpecificationId.Empty() || !specAddr.Equals(scope.SpecificationId) {
+		return types.NewErrCodeScopeAssetClassMismatch(key.NftId, scope.SpecificationId.String(), key.AssetClassId)
+	}
+	return nil
+}
+
 // AssetClassExists checks if an asset class exists in either the metadata or nft module.
 func (k Keeper) AssetClassExists(ctx context.Context, assetClassID *string) bool {
 	metadataAddress, isMetadataScope := types.MetadataScopeSpecID(*assetClassID)

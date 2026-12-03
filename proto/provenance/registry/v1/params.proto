@@ -18,7 +18,7 @@ message Params {
   repeated RoleAuthorization role_authorizations = 1 [(gogoproto.nullable) = false];
 
   // pending_change_expiry is how long a pending role change remains valid after it is proposed.
-  // Approvals received after the expiry are rejected and the change is cleaned up.
+  // Approvals received after the expiry are rejected, and expired changes are removed in BeginBlock.
   // Zero value (default) means pending changes never expire.
   google.protobuf.Duration pending_change_expiry = 2
       [(gogoproto.stdduration) = true, (gogoproto.nullable) = false];

@@ -1,6 +1,8 @@
 package keeper_test
 
 import (
+	"time"
+
 	"github.com/provenance-io/provenance/testutil/assertions"
 	"github.com/provenance-io/provenance/x/registry/types"
 )
@@ -420,4 +422,33 @@ func (s *KeeperTestSuite) TestGenesisRoundTrip() {
 		}
 		s.Require().True(found, "Entry not found in second export: %v", e1.Key)
 	}
+}
+
+// TestInitGenesis_PendingRoleChangeExpirationIndex verifies that InitGenesis indexes pending role
+// changes by expiration so BeginBlock can prune them.
+func (s *KeeperTestSuite) TestInitGenesis_PendingRoleChangeExpirationIndex() {
+	now := s.ctx.BlockTime()
+	newChange := func(nftID string, expiresAt time.Time) types.PendingRoleChange {
+		key := &types.RegistryKey{AssetClassId: "class1", NftId: nftID}
+		updates := []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}}}
+		return types.PendingRoleChange{
+			Id:          types.NewPendingRoleChangeID(key, updates),
+			Key:         key,
+			RoleUpdates: updates,
+			Proposer:    s.user1,
+			Approvals:   []string{s.user1},
+			ExpiresAt:   expiresAt,
+		}
+	}
+	expired := newChange("nft1", now.Add(-time.Hour))
+	noExpiry := newChange("nft2", time.Time{})
+
+	genesis := types.DefaultGenesis()
+	genesis.PendingRoleChanges = []types.PendingRoleChange{expired, noExpiry}
+	s.Require().NotPanics(func() { s.app.RegistryKeeper.InitGenesis(s.ctx, genesis) }, "InitGenesis")
+	s.Require().Equal([]string{expired.Id}, s.expirationIndexIDs())
+
+	s.Require().NoError(s.app.RegistryKeeper.BeginBlocker(s.ctx))
+	exported := s.app.RegistryKeeper.ExportGenesis(s.ctx)
+	s.Require().Equal([]types.PendingRoleChange{noExpiry}, exported.PendingRoleChanges)
 }

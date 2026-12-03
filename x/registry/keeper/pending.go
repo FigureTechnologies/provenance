@@ -3,6 +3,8 @@ package keeper
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 
 	"cosmossdk.io/collections"
@@ -25,20 +27,79 @@ func (k Keeper) GetPendingRoleChange(ctx context.Context, id string) (*types.Pen
 	return &change, nil
 }
 
-// SetPendingRoleChange stores a pending role change.
+// SetPendingRoleChange stores a pending role change, indexing it by expiration when it has one.
 func (k Keeper) SetPendingRoleChange(ctx context.Context, change types.PendingRoleChange) error {
-	return k.PendingRoleChanges.Set(ctx, change.Id, change)
+	if err := k.PendingRoleChanges.Set(ctx, change.Id, change); err != nil {
+		return err
+	}
+	if change.ExpiresAt.IsZero() {
+		return nil
+	}
+	return k.PendingRoleChangeExpirations.Set(ctx, pendingRoleChangeExpirationKey(change))
 }
 
-// RemovePendingRoleChange deletes a pending role change by id.
+// RemovePendingRoleChange deletes a pending role change, and its expiration index entry, by id.
 func (k Keeper) RemovePendingRoleChange(ctx context.Context, id string) error {
+	change, err := k.GetPendingRoleChange(ctx, id)
+	if err != nil {
+		return err
+	}
+	if change != nil && !change.ExpiresAt.IsZero() {
+		if err = k.PendingRoleChangeExpirations.Remove(ctx, pendingRoleChangeExpirationKey(*change)); err != nil {
+			return err
+		}
+	}
 	return k.PendingRoleChanges.Remove(ctx, id)
+}
+
+// pendingRoleChangeExpirationKey returns the expiration index key for a pending role change.
+func pendingRoleChangeExpirationKey(change types.PendingRoleChange) collections.Pair[int64, string] {
+	return collections.Join(change.ExpiresAt.UnixNano(), change.Id)
+}
+
+// PruneExpiredPendingRoleChanges removes up to limit pending role changes whose expiration is at
+// or before the current block time, emitting EventRoleChangeExpired for each. It returns the number
+// of changes removed. Any expired changes beyond limit are removed in a later block.
+func (k Keeper) PruneExpiredPendingRoleChanges(ctx context.Context, limit int) (int, error) {
+	blockTime := sdk.UnwrapSDKContext(ctx).BlockTime()
+	iter, err := k.PendingRoleChangeExpirations.Iterate(ctx,
+		collections.NewPrefixUntilPairRange[int64, string](blockTime.UnixNano()))
+	if err != nil {
+		return 0, err
+	}
+	var ids []string
+	for ; iter.Valid() && len(ids) < limit; iter.Next() {
+		key, kerr := iter.Key()
+		if kerr != nil {
+			return 0, errors.Join(kerr, iter.Close())
+		}
+		ids = append(ids, key.K2())
+	}
+	if err = iter.Close(); err != nil {
+		return 0, err
+	}
+
+	for _, id := range ids {
+		if err = k.removeExpiredPendingRoleChange(ctx, id); err != nil {
+			return 0, err
+		}
+	}
+	return len(ids), nil
+}
+
+// removeExpiredPendingRoleChange deletes an expired pending role change and emits EventRoleChangeExpired.
+func (k Keeper) removeExpiredPendingRoleChange(ctx context.Context, changeID string) error {
+	if err := k.RemovePendingRoleChange(ctx, changeID); err != nil {
+		return err
+	}
+	k.EmitEvent(ctx, types.NewEventRoleChangeExpired(changeID))
+	return nil
 }
 
 // GetPendingRoleChanges returns the pending role changes, optionally filtered to a single registry
 // key. Results are paginated over the deterministic change-id keyspace.
 func (k Keeper) GetPendingRoleChanges(ctx context.Context, pagination *query.PageRequest, key *types.RegistryKey) ([]types.PendingRoleChange, *query.PageResponse, error) {
-	ptrs, pageRes, err := query.CollectionFilteredPaginate(ctx, k.PendingRoleChanges, pagination,
+	changes, pageRes, err := query.CollectionFilteredPaginate(ctx, k.PendingRoleChanges, pagination,
 		func(_ string, change types.PendingRoleChange) (bool, error) {
 			if key == nil {
 				return true, nil
@@ -47,17 +108,12 @@ func (k Keeper) GetPendingRoleChanges(ctx context.Context, pagination *query.Pag
 				change.Key.AssetClassId == key.AssetClassId &&
 				change.Key.NftId == key.NftId, nil
 		},
-		func(_ string, change types.PendingRoleChange) (*types.PendingRoleChange, error) {
-			return &change, nil
+		func(_ string, change types.PendingRoleChange) (types.PendingRoleChange, error) {
+			return change, nil
 		},
 	)
 	if err != nil {
 		return nil, nil, err
-	}
-
-	changes := make([]types.PendingRoleChange, len(ptrs))
-	for i, p := range ptrs {
-		changes[i] = *p
 	}
 	return changes, pageRes, nil
 }
@@ -77,6 +133,10 @@ func (k Keeper) EvaluateRoleChange(ctx context.Context, key *types.RegistryKey, 
 
 	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
 	if err != nil {
+		return err
+	}
+	desired := withRoleUpdates(*entry, roleUpdates)
+	if err = k.validateSingleAddressRoles(ctx, &desired); err != nil {
 		return err
 	}
 	for _, update := range roleUpdates {
@@ -120,25 +180,41 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 	}
 
 	id := types.NewPendingRoleChangeID(key, roleUpdates)
+	blockTime := sdk.UnwrapSDKContext(ctx).BlockTime()
 
 	change, err := k.GetPendingRoleChange(ctx, id)
 	if err != nil {
 		return "", false, err
 	}
+	if change != nil && change.IsExpired(blockTime) {
+		/*
+		 * The same role updates were proposed before, but that pending change has expired and has
+		 * not been pruned yet. Remove it and open a new pending change in its place, so approvals
+		 * recorded before the expiry cannot be used.
+		 */
+		if err = k.removeExpiredPendingRoleChange(ctx, change.Id); err != nil {
+			return "", false, err
+		}
+		change = nil
+	}
+
+	// Reject a change that could never be applied, so approvals cannot accumulate on it.
+	if err = k.validateRoleChangeCanApply(ctx, entry, roleUpdates); err != nil {
+		return "", false, err
+	}
+
 	if change == nil {
 		// Reject if there's already a different pending change for this key. Limiting to one
 		// pending change per NFT prevents conflicting proposals from accumulating; the existing
-		// change must be cancelled or applied first. Expired records are cleaned up eagerly here
-		// so they don't block new proposals indefinitely.
+		// change must be cancelled or applied first. Expired changes that have not been pruned yet
+		// are removed here so they don't block new proposals.
 		existing, _, err := k.GetPendingRoleChanges(ctx, nil, key)
 		if err != nil {
 			return "", false, err
 		}
-		blockTime := sdk.UnwrapSDKContext(ctx).BlockTime()
 		for _, ex := range existing {
-			if !ex.ExpiresAt.IsZero() && !blockTime.Before(ex.ExpiresAt) {
-				// Expired — remove it so it no longer blocks new proposals.
-				if rerr := k.RemovePendingRoleChange(ctx, ex.Id); rerr != nil {
+			if ex.IsExpired(blockTime) {
+				if rerr := k.removeExpiredPendingRoleChange(ctx, ex.Id); rerr != nil {
 					return "", false, rerr
 				}
 				continue
@@ -155,7 +231,7 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 		}
 		// Set expiry if the module params configure one.
 		if expiry := k.GetParams(ctx).PendingChangeExpiry; expiry > 0 {
-			newChange.ExpiresAt = sdk.UnwrapSDKContext(ctx).BlockTime().Add(expiry)
+			newChange.ExpiresAt = blockTime.Add(expiry)
 		}
 		// Only open a new pending change when the proposer could actually contribute a valid
 		// approval to at least one affected role. This keeps state from growing via proposals
@@ -171,16 +247,6 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 		}
 		change = newChange
 		k.EmitEvent(ctx, types.NewEventRoleChangeProposed(change))
-	} else {
-		// Reusing an existing pending record (same change ID = same role updates, acting as a
-		// co-approval). Check expiry here too so that MsgProposeRoleChange cannot be used to
-		// bypass the expiry enforcement that applies to MsgApproveRoleChange.
-		if !change.ExpiresAt.IsZero() && !sdk.UnwrapSDKContext(ctx).BlockTime().Before(change.ExpiresAt) {
-			if rerr := k.RemovePendingRoleChange(ctx, change.Id); rerr != nil {
-				return "", false, rerr
-			}
-			return "", false, types.NewErrCodePendingChangeNotFound(change.Id + " (expired)")
-		}
 	}
 
 	applied, err := k.recordApprovalAndMaybeApply(ctx, entry, change, proposer)
@@ -201,11 +267,12 @@ func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID
 		return false, types.NewErrCodePendingChangeNotFound(changeID)
 	}
 
-	// Reject and clean up expired changes.
-	if !change.ExpiresAt.IsZero() && !sdk.UnwrapSDKContext(ctx).BlockTime().Before(change.ExpiresAt) {
-		if rerr := k.RemovePendingRoleChange(ctx, changeID); rerr != nil {
-			return false, rerr
-		}
+	/*
+	 * Expired changes are pruned in BeginBlock, but one may remain if more expired than the
+	 * per-block prune limit. Reject it without removing it here: returning an error rolls back any
+	 * state change, so the removal would not persist. It is pruned in a later block.
+	 */
+	if change.IsExpired(sdk.UnwrapSDKContext(ctx).BlockTime()) {
 		return false, types.NewErrCodePendingChangeNotFound(changeID + " (expired)")
 	}
 
@@ -214,14 +281,54 @@ func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID
 		return false, err
 	}
 	if entry == nil {
-		// The registry was removed out from under the pending change; clean it up.
-		if rerr := k.RemovePendingRoleChange(ctx, changeID); rerr != nil {
-			return false, rerr
-		}
+		// DeleteRegistry removes pending changes with the entry, so this indicates inconsistent state.
 		return false, types.NewErrCodeRegistryNotFound(change.Key.String())
 	}
 
+	/*
+	 * The entry may have changed since the proposal so that the change can no longer be applied.
+	 * Report that instead of silently recording an approval that can never take effect. The change
+	 * stays pending until its proposer cancels it or it expires.
+	 */
+	if err = k.validateRoleChangeCanApply(ctx, entry, change.RoleUpdates); err != nil {
+		return false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
+	}
+
 	return k.recordApprovalAndMaybeApply(ctx, entry, change, approver)
+}
+
+// validateRoleChangeCanApply returns an error if the role updates could never be applied to the entry,
+// no matter who approves them: either the resulting entry would have more than one address in a role
+// its policies read with ASSIGNMENT_CURRENT, or some affected role's policy cannot be satisfied even
+// if every address the policy references approves.
+func (k Keeper) validateRoleChangeCanApply(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate) error {
+	desired := withRoleUpdates(*entry, roleUpdates)
+	if err := k.validateSingleAddressRoles(ctx, &desired); err != nil {
+		return err
+	}
+
+	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+	if err != nil {
+		return err
+	}
+	for _, update := range roleUpdates {
+		roleAuth, ok := roleAuths[update.Role]
+		if !ok {
+			if len(k.GetNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId)) == 0 {
+				return types.NewErrCodeUnauthorized(
+					"role " + update.Role.ShortString() + " has no authorization policy and the NFT has no owner to approve the change",
+				)
+			}
+			continue
+		}
+
+		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
+		approvers := slices.Sorted(maps.Keys(k.CollectPolicyApprovers(ctx, roleAuth, entry, newAddrs)))
+		if err = k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, approvers); err != nil {
+			return fmt.Errorf("the change to role %s can never be approved: %w", update.Role.ShortString(), err)
+		}
+	}
+	return nil
 }
 
 // recordApprovalAndMaybeApply adds approver to the change's approval set, evaluates the role's

@@ -21,8 +21,9 @@ message RegistryClass {
   // asset_class_id is the Scope Specification ID or NFT Class ID this registry class governs.
   string asset_class_id = 2;
 
-  // maintainer is the address authorized to manage this registry class. It is permanent and
-  // cannot be changed once set.
+  // maintainer is the address authorized to manage this registry class. It can only be changed with
+  // MsgUpdateRegistryClassMaintainer (signed by the current and new maintainer) or
+  // MsgGovUpdateRegistryClassMaintainer (governance).
   string maintainer = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 
   // role_authorizations are the authorization rules for role updates within this asset class.

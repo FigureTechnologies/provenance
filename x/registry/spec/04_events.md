@@ -9,6 +9,7 @@ The registry module emits several events for various actions.
   - [EventRoleRevoked](#eventrolerevoked)
   - [EventNFTUnregistered](#eventnftunregistered)
   - [EventRegistryBulkUpdated](#eventregistrybulkupdated)
+  - [EventRegistryClassMaintainerUpdated](#eventregistryclassmaintainerupdated)
 
 
 ## EventNFTRegistered
@@ -77,3 +78,16 @@ Event type: `provenance.registry.v1.EventRegistryBulkUpdated`
 |----------------|----------------------------------------------------|
 | nft_id         | The ID of the NFT the registry was just made for.  |
 | asset_class_id | The ID of the asset class the NFT belongs to.      |
+
+
+## EventRegistryClassMaintainerUpdated
+
+When a registry class is transferred to a new maintainer, an `EventRegistryClassMaintainerUpdated` is emitted.
+
+Event type: `provenance.registry.v1.EventRegistryClassMaintainerUpdated`
+
+| Attribute Key       | Attribute Value                                  |
+|---------------------|--------------------------------------------------|
+| registry_class_id   | The ID of the registry class.                    |
+| previous_maintainer | The address that was the maintainer.             |
+| new_maintainer      | The address that is now the maintainer.          |

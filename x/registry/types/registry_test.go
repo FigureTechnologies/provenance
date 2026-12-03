@@ -265,6 +265,40 @@ func TestRegistryEntry_Validate(t *testing.T) {
 			},
 			expErr: "",
 		},
+		{
+			name: "valid registry class id",
+			entry: &types.RegistryEntry{
+				Key: &types.RegistryKey{
+					AssetClassId: "test-class",
+					NftId:        "test-nft",
+				},
+				Roles: []types.RolesEntry{
+					{
+						Role:      types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
+						Addresses: []string{validAddr},
+					},
+				},
+				RegistryClassId: strings.Repeat("r", types.MaxLenRegistryClassID),
+			},
+			expErr: "",
+		},
+		{
+			name: "registry class id too long",
+			entry: &types.RegistryEntry{
+				Key: &types.RegistryKey{
+					AssetClassId: "test-class",
+					NftId:        "test-nft",
+				},
+				Roles: []types.RolesEntry{
+					{
+						Role:      types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
+						Addresses: []string{validAddr},
+					},
+				},
+				RegistryClassId: strings.Repeat("r", types.MaxLenRegistryClassID+1),
+			},
+			expErr: "registry_class_id: must be between 1 and 128 characters",
+		},
 	}
 
 	for _, tc := range tests {
@@ -733,4 +767,20 @@ func TestMetadataScopeSpecID(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRegistryEntry_ValidateSingleAddressRoles(t *testing.T) {
+	single := map[types.RegistryRole]bool{types.RegistryRole_REGISTRY_ROLE_SERVICER: true}
+	entry := &types.RegistryEntry{Roles: []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{"a"}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{"a", "b"}},
+	}}
+	require.NoError(t, entry.ValidateSingleAddressRoles(single))
+
+	entry.Roles[0].Addresses = []string{"a", "b"}
+	require.EqualError(t, entry.ValidateSingleAddressRoles(single),
+		"invalid roles: role SERVICER has 2 addresses, but the authorization policies for this entry read it with ASSIGNMENT_CURRENT, which requires exactly one: invalid field")
+
+	var nilEntry *types.RegistryEntry
+	require.NoError(t, nilEntry.ValidateSingleAddressRoles(single))
 }

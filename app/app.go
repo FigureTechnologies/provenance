@@ -835,6 +835,7 @@ func New(
 		authz.ModuleName,
 		vaulttypes.ModuleName,
 		sanction.ModuleName,
+		registrytypes.ModuleName,
 	)
 
 	app.mm.SetOrderEndBlockers(

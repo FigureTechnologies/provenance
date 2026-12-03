@@ -5,4 +5,6 @@ var (
 	pendingRoleChangePrefix = []byte{0x02}
 	registryClassPrefix     = []byte{0x03}
 	paramsPrefix            = []byte{0x04}
+
+	pendingRoleChangeExpirationPrefix = []byte{0x05}
 )

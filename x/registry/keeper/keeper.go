@@ -12,10 +12,9 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/query"
-	"github.com/cosmos/gogoproto/proto"
-
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
+	"github.com/cosmos/gogoproto/proto"
 
 	"github.com/provenance-io/provenance/x/registry/types"
 )
@@ -28,6 +27,10 @@ type Keeper struct {
 	PendingRoleChanges collections.Map[string, types.PendingRoleChange]
 	RegistryClasses    collections.Map[string, types.RegistryClass]
 	Params             collections.Item[types.Params]
+
+	// PendingRoleChangeExpirations indexes pending role changes that have an expiry by their
+	// expiration (unix nanoseconds) and change id, so expired changes can be pruned in BeginBlock.
+	PendingRoleChangeExpirations collections.KeySet[collections.Pair[int64, string]]
 
 	authority string
 
@@ -56,6 +59,13 @@ func NewKeeper(cdc codec.BinaryCodec, storeService store.KVStoreService, nftKeep
 			"pending_role_changes",
 			collections.StringKey,
 			codec.CollValue[types.PendingRoleChange](cdc),
+		),
+
+		PendingRoleChangeExpirations: collections.NewKeySet(
+			sb,
+			collections.NewPrefix(pendingRoleChangeExpirationPrefix),
+			"pending_role_change_expirations",
+			collections.PairKeyCodec(collections.Int64Key, collections.StringKey),
 		),
 
 		RegistryClasses: collections.NewMap(
@@ -135,6 +145,9 @@ func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, role
 	if err := k.validateRegistryClassForEntry(ctx, registryClassID, key.AssetClassId); err != nil {
 		return err
 	}
+	if err := k.validateScopeAssetClass(ctx, key); err != nil {
+		return err
+	}
 
 	// Already exists check
 	has, err := k.Registry.Has(ctx, key.CollKey())
@@ -145,11 +158,16 @@ func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, role
 		return types.NewErrCodeRegistryAlreadyExists(key.String())
 	}
 
-	err = k.Registry.Set(ctx, key.CollKey(), types.RegistryEntry{
+	entry := types.RegistryEntry{
 		Key:             key,
 		Roles:           roles,
 		RegistryClassId: registryClassID,
-	})
+	}
+	if err = k.validateSingleAddressRoles(ctx, &entry); err != nil {
+		return err
+	}
+
+	err = k.Registry.Set(ctx, key.CollKey(), entry)
 	if err != nil {
 		return fmt.Errorf("could not set registry entry: %w", err)
 	}
@@ -231,6 +249,9 @@ func (k Keeper) GrantRole(ctx context.Context, key *types.RegistryKey, role type
 
 	// Add the addresses to the role.
 	registryEntry.Roles[roleI].Addresses = append(registryEntry.Roles[roleI].Addresses, addrs...)
+	if err = k.validateSingleAddressRoles(ctx, &registryEntry); err != nil {
+		return err
+	}
 
 	// Store the updated entry.
 	if err = k.Registry.Set(ctx, key.CollKey(), registryEntry); err != nil {
@@ -401,7 +422,7 @@ func (k Keeper) SetRegistry(ctx context.Context, entry types.RegistryEntry) erro
 // Each RoleUpdate specifies a role and the complete desired set of addresses; an empty
 // address list clears the role entirely.
 func (k Keeper) SetRoles(ctx context.Context, key *types.RegistryKey, roleUpdates []types.RoleUpdate) error {
-	entry, err := k.Registry.Get(ctx, key.CollKey())
+	orig, err := k.Registry.Get(ctx, key.CollKey())
 	if err != nil {
 		if errors.Is(err, collections.ErrNotFound) {
 			return types.NewErrCodeRegistryNotFound(key.String())
@@ -409,44 +430,16 @@ func (k Keeper) SetRoles(ctx context.Context, key *types.RegistryKey, roleUpdate
 		return fmt.Errorf("failed to get registry entry: %w", err)
 	}
 
-	// Snapshot the original entry to compute diff events. The loop below mutates entry.Roles
-	// (and individual Addresses slices) in place, so a shallow copy would corrupt the snapshot
-	// and produce incorrect diffs. Deep-copy the Roles slice and each Addresses slice.
-	origCopy := entry
-	origCopy.Roles = make([]types.RolesEntry, len(entry.Roles))
-	for i, re := range entry.Roles {
-		origCopy.Roles[i] = types.RolesEntry{Role: re.Role, Addresses: slices.Clone(re.Addresses)}
-	}
-
-	for _, update := range roleUpdates {
-		roleI := -1
-		for i, re := range entry.Roles {
-			if re.Role == update.Role {
-				roleI = i
-				break
-			}
-		}
-
-		if len(update.Addresses) == 0 {
-			// Clear the role if present.
-			if roleI >= 0 {
-				entry.Roles = append(entry.Roles[:roleI], entry.Roles[roleI+1:]...)
-			}
-		} else {
-			// Set the complete desired address list for the role.
-			if roleI >= 0 {
-				entry.Roles[roleI].Addresses = update.Addresses
-			} else {
-				entry.Roles = append(entry.Roles, types.RolesEntry{Role: update.Role, Addresses: update.Addresses})
-			}
-		}
+	entry := withRoleUpdates(orig, roleUpdates)
+	if err = k.validateSingleAddressRoles(ctx, &entry); err != nil {
+		return err
 	}
 
 	if err = k.Registry.Set(ctx, key.CollKey(), entry); err != nil {
 		return fmt.Errorf("failed to set registry entry: %w", err)
 	}
 
-	grantEvents, revokeEvents := types.GetChangeEvents(&origCopy, &entry)
+	grantEvents, revokeEvents := types.GetChangeEvents(&orig, &entry)
 	for _, tev := range grantEvents {
 		k.EmitEvent(ctx, tev)
 	}
@@ -454,6 +447,44 @@ func (k Keeper) SetRoles(ctx context.Context, key *types.RegistryKey, roleUpdate
 		k.EmitEvent(ctx, tev)
 	}
 	return nil
+}
+
+// withRoleUpdates returns a copy of entry with the desired-state role updates applied. Each update
+// sets the complete address list for its role, and an empty address list clears the role. The
+// returned entry shares no Roles or Addresses slices with entry.
+func withRoleUpdates(entry types.RegistryEntry, roleUpdates []types.RoleUpdate) types.RegistryEntry {
+	roles := make([]types.RolesEntry, 0, len(entry.Roles))
+	for _, re := range entry.Roles {
+		roles = append(roles, types.RolesEntry{Role: re.Role, Addresses: slices.Clone(re.Addresses)})
+	}
+
+	for _, update := range roleUpdates {
+		roleI := slices.IndexFunc(roles, func(re types.RolesEntry) bool { return re.Role == update.Role })
+		switch {
+		case len(update.Addresses) == 0:
+			if roleI >= 0 {
+				roles = slices.Delete(roles, roleI, roleI+1)
+			}
+		case roleI >= 0:
+			roles[roleI].Addresses = slices.Clone(update.Addresses)
+		default:
+			roles = append(roles, types.RolesEntry{Role: update.Role, Addresses: slices.Clone(update.Addresses)})
+		}
+	}
+
+	entry.Roles = roles
+	return entry
+}
+
+// validateSingleAddressRoles returns an error if the entry has more than one address in a role that
+// its authorization policies read with ASSIGNMENT_CURRENT. That assignment requires exactly one
+// address, so such an entry could never again satisfy the policies that read the role.
+func (k Keeper) validateSingleAddressRoles(ctx context.Context, entry *types.RegistryEntry) error {
+	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+	if err != nil {
+		return err
+	}
+	return entry.ValidateSingleAddressRoles(types.SingleAddressRoles(roleAuths))
 }
 
 // GetRegistries returns the registries paginated

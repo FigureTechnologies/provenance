@@ -95,6 +95,13 @@ func (m *RegistryEntry) Validate() error {
 		}
 	}
 
+	// registry_class_id is optional; validate format only when set.
+	if m.RegistryClassId != "" {
+		if err := ValidateRegistryClassID(m.RegistryClassId); err != nil {
+			errs = append(errs, fmt.Errorf("registry_class_id: %w", err))
+		}
+	}
+
 	return errors.Join(errs...)
 }
 
@@ -111,7 +118,22 @@ func (m *RegistryEntry) GetRoleAddrs(role RegistryRole) []string {
 	return nil
 }
 
-// Validate validates the RolesEntry
+// ValidateSingleAddressRoles returns an error if any role in singleAddressRoles has more than one
+// address in this entry. See SingleAddressRoles.
+func (m *RegistryEntry) ValidateSingleAddressRoles(singleAddressRoles map[RegistryRole]bool) error {
+	if m == nil {
+		return nil
+	}
+	var errs []error
+	for _, entry := range m.Roles {
+		if singleAddressRoles[entry.Role] && len(entry.Addresses) > 1 {
+			errs = append(errs, NewErrCodeInvalidField("roles",
+				"role %s has %d addresses, but the authorization policies for this entry read it with ASSIGNMENT_CURRENT, which requires exactly one",
+				entry.Role.ShortString(), len(entry.Addresses)))
+		}
+	}
+	return errors.Join(errs...)
+}
 func (m *RolesEntry) Validate() error {
 	if m == nil {
 		return fmt.Errorf("roles entry cannot be nil")

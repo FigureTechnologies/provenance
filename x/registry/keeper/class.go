@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"cosmossdk.io/collections"
+
 	"github.com/cosmos/cosmos-sdk/types/query"
 
 	"github.com/provenance-io/provenance/x/registry/types"
@@ -50,6 +51,30 @@ func (k Keeper) validateRegistryClassForEntry(ctx context.Context, registryClass
 	return nil
 }
 
+// validateRegistryClassChange returns an error unless signer may change the registry class of the
+// existing entry to newRegistryClassID (empty to remove it). Leaving the class unchanged, or setting
+// one on an entry without a class, needs nothing here. Replacing or removing an entry's class
+// requires the current class's maintainer, since the class's policies govern the entry until then.
+func (k Keeper) validateRegistryClassChange(ctx context.Context, entry *types.RegistryEntry, newRegistryClassID, signer string) error {
+	if entry.RegistryClassId == "" || entry.RegistryClassId == newRegistryClassID {
+		return nil
+	}
+	class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+	if err != nil {
+		return fmt.Errorf("could not get registry class %q: %w", entry.RegistryClassId, err)
+	}
+	if class == nil {
+		// Fail closed rather than let a missing class be replaced by anyone.
+		return types.NewErrCodeRegistryClassNotFound(entry.RegistryClassId)
+	}
+	if signer != class.Maintainer {
+		return types.NewErrCodeUnauthorized(fmt.Sprintf(
+			"signer %q is not the maintainer of registry class %q, so cannot change the entry's registry class",
+			signer, entry.RegistryClassId))
+	}
+	return nil
+}
+
 // SetRegistryClass stores a registry class in state.
 func (k Keeper) SetRegistryClass(ctx context.Context, class types.RegistryClass) error {
 	return k.RegistryClasses.Set(ctx, class.RegistryClassId, class)
@@ -79,8 +104,8 @@ func (k Keeper) CreateRegistryClass(ctx context.Context, class types.RegistryCla
 }
 
 // UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
-// class. Only the current maintainer (the provided signer) may update the rules. The maintainer
-// and asset class id are immutable.
+// class. Only the current maintainer (the provided signer) may update the rules. The asset class id
+// is immutable; the maintainer can only be changed with UpdateRegistryClassMaintainer.
 func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer, registryClassID string, roleAuths []types.RoleAuthorization) error {
 	class, err := k.GetRegistryClass(ctx, registryClassID)
 	if err != nil {
@@ -108,18 +133,48 @@ func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer
 	return nil
 }
 
+// UpdateRegistryClassMaintainer transfers a registry class to newMaintainer. If signer is not empty,
+// it must be the current maintainer; the caller is responsible for authorizing an empty signer (e.g.
+// a governance proposal). The new maintainer must differ from the current one.
+func (k Keeper) UpdateRegistryClassMaintainer(ctx context.Context, signer, registryClassID, newMaintainer string) error {
+	class, err := k.GetRegistryClass(ctx, registryClassID)
+	if err != nil {
+		return fmt.Errorf("could not get registry class: %w", err)
+	}
+	if class == nil {
+		return types.NewErrCodeRegistryClassNotFound(registryClassID)
+	}
+
+	if signer != "" && signer != class.Maintainer {
+		return types.NewErrCodeUnauthorized(
+			fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, registryClassID),
+		)
+	}
+	if newMaintainer == class.Maintainer {
+		return types.NewErrCodeInvalidField("new_maintainer",
+			"%q is already the maintainer of registry class %q", newMaintainer, registryClassID)
+	}
+
+	previous := class.Maintainer
+	class.Maintainer = newMaintainer
+	if err = class.Validate(); err != nil {
+		return err
+	}
+	if err = k.SetRegistryClass(ctx, *class); err != nil {
+		return fmt.Errorf("could not set registry class: %w", err)
+	}
+
+	k.EmitEvent(ctx, types.NewEventRegistryClassMaintainerUpdated(registryClassID, previous, newMaintainer))
+	return nil
+}
+
 // GetRegistryClasses returns the registry classes paginated.
 func (k Keeper) GetRegistryClasses(ctx context.Context, pagination *query.PageRequest) ([]types.RegistryClass, *query.PageResponse, error) {
-	ptrs, pageRes, err := query.CollectionPaginate(ctx, k.RegistryClasses, pagination, func(_ string, class types.RegistryClass) (*types.RegistryClass, error) {
-		return &class, nil
+	classes, pageRes, err := query.CollectionPaginate(ctx, k.RegistryClasses, pagination, func(_ string, class types.RegistryClass) (types.RegistryClass, error) {
+		return class, nil
 	})
 	if err != nil {
 		return nil, nil, err
-	}
-
-	classes := make([]types.RegistryClass, len(ptrs))
-	for i, p := range ptrs {
-		classes[i] = *p
 	}
 	return classes, pageRes, nil
 }
