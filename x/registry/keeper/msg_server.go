@@ -234,7 +234,9 @@ func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRol
 
 // AssociateRegistryClass associates or updates the registry class on an existing entry.
 // The entry must already exist; use RegisterNFT with a registry_class_id to set it on creation.
-// Auth: CONTROLLER or scope data owner (if NFT is a Metadata Scope) or NFT owner — either is sufficient.
+// Auth: if the entry already has a different registry class, only that class's maintainer may
+// replace it. Otherwise, the CONTROLLER or scope data owner (if NFT is a Metadata Scope) or NFT
+// owner — either is sufficient.
 func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAssociateRegistryClass) (*types.MsgAssociateRegistryClassResponse, error) {
 	entry, err := k.GetRegistry(ctx, msg.Key)
 	if err != nil {
@@ -244,12 +246,18 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		return nil, types.NewErrCodeRegistryNotFound(msg.Key.NftId)
 	}
 
-	// Either a CONTROLLER or the scope data owner / NFT owner may associate a registry class.
-	// Neither takes precedence — the first matching condition is sufficient.
-	isController := slices.Contains(entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER), msg.Signer)
-	if !isController {
-		if err := k.validateAssociateRegistryClassSigner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+	if entry.RegistryClassId != "" && entry.RegistryClassId != msg.RegistryClassId {
+		if err = k.validateRegistryClassChange(ctx, entry, msg.RegistryClassId, msg.Signer); err != nil {
 			return nil, err
+		}
+	} else {
+		// Either a CONTROLLER or the scope data owner / NFT owner may associate a registry class.
+		// Neither takes precedence — the first matching condition is sufficient.
+		isController := slices.Contains(entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER), msg.Signer)
+		if !isController {
+			if err := k.validateAssociateRegistryClassSigner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -443,9 +451,19 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 			return nil, fmt.Errorf("could not get existing registry entry [%d]: %w", i, err)
 		}
 
-		// A new entry for a scope must be keyed by the scope's own specification.
-		if orig == nil {
+		// A scope entry must be keyed by the scope's own specification to be created, or to be given
+		// a registry class it doesn't already have.
+		if orig == nil || (entry.RegistryClassId != "" && entry.RegistryClassId != orig.RegistryClassId) {
 			if err = k.validateScopeAssetClass(ctx, entry.Key); err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+		}
+
+		// Changing or removing an existing entry's registry class requires that class's maintainer,
+		// the same as unregistering it. Otherwise, the NFT owner could drop the class and then
+		// unregister the entry or change its roles without the class's policies.
+		if orig != nil && !isAuthority {
+			if err = k.validateRegistryClassChange(ctx, orig, entry.RegistryClassId, msg.Signer); err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
 		}

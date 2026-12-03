@@ -1004,7 +1004,9 @@ var xxx_messageInfo_MsgCancelRoleChangeResponse proto.InternalMessageInfo
 // entry without modifying any roles. This is the upgrade path from legacy (no-class) registration
 // to class-governed authorization.
 //
-// Authorization: the signer must satisfy at least one of the following — neither takes precedence:
+// Authorization: if the entry already has a different registry class, the signer must be that
+// class's maintainer. Otherwise, the signer must satisfy at least one of the following — neither
+// takes precedence:
 //   - CONTROLLER: the signer is one of the entry's CONTROLLER role addresses.
 //   - Scope data owner: if the NFT is a Provenance Metadata Scope, the signer is one of the
 //     scope's data-owner parties.
@@ -1822,8 +1824,9 @@ type MsgClient interface {
 	// Only the original proposer may cancel.
 	CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
-	// without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-	// data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// without modifying any roles. Replacing an entry's existing registry class requires that class's
+	// maintainer. Otherwise, the signer must be the CONTROLLER if one is set, or the scope data owner
+	// if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(ctx context.Context, in *MsgAssociateRegistryClass, opts ...grpc.CallOption) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module
@@ -2023,8 +2026,9 @@ type MsgServer interface {
 	// Only the original proposer may cancel.
 	CancelRoleChange(context.Context, *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
-	// without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-	// data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// without modifying any roles. Replacing an entry's existing registry class requires that class's
+	// maintainer. Otherwise, the signer must be the CONTROLLER if one is set, or the scope data owner
+	// if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(context.Context, *MsgAssociateRegistryClass) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module

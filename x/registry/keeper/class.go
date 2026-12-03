@@ -51,6 +51,30 @@ func (k Keeper) validateRegistryClassForEntry(ctx context.Context, registryClass
 	return nil
 }
 
+// validateRegistryClassChange returns an error unless signer may change the registry class of the
+// existing entry to newRegistryClassID (empty to remove it). Leaving the class unchanged, or setting
+// one on an entry without a class, needs nothing here. Replacing or removing an entry's class
+// requires the current class's maintainer, since the class's policies govern the entry until then.
+func (k Keeper) validateRegistryClassChange(ctx context.Context, entry *types.RegistryEntry, newRegistryClassID, signer string) error {
+	if entry.RegistryClassId == "" || entry.RegistryClassId == newRegistryClassID {
+		return nil
+	}
+	class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+	if err != nil {
+		return fmt.Errorf("could not get registry class %q: %w", entry.RegistryClassId, err)
+	}
+	if class == nil {
+		// Fail closed rather than let a missing class be replaced by anyone.
+		return types.NewErrCodeRegistryClassNotFound(entry.RegistryClassId)
+	}
+	if signer != class.Maintainer {
+		return types.NewErrCodeUnauthorized(fmt.Sprintf(
+			"signer %q is not the maintainer of registry class %q, so cannot change the entry's registry class",
+			signer, entry.RegistryClassId))
+	}
+	return nil
+}
+
 // SetRegistryClass stores a registry class in state.
 func (k Keeper) SetRegistryClass(ctx context.Context, class types.RegistryClass) error {
 	return k.RegistryClasses.Set(ctx, class.RegistryClassId, class)

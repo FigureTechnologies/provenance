@@ -80,8 +80,9 @@ service Msg {
   rpc CancelRoleChange(MsgCancelRoleChange) returns (MsgCancelRoleChangeResponse);
 
   // AssociateRegistryClass associates or updates the registry class for an existing registry entry
-  // without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-  // data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+  // without modifying any roles. Replacing an entry's existing registry class requires that class's
+  // maintainer. Otherwise, the signer must be the CONTROLLER if one is set, or the scope data owner
+  // if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
   rpc AssociateRegistryClass(MsgAssociateRegistryClass) returns (MsgAssociateRegistryClassResponse);
 
   // UpdateParams is a governance proposal endpoint for updating the registry module's params,
@@ -296,7 +297,9 @@ message MsgCancelRoleChangeResponse {}
 // entry without modifying any roles. This is the upgrade path from legacy (no-class) registration
 // to class-governed authorization.
 //
-// Authorization: the signer must satisfy at least one of the following — neither takes precedence:
+// Authorization: if the entry already has a different registry class, the signer must be that
+// class's maintainer. Otherwise, the signer must satisfy at least one of the following — neither
+// takes precedence:
 //   - CONTROLLER: the signer is one of the entry's CONTROLLER role addresses.
 //   - Scope data owner: if the NFT is a Provenance Metadata Scope, the signer is one of the
 //     scope's data-owner parties.

@@ -120,7 +120,10 @@ This action will overwrite any existing registry entry to the one provided.
 
 It is expected to fail if:
 * The `signer` is not the owner of one or more NFTs involved.
-* A new entry is for a Provenance Metadata Scope, and its `asset_class_id` is not the scope's specification id.
+* An entry is for a Provenance Metadata Scope whose specification id is not its `asset_class_id`, and the entry
+  is new or is being given a registry class it doesn't already have.
+* An existing entry's registry class would be changed or removed, and the `signer` is not that class's maintainer.
+  This doesn't apply to the authority addresses.
 * An entry would have more than one address in a role that must have only one (see [Single-address roles](#single-address-roles)).
 * The msg is invalid.
 
