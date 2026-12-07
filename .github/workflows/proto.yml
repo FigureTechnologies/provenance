@@ -51,7 +51,7 @@ jobs:
         uses: bufbuild/buf-breaking-action@v1.1.4
         with:
           input: 'proto'
-          against: 'https://github.com/provenance-io/provenance.git#branch=${{ steps.setup.outputs.base-branch }},subdir=proto'
+          against: '${{ github.server_url }}/${{ github.repository }}.git#branch=${{ steps.setup.outputs.base-branch }},subdir=proto'
       - name: provenance breaking results
         if: always() && steps.breaking-prov.outcome == 'failure'
         run: |
@@ -63,7 +63,7 @@ jobs:
         uses: bufbuild/buf-breaking-action@v1.1.4
         with:
           input: 'third_party/proto'
-          against: 'https://github.com/provenance-io/provenance.git#branch=${{ steps.setup.outputs.base-branch }},subdir=third_party/proto'
+          against: '${{ github.server_url }}/${{ github.repository }}.git#branch=${{ steps.setup.outputs.base-branch }},subdir=third_party/proto'
       - name: third-party breaking results
         if: always() && steps.breaking-third.outcome == 'failure'
         run: |
