@@ -5,7 +5,6 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
@@ -82,25 +81,29 @@ func (k Keeper) GetNFTOwner(ctx context.Context, assetClassID, nftID *string) sd
 	return k.NFTKeeper.GetOwner(ctx, *assetClassID, *nftID)
 }
 
-// validateAssociateRegistryClassSigner checks whether signer is authorized at the NFT-ownership
-// tier for AssociateRegistryClass. For Metadata Scopes the signer must be one of the scope's
-// data-owner parties; for all other NFTs the signer must be the value/NFT owner.
-func (k Keeper) validateAssociateRegistryClassSigner(ctx context.Context, assetClassID, nftID *string, signer string) error {
+// validateNFTOwnerOrScopeDataOwner returns nil if signer may register the NFT, or associate a registry
+// class with an entry that has none. For a Provenance Metadata Scope, the signer must be the scope's
+// value owner or one of its required (non-optional) data owners, whatever their party role. For all
+// other NFTs, the signer must own the NFT.
+func (k Keeper) validateNFTOwnerOrScopeDataOwner(ctx context.Context, assetClassID, nftID *string, signer string) error {
 	metadataAddress, isMetadataScope := types.MetadataScopeID(*nftID)
-	if isMetadataScope {
-		sdkCtx := sdk.UnwrapSDKContext(ctx)
-		scope, found := k.MetadataKeeper.GetScope(sdkCtx, metadataAddress)
-		if !found {
-			return types.NewErrCodeNFTNotFound(*nftID)
-		}
-		for _, party := range scope.Owners {
-			if party.Address == signer && party.Role == metadatatypes.PartyType_PARTY_TYPE_OWNER {
-				return nil
-			}
-		}
-		return types.NewErrCodeUnauthorized("signer is not a data owner (PARTY_TYPE_OWNER) of the scope")
+	if !isMetadataScope {
+		return k.ValidateNFTOwner(ctx, assetClassID, nftID, signer)
 	}
-	return k.ValidateNFTOwner(ctx, assetClassID, nftID, signer)
+
+	scope, found := k.MetadataKeeper.GetScope(sdk.UnwrapSDKContext(ctx), metadataAddress)
+	if !found {
+		return types.NewErrCodeNFTNotFound(*nftID)
+	}
+	for _, party := range scope.Owners {
+		if !party.Optional && party.Address == signer {
+			return nil
+		}
+	}
+	if valueOwner := k.GetNFTOwner(ctx, assetClassID, nftID); len(valueOwner) > 0 && valueOwner.String() == signer {
+		return nil
+	}
+	return types.NewErrCodeUnauthorized("signer is neither the value owner nor a required data owner of the scope")
 }
 
 // Returns an error if owned by someone else, or if the NFT doesn't exist.

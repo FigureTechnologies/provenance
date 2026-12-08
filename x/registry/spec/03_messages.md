@@ -21,7 +21,9 @@ It is expected to fail if:
 * The NFT does not exist.
 * The NFT is a Provenance Metadata Scope, and the `asset_class_id` is not the scope's specification id.
 * The NFT already has a registry.
-* The `signer` is not the owner of the NFT.
+* The NFT is a Provenance Metadata Scope, and the `signer` is neither the scope's value owner nor one of its
+  required (non-optional) data owners. Any party role is accepted.
+* The NFT is not a Provenance Metadata Scope, and the `signer` is not the owner of the NFT.
 * A role would have more than one address while the entry's authorization policies read it with `ASSIGNMENT_CURRENT` (see [Single-address roles](#single-address-roles)).
 * The msg is invalid.
 
@@ -119,7 +121,8 @@ Multiple registries can be created or updated at once using a `MsgRegistryBulkUp
 This action will overwrite any existing registry entry to the one provided.
 
 It is expected to fail if:
-* The `signer` is not the owner of one or more NFTs involved.
+* An entry is new, and the `signer` could not register it with a `MsgRegisterNFT` (see [RegisterNFT](#registernft)).
+* An entry already exists, and the `signer` is not the owner of the NFT.
 * An entry is for a Provenance Metadata Scope whose specification id is not its `asset_class_id`, and the entry
   is new or is being given a registry class it doesn't already have.
 * An existing entry's registry class would be changed or removed, and the `signer` is not that class's maintainer.

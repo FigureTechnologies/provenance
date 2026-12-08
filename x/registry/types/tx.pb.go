@@ -1016,11 +1016,9 @@ var xxx_messageInfo_MsgCancelRoleChangeResponse proto.InternalMessageInfo
 // to class-governed authorization.
 //
 // Authorization: if the entry already has a different registry class, the signer must be that
-// class's maintainer. Otherwise, the signer must satisfy at least one of the following — neither
-// takes precedence:
-//   - CONTROLLER: the signer is one of the entry's CONTROLLER role addresses.
-//   - Scope data owner: if the NFT is a Provenance Metadata Scope, the signer is one of the
-//     scope's data-owner parties.
+// class's maintainer. Otherwise:
+//   - Scope: if the NFT is a Provenance Metadata Scope, the signer is the scope's value owner or any
+//     of its required (non-optional) data owners, whatever their party role.
 //   - NFT owner: for all other NFTs, the signer owns the NFT.
 type MsgAssociateRegistryClass struct {
 	// signer is the address authorizing this association.
@@ -1789,6 +1787,8 @@ const _ = grpc.SupportPackageIsVersion4
 type MsgClient interface {
 	// RegisterNFT registers a new NFT in the registry.
 	// This creates a new registry entry with the specified roles and addresses.
+	// For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	RegisterNFT(ctx context.Context, in *MsgRegisterNFT, opts ...grpc.CallOption) (*MsgRegisterNFTResponse, error)
 	// GrantRole grants a role to one or more addresses.
 	// This adds the specified addresses to the role for the given registry key.
@@ -1807,6 +1807,8 @@ type MsgClient interface {
 	UnregisterNFT(ctx context.Context, in *MsgUnregisterNFT, opts ...grpc.CallOption) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
+	// A new entry may be created by any signer that may register it with RegisterNFT. Updating an
+	// existing entry requires the NFT owner.
 	// Each registry in this will cost one MsgRegisterNFT.
 	RegistryBulkUpdate(ctx context.Context, in *MsgRegistryBulkUpdate, opts ...grpc.CallOption) (*MsgRegistryBulkUpdateResponse, error)
 	// SetRoles atomically sets the desired state for one or more roles on a registry entry.
@@ -1841,8 +1843,8 @@ type MsgClient interface {
 	CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
 	// without modifying any roles. Replacing an entry's existing registry class requires that class's
-	// maintainer. Otherwise, the signer must be the CONTROLLER if one is set, or the scope data owner
-	// if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// maintainer. Otherwise, the signer must be the scope's value owner or any of its required data
+	// owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(ctx context.Context, in *MsgAssociateRegistryClass, opts ...grpc.CallOption) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module
@@ -1997,6 +1999,8 @@ func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts 
 type MsgServer interface {
 	// RegisterNFT registers a new NFT in the registry.
 	// This creates a new registry entry with the specified roles and addresses.
+	// For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	RegisterNFT(context.Context, *MsgRegisterNFT) (*MsgRegisterNFTResponse, error)
 	// GrantRole grants a role to one or more addresses.
 	// This adds the specified addresses to the role for the given registry key.
@@ -2015,6 +2019,8 @@ type MsgServer interface {
 	UnregisterNFT(context.Context, *MsgUnregisterNFT) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
+	// A new entry may be created by any signer that may register it with RegisterNFT. Updating an
+	// existing entry requires the NFT owner.
 	// Each registry in this will cost one MsgRegisterNFT.
 	RegistryBulkUpdate(context.Context, *MsgRegistryBulkUpdate) (*MsgRegistryBulkUpdateResponse, error)
 	// SetRoles atomically sets the desired state for one or more roles on a registry entry.
@@ -2049,8 +2055,8 @@ type MsgServer interface {
 	CancelRoleChange(context.Context, *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
 	// without modifying any roles. Replacing an entry's existing registry class requires that class's
-	// maintainer. Otherwise, the signer must be the CONTROLLER if one is set, or the scope data owner
-	// if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// maintainer. Otherwise, the signer must be the scope's value owner or any of its required data
+	// owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(context.Context, *MsgAssociateRegistryClass) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module

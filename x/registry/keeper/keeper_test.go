@@ -1445,9 +1445,9 @@ func (s *KeeperTestSuite) TestRegisterNFTMsgServer() {
 	}
 }
 
-// TestAssociateRegistryClass_ControllerCanAssociate verifies that a CONTROLLER signer can
-// associate a registry class on an existing entry.
-func (s *KeeperTestSuite) TestAssociateRegistryClass_ControllerCanAssociate() {
+// TestAssociateRegistryClass_ControllerCannotAssociate verifies that a CONTROLLER signer that does
+// not own the NFT cannot associate a registry class on an existing entry.
+func (s *KeeperTestSuite) TestAssociateRegistryClass_ControllerCannotAssociate() {
 	require := s.Require()
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
 
@@ -1460,27 +1460,27 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ControllerCanAssociate() {
 	}
 	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, class))
 
-	// Register with a controller but no class yet.
+	// Register with user2 as the controller but no class yet; user1 owns the NFT.
 	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
 	}, ""))
 
 	msg := &types.MsgAssociateRegistryClass{
-		Signer:          s.user1,
+		Signer:          s.user2,
 		Key:             key,
 		RegistryClassId: "test-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.NoError(err, "controller must be allowed to associate a registry class")
+	require.ErrorContains(err, "signer does not own the NFT", "a controller that does not own the NFT must be rejected")
 
 	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
 	require.NoError(err)
 	require.NotNil(entry)
-	require.Equal("test-class", entry.RegistryClassId, "registry_class_id must be updated")
+	require.Empty(entry.RegistryClassId, "registry_class_id must not be updated")
 }
 
 // TestAssociateRegistryClass_NFTOwnerCanAssociateWhenControllerSet verifies that the NFT owner can
-// associate a registry class even when a separate controller is set — neither takes precedence.
+// associate a registry class even when a separate controller is set.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_NFTOwnerCanAssociateWhenControllerSet() {
 	require := s.Require()
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
@@ -1511,8 +1511,8 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NFTOwnerCanAssociateWhenCon
 	require.Equal("test-class", entry.RegistryClassId)
 }
 
-
-// controller nor the NFT owner is rejected even when a controller is set on the entry.
+// TestAssociateRegistryClass_UnauthorizedSignerRejected verifies that a signer who does not own the
+// NFT is rejected.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_UnauthorizedSignerRejected() {
 	require := s.Require()
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
@@ -1535,7 +1535,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_UnauthorizedSignerRejected(
 		RegistryClassId: "test-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.Error(err, "signer who is neither controller nor NFT owner must be rejected")
+	require.Error(err, "signer who does not own the NFT must be rejected")
 }
 
 // TestAssociateRegistryClass_NFTOwnerCanAssociateWithoutController verifies that the NFT owner can
@@ -1614,9 +1614,9 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeDataOwnerCanAssociate(
 	require.NoError(err, "scope data owner must be allowed to associate a registry class")
 }
 
-// TestAssociateRegistryClass_NonOwnerScopePartyRejected verifies that a scope party whose role is
-// not PARTY_TYPE_OWNER is rejected, even though they appear in scope.Owners.
-func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected() {
+// TestAssociateRegistryClass_OptionalScopePartyRejected verifies that an optional scope party is
+// rejected, even though they appear in scope.Owners.
+func (s *KeeperTestSuite) TestAssociateRegistryClass_OptionalScopePartyRejected() {
 	require := s.Require()
 
 	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
@@ -1625,10 +1625,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected(
 		scopeID,
 		specID,
 		[]metadatatypes.Party{
-			// user1 is an originator — not a data owner.
-			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_ORIGINATOR},
+			// user1 is an optional party — not a required data owner.
+			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_OWNER, Optional: true},
 		},
-		nil, "", false,
+		nil, "", true,
 	)
 	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
 
@@ -1651,10 +1651,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected(
 		RegistryClassId: "scope-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.ErrorContains(err, "PARTY_TYPE_OWNER", "scope party with non-OWNER role must be rejected")
+	require.ErrorContains(err, "required data owner", "optional scope party must be rejected")
 }
 
-
+// TestAssociateRegistryClass_EmptyClassIdRejected verifies that an empty registry_class_id is
 // rejected at ValidateBasic.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_EmptyClassIdRejected() {
 	require := s.Require()

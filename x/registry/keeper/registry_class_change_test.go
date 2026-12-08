@@ -90,8 +90,8 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_MaintainerCanChangeClass() {
 }
 
 // TestAssociateRegistryClass_ReplacingClassRequiresMaintainer verifies that only the current class's
-// maintainer can replace an entry's registry class, even though the NFT owner and CONTROLLER can
-// associate a class with an entry that has none.
+// maintainer can replace an entry's registry class, even though the NFT owner can associate a class
+// with an entry that has none.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_ReplacingClassRequiresMaintainer() {
 	require := s.Require()
 	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)

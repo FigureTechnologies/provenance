@@ -30,8 +30,8 @@ func (k msgServer) RegisterNFT(ctx context.Context, msg *types.MsgRegisterNFT) (
 		return nil, err
 	}
 
-	// Validate that the signer owns the NFT
-	if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+	// Validate that the signer owns the NFT, or is the scope's value owner or a required data owner.
+	if err := k.validateNFTOwnerOrScopeDataOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
 		return nil, err
 	}
 
@@ -259,8 +259,8 @@ func (k msgServer) validatePendingChangeMaintainer(ctx context.Context, change *
 // AssociateRegistryClass associates or updates the registry class on an existing entry.
 // The entry must already exist; use RegisterNFT with a registry_class_id to set it on creation.
 // Auth: if the entry already has a different registry class, only that class's maintainer may
-// replace it. Otherwise, the CONTROLLER or scope data owner (if NFT is a Metadata Scope) or NFT
-// owner — either is sufficient.
+// replace it. Otherwise, the signer must be the scope's value owner or a required data owner (if the
+// NFT is a Metadata Scope), or the NFT owner.
 func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAssociateRegistryClass) (*types.MsgAssociateRegistryClassResponse, error) {
 	entry, err := k.GetRegistry(ctx, msg.Key)
 	if err != nil {
@@ -274,15 +274,8 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		if err = k.validateRegistryClassChange(ctx, entry, msg.RegistryClassId, msg.Signer); err != nil {
 			return nil, err
 		}
-	} else {
-		// Either a CONTROLLER or the scope data owner / NFT owner may associate a registry class.
-		// Neither takes precedence — the first matching condition is sufficient.
-		isController := slices.Contains(entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER), msg.Signer)
-		if !isController {
-			if err := k.validateAssociateRegistryClassSigner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-				return nil, err
-			}
-		}
+	} else if err = k.validateNFTOwnerOrScopeDataOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+		return nil, err
 	}
 
 	if err := k.validateRegistryClassForEntry(ctx, msg.RegistryClassId, entry.Key.AssetClassId); err != nil {
@@ -454,22 +447,29 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
 
-		// Validate that the signer owns the NFT
+		// Get the original registry, so we know what we're updating.
+		orig, err := k.GetRegistry(ctx, entry.Key)
+		if err != nil {
+			return nil, fmt.Errorf("could not get existing registry entry [%d]: %w", i, err)
+		}
+
+		/*
+		 * Like RegisterNFT, a new entry may be created by the NFT owner, or by a scope's value owner or
+		 * required data owner. Updating an existing entry still requires the NFT owner.
+		 */
 		if !isAuthority {
-			if err := k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, msg.Signer); err != nil {
+			validateSigner := k.ValidateNFTOwner
+			if orig == nil {
+				validateSigner = k.validateNFTOwnerOrScopeDataOwner
+			}
+			if err = validateSigner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, msg.Signer); err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
 		}
 
 		// If a registry class is referenced, it must exist and match this entry's asset class.
-		if err := k.validateRegistryClassForEntry(ctx, entry.RegistryClassId, entry.Key.AssetClassId); err != nil {
+		if err = k.validateRegistryClassForEntry(ctx, entry.RegistryClassId, entry.Key.AssetClassId); err != nil {
 			return nil, fmt.Errorf("[%d]: %w", i, err)
-		}
-
-		// Get the original registry, so we know what we're updating.
-		orig, err := k.GetRegistry(ctx, entry.Key)
-		if err != nil {
-			return nil, fmt.Errorf("could not get existing registry entry [%d]: %w", i, err)
 		}
 
 		// A scope entry must be keyed by the scope's own specification to be created, or to be given
@@ -492,8 +492,8 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		// When updating an existing entry, validate each role change through the authorization
 		// engine so that RegistryBulkUpdate cannot bypass the multi-party policies enforced by
 		// GrantRole, RevokeRole, and SetRoles. Authority addresses are exempt from this check (they
-		// also bypass NFT-ownership validation above). New registrations (orig == nil) are treated
-		// like RegisterNFT: NFT ownership was already verified, so initial role seeding is allowed.
+		// also bypass the signer validation above). New registrations (orig == nil) are treated
+		// like RegisterNFT: the signer was already verified, so initial role seeding is allowed.
 		if orig != nil && !isAuthority {
 			roleAuths, err := getRoleAuths(orig)
 			if err != nil {
