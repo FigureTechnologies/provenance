@@ -4,11 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/provenance-io/provenance/app"
 	"github.com/provenance-io/provenance/testutil"
 	"github.com/provenance-io/provenance/testutil/assertions"
 
@@ -29,61 +26,13 @@ func TestAllMsgsGetSigners(t *testing.T) {
 		func(signer string) sdk.Msg { return &MsgSetRoles{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgCreateRegistryClass{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgUpdateRegistryClassRoleAuthorization{Signer: signer} },
+		func(signer string) sdk.Msg { return &MsgUpdateRegistryClassMaintainer{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgGovUpdateRegistryClassMaintainer{Authority: signer} },
 		func(signer string) sdk.Msg { return &MsgUpdateParams{Authority: signer} },
 	}
 	msgMakersMulti := []testutil.MsgMakerMulti{}
 
-	// MsgUpdateRegistryClassMaintainer has two fixed signer fields, so it is tested separately.
-	var allRequestMsgs []sdk.Msg
-	for _, msg := range AllRequestMsgs {
-		if _, ok := msg.(*MsgUpdateRegistryClassMaintainer); !ok {
-			allRequestMsgs = append(allRequestMsgs, msg)
-		}
-	}
-
-	testutil.RunGetSignersTests(t, allRequestMsgs, msgMakers, msgMakersMulti)
-}
-
-func TestMsgUpdateRegistryClassMaintainer_GetSigners(t *testing.T) {
-	encCfg := app.MakeTestEncodingConfig(t)
-	current := sdk.AccAddress("current_maintainer__")
-	newMaintainer := sdk.AccAddress("new_maintainer______")
-
-	tests := []struct {
-		name   string
-		msg    *MsgUpdateRegistryClassMaintainer
-		exp    [][]byte
-		expErr string
-	}{
-		{
-			name: "both signers",
-			msg:  &MsgUpdateRegistryClassMaintainer{Signer: current.String(), NewMaintainer: newMaintainer.String()},
-			exp:  [][]byte{current, newMaintainer},
-		},
-		{
-			name:   "no new maintainer",
-			msg:    &MsgUpdateRegistryClassMaintainer{Signer: current.String()},
-			expErr: "empty address string is not allowed",
-		},
-		{
-			name:   "bad signer",
-			msg:    &MsgUpdateRegistryClassMaintainer{Signer: "badaddr", NewMaintainer: newMaintainer.String()},
-			expErr: "decoding bech32 failed",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			signers, _, err := encCfg.Marshaler.GetMsgV1Signers(tc.msg)
-			if tc.expErr != "" {
-				assertions.RequireErrorContents(t, err, []string{tc.expErr})
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tc.exp, signers)
-		})
-	}
+	testutil.RunGetSignersTests(t, AllRequestMsgs, msgMakers, msgMakersMulti)
 }
 
 func TestMsgRegisterNFT_ValidateBasic(t *testing.T) {

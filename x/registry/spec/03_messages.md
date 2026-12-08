@@ -141,8 +141,8 @@ See also: [RegistryEntry](01_concepts.md#registryentry).
 ## UpdateRegistryClassMaintainer
 
 A registry class can be transferred to a new maintainer using a `MsgUpdateRegistryClassMaintainer`.
-Both the current maintainer (`signer`) and the `new_maintainer` must sign it, so a class cannot be transferred to
-an address nobody controls.
+The `signer` must be the current maintainer. The `new_maintainer` does not sign, so make sure it is an address
+that can sign for the class.
 
 It is expected to fail if:
 * The registry class does not exist.

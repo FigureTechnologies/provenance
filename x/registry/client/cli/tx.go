@@ -403,8 +403,7 @@ func CmdUpdateRegistryClassMaintainer() *cobra.Command {
 		Use:   "update-registry-class-maintainer <registry_class_id> <new_maintainer>",
 		Short: "Transfer a registry class to a new maintainer",
 		Long: `Transfer a registry class to a new maintainer. The --from signer must be the current
-maintainer, and the new maintainer must also sign the transaction, e.g. by generating it with
---generate-only and having both keys sign it.`,
+maintainer.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clientCtx, err := client.GetClientTxContext(cmd)

@@ -64,8 +64,8 @@ service Msg {
   rpc UpdateRegistryClassRoleAuthorization(MsgUpdateRegistryClassRoleAuthorization)
       returns (MsgUpdateRegistryClassRoleAuthorizationResponse);
 
-  // UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. Both the current
-  // maintainer and the new maintainer must sign.
+  // UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be
+  // the current maintainer.
   rpc UpdateRegistryClassMaintainer(MsgUpdateRegistryClassMaintainer)
       returns (MsgUpdateRegistryClassMaintainerResponse);
 
@@ -366,11 +366,9 @@ message MsgUpdateRegistryClassRoleAuthorization {
 // UpdateRegistryClassRoleAuthorization.
 message MsgUpdateRegistryClassRoleAuthorizationResponse {}
 
-// MsgUpdateRegistryClassMaintainer transfers a registry class to a new maintainer. Requiring the new
-// maintainer's signature ensures the class cannot be transferred to an address nobody controls.
+// MsgUpdateRegistryClassMaintainer transfers a registry class to a new maintainer.
 message MsgUpdateRegistryClassMaintainer {
   option (cosmos.msg.v1.signer) = "signer";
-  option (cosmos.msg.v1.signer) = "new_maintainer";
 
   // signer must be the current maintainer address.
   string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
@@ -378,8 +376,8 @@ message MsgUpdateRegistryClassMaintainer {
   // registry_class_id identifies the registry class to update.
   string registry_class_id = 2;
 
-  // new_maintainer is the address that becomes the maintainer. It must also sign, and must differ
-  // from the current maintainer.
+  // new_maintainer is the address that becomes the maintainer. It must differ from the current
+  // maintainer.
   string new_maintainer = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 }
 

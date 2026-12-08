@@ -22,7 +22,7 @@ message RegistryClass {
   string asset_class_id = 2;
 
   // maintainer is the address authorized to manage this registry class. It can only be changed with
-  // MsgUpdateRegistryClassMaintainer (signed by the current and new maintainer) or
+  // MsgUpdateRegistryClassMaintainer (signed by the current maintainer) or
   // MsgGovUpdateRegistryClassMaintainer (governance).
   string maintainer = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 

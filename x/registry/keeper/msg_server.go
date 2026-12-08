@@ -303,7 +303,7 @@ func (k msgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, msg
 }
 
 // UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be the
-// current maintainer, and the new maintainer must also sign (enforced by the msg's signers).
+// current maintainer.
 func (k msgServer) UpdateRegistryClassMaintainer(ctx context.Context, msg *types.MsgUpdateRegistryClassMaintainer) (*types.MsgUpdateRegistryClassMaintainerResponse, error) {
 	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, msg.Signer, msg.RegistryClassId, msg.NewMaintainer); err != nil {
 		return nil, err
