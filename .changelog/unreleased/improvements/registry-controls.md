@@ -1,3 +1,14 @@
+* Add `MsgAssociateRegistryClass` to the registry module, allowing an existing legacy registry
+  entry to be upgraded to use a registry class without modifying roles. For a Provenance Metadata
+  Scope, the signer must be the scope's value owner or any of its required (non-optional) data owners,
+  whatever their party role; for other NFTs, the signer must own the NFT. Replacing an entry's existing
+  registry class requires that class's maintainer instead.
+* Allow a Provenance Metadata Scope's value owner or any of its required (non-optional) data owners,
+  whatever their party role, to sign `MsgRegisterNFT` for the scope, and to create a new entry for it with
+  `MsgRegistryBulkUpdate`. Updating an existing entry with `MsgRegistryBulkUpdate` still requires the NFT owner.
+* Add the `REGISTRY_CLASS_ROLE_MAINTAINER` registry class role selector so a registry class can opt role
+  policies into an authorization path satisfied by the class maintainer. The class maintainer may also
+  cancel pending role changes on entries associated with the class.
 * Require the registry class maintainer to sign `MsgUnregisterNFT` for a registry entry that has a
   registry class. Entries without a registry class still require a CONTROLLER, or the NFT owner when
   no CONTROLLER is set. `MsgRegistryBulkUpdate` likewise requires the maintainer to change or remove
@@ -12,9 +23,18 @@
   when approving a pending role change that can no longer be applied.
 * Index registry pending role changes by expiration and remove expired changes in the registry
   module's `BeginBlock`, emitting `EventRoleChangeExpired` for each. Approving an expired change that
-  has not been pruned yet is rejected, and proposing the same role updates as one replaces it with a
-  new pending change.
+  has not been pruned yet removes it without failing the transaction (reported via
+  `MsgApproveRoleChangeResponse.expired` and `EventRoleChangeExpired`), and proposing the same role
+  updates as an expired change replaces it with a new pending change.
 * Limit the size of registry role authorization policies: at most 25 policies, 10 authorization paths
   per policy, 10 signature requirements per path, 10 role selectors per requirement, 10 role priority
   entries, 256-character path descriptions, and 8192 bytes per encoded registry class.
   `MsgRegistryBulkUpdate` now resolves each registry class's policies once per message.
+* Evaluate each registry role assignment's `*_ANY` / `*_ALL` address condition before combining roles
+  with the signature requirement type.
+* Validate registry pending role changes in genesis: each change must be well-formed with an id that
+  matches its key and role updates, ids must be unique, and each change must target a registry entry
+  in genesis that has no other pending change.
+* Add `proposer` to the registry module's `EventRoleUpdated`. For changes applied via the propose/approve
+  flow it is the `MsgProposeRoleChange` signer; for `MsgGrantRole`, `MsgRevokeRole`, and `MsgSetRoles` it is
+  the message signer. When executed via authz, it is the granter rather than the grantee.
