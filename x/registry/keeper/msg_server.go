@@ -3,7 +3,6 @@ package keeper
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/gogoproto/proto"
@@ -380,13 +379,13 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 }
 
 // validateUnregisterSigner checks that signer may unregister the entry. Unregistering removes every
-// role at once, so an NFT owner could otherwise bypass multi-party role policies by unregistering and
-// re-registering with new roles.
+// role at once, so for an entry with a registry class, anyone but the class maintainer could
+// otherwise bypass the class's role policies by unregistering and re-registering with new roles.
 //
 //   - If the entry has a registry class, only that class's maintainer may unregister it.
-//   - Otherwise, if a CONTROLLER is set, the signer must be a controller. The controller does not
-//     need to own the NFT.
-//   - Otherwise, the signer must own the NFT.
+//   - Otherwise, the signer must be a party that could register the NFT: for a Provenance Metadata
+//     Scope, its value owner or one of its required data owners, and for other NFTs, the NFT owner.
+//     Those parties can already associate a registry class they maintain with such an entry.
 func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.RegistryEntry, signer string) error {
 	if entry.RegistryClassId != "" {
 		// Fails closed rather than falling back to a weaker check.
@@ -402,14 +401,7 @@ func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.Re
 		return nil
 	}
 
-	if controllers := entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER); len(controllers) > 0 {
-		if !slices.Contains(controllers, signer) {
-			return types.NewErrCodeUnauthorized("signer is not the controller")
-		}
-		return nil
-	}
-
-	return k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, signer)
+	return k.validateNFTOwnerOrScopeDataOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, signer)
 }
 
 // These are addresses with special access to the RegistryBulkUpdate endpoint.

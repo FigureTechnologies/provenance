@@ -170,7 +170,8 @@ func CmdUnregisterNFT() *cobra.Command {
 		Long: `Unregister an NFT, removing its entire registry entry.
 
 If the entry is associated with a registry class, the --from signer must be that class's maintainer.
-Otherwise, the signer must be the CONTROLLER if one is set, or the NFT owner if not.`,
+Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of its
+required data owners, and for other NFTs, the NFT owner.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clientCtx, err := client.GetClientTxContext(cmd)

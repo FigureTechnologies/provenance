@@ -118,8 +118,8 @@ A registry can be deleted using a `MsgUnregisterNFT`.
 It is expected to fail if:
 * The NFT does not yet have a registry.
 * The registry entry has a registry class, and the `signer` is not that class's maintainer.
-* The registry entry has no registry class but has a `CONTROLLER`, and the `signer` is not one of the controllers.
-* The registry entry has neither a registry class nor a `CONTROLLER`, and the `signer` is not the owner of the NFT.
+* The registry entry has no registry class, and the `signer` could not register the NFT (see
+  [RegisterNFT](#registernft)). A `CONTROLLER` on the entry does not matter.
 * The msg is invalid.
 
 ### MsgUnregisterNFT
@@ -245,8 +245,7 @@ A registry class is associated with an existing registry entry, without changing
 `MsgAssociateRegistryClass`. An entry without a registry class can be associated by the same parties that can
 register it with a `MsgRegisterNFT`, so the value owner or any required data owner of a scope can move a legacy
 entry onto a class that they maintain. Associating a class replaces the module params as the source of the entry's
-policies, and makes the class maintainer the only party that can unregister the entry, even if the entry has a
-`CONTROLLER`.
+policies, and makes the class maintainer the only party that can unregister the entry.
 
 It is expected to fail if:
 * The NFT does not yet have a registry.

@@ -384,9 +384,9 @@ var xxx_messageInfo_MsgRevokeRoleResponse proto.InternalMessageInfo
 // This message removes the entire registry entry for the specified key.
 type MsgUnregisterNFT struct {
 	// signer is the address that is authorized to unregister NFTs.
-	// If the entry has a registry class, the signer must be that class's maintainer. Otherwise, if
-	// the entry has a CONTROLLER, the signer must be one of the controllers. Otherwise, the signer
-	// must own the NFT.
+	// If the entry has a registry class, the signer must be that class's maintainer. Otherwise, for a
+	// Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key is the registry key to remove.
 	// This identifies the specific registry entry to delete.
@@ -1803,7 +1803,9 @@ type MsgClient interface {
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
 	// If the entry is associated with a registry class, only the registry class maintainer may sign.
-	// Otherwise, the CONTROLLER must sign if one is set, or the NFT owner if not.
+	// Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+	// its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+	// own the NFT.
 	UnregisterNFT(ctx context.Context, in *MsgUnregisterNFT, opts ...grpc.CallOption) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
@@ -2015,7 +2017,9 @@ type MsgServer interface {
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
 	// If the entry is associated with a registry class, only the registry class maintainer may sign.
-	// Otherwise, the CONTROLLER must sign if one is set, or the NFT owner if not.
+	// Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+	// its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+	// own the NFT.
 	UnregisterNFT(context.Context, *MsgUnregisterNFT) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.

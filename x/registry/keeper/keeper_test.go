@@ -799,11 +799,9 @@ func (s *KeeperTestSuite) GenesisTest() {
 	s.Require().Equal(genesis1, genesis2)
 }
 
-// TestUnregisterNFT_RequiresControllerSignature verifies that when a CONTROLLER is set, the
-// controller (not the NFT owner) must sign. When no controller is set, the NFT owner signs.
-// This prevents an owner from bypassing policies via unregister+re-register while ensuring
-// the controller can always unregister even if they don't own the NFT.
-func (s *KeeperTestSuite) TestUnregisterNFT_RequiresControllerSignature() {
+// TestUnregisterNFT_WithoutRegistryClass verifies that an entry without a registry class can be
+// unregistered by the NFT owner, whether or not a CONTROLLER is set, and not by the controller.
+func (s *KeeperTestSuite) TestUnregisterNFT_WithoutRegistryClass() {
 	key := &types.RegistryKey{
 		AssetClassId: s.validNFTClass.Id,
 		NftId:        s.validNFT.Id,
@@ -821,18 +819,52 @@ func (s *KeeperTestSuite) TestUnregisterNFT_RequiresControllerSignature() {
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
 	}, ""))
 
-	// user1 (NFT owner, not controller) is rejected.
-	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
-	require.Error(err, "NFT owner without controller role must be rejected")
-	require.Contains(err.Error(), "unauthorized")
-
-	// user2 (controller, not NFT owner) can unregister.
+	// user2 (controller, not NFT owner) is rejected.
 	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
-	require.NoError(err, "controller must be able to unregister even without owning the NFT")
+	require.ErrorIs(err, types.ErrUnauthorized, "a controller that does not own the NFT must be rejected")
+
+	// user1 (NFT owner, not controller) can unregister.
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
+	require.NoError(err, "the NFT owner must be able to unregister even when a controller is set")
 
 	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
 	require.NoError(err)
-	require.Nil(entry, "registry entry must be gone after controller unregistration")
+	require.Nil(entry, "registry entry must be gone after unregistration")
+}
+
+// TestUnregisterNFT_ScopeWithoutRegistryClass verifies that a scope entry without a registry class
+// can be unregistered by the scope's value owner or a required data owner, but not by an optional
+// data owner or a controller.
+func (s *KeeperTestSuite) TestUnregisterNFT_ScopeWithoutRegistryClass() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	valueOwner, requiredOwner, optionalOwner, controller := genAddr(), genAddr(), genAddr(), genAddr()
+
+	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
+	scope := metadatatypes.NewScope(scopeID, specID, []metadatatypes.Party{
+		{Address: requiredOwner, Role: metadatatypes.PartyType_PARTY_TYPE_ORIGINATOR},
+		{Address: optionalOwner, Role: metadatatypes.PartyType_PARTY_TYPE_OWNER, Optional: true},
+	}, nil, valueOwner, false)
+	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
+	key := &types.RegistryKey{AssetClassId: specID.String(), NftId: scopeID.String()}
+
+	unregister := func(signer string) error {
+		return s.runTx(func(ctx sdk.Context) error {
+			_, err := msgServer.UnregisterNFT(ctx, &types.MsgUnregisterNFT{Signer: signer, Key: key})
+			return err
+		})
+	}
+
+	for _, signer := range []string{valueOwner, requiredOwner} {
+		require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		}, ""))
+		for _, rejected := range []string{optionalOwner, controller} {
+			require.ErrorIs(unregister(rejected), types.ErrUnauthorized, "signer %s", rejected)
+		}
+		require.NoError(unregister(signer), "signer %s", signer)
+	}
 }
 
 // TestUnregisterNFT_RequiresRegistryClassMaintainer verifies that only the registry class

@@ -10,8 +10,9 @@
   policies into an authorization path satisfied by the class maintainer. The class maintainer may also
   cancel pending role changes on entries associated with the class.
 * Require the registry class maintainer to sign `MsgUnregisterNFT` for a registry entry that has a
-  registry class. Entries without a registry class still require a CONTROLLER, or the NFT owner when
-  no CONTROLLER is set. `MsgRegistryBulkUpdate` likewise requires the maintainer to change or remove
+  registry class. An entry without a registry class can be unregistered by the parties that can register
+  it: for a Provenance Metadata Scope, its value owner or any required data owner, and otherwise the NFT
+  owner, whether or not it has a CONTROLLER. `MsgRegistryBulkUpdate` likewise requires the maintainer to change or remove
   an existing entry's registry class, except for the authority addresses.
 * Require a new registry entry for a Provenance Metadata Scope to use the scope's specification id as its asset
   class id, so the same scope cannot be registered again under another asset class. A registry class also

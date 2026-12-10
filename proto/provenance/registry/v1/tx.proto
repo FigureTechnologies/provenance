@@ -38,7 +38,9 @@ service Msg {
   // UnregisterNFT unregisters an NFT from the registry.
   // This removes the entire registry entry for the specified key.
   // If the entry is associated with a registry class, only the registry class maintainer may sign.
-  // Otherwise, the CONTROLLER must sign if one is set, or the NFT owner if not.
+  // Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+  // its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+  // own the NFT.
   rpc UnregisterNFT(MsgUnregisterNFT) returns (MsgUnregisterNFTResponse);
 
   // RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
@@ -187,9 +189,9 @@ message MsgUnregisterNFT {
   option (cosmos.msg.v1.signer) = "signer";
 
   // signer is the address that is authorized to unregister NFTs.
-  // If the entry has a registry class, the signer must be that class's maintainer. Otherwise, if
-  // the entry has a CONTROLLER, the signer must be one of the controllers. Otherwise, the signer
-  // must own the NFT.
+  // If the entry has a registry class, the signer must be that class's maintainer. Otherwise, for a
+  // Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+  // (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
   string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 
   // key is the registry key to remove.
