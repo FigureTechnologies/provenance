@@ -32,6 +32,10 @@ type Keeper struct {
 	// expiration (unix nanoseconds) and change id, so expired changes can be pruned in BeginBlock.
 	PendingRoleChangeExpirations collections.KeySet[collections.Pair[int64, string]]
 
+	// PendingRoleChangesByEntry indexes pending role changes by their registry entry key and change
+	// id, so the changes for one entry can be found without reading every pending change.
+	PendingRoleChangesByEntry collections.KeySet[collections.Pair[collections.Pair[string, string], string]]
+
 	authority string
 
 	NFTKeeper      NFTKeeper
@@ -66,6 +70,16 @@ func NewKeeper(cdc codec.BinaryCodec, storeService store.KVStoreService, nftKeep
 			collections.NewPrefix(pendingRoleChangeExpirationPrefix),
 			"pending_role_change_expirations",
 			collections.PairKeyCodec(collections.Int64Key, collections.StringKey),
+		),
+
+		PendingRoleChangesByEntry: collections.NewKeySet(
+			sb,
+			collections.NewPrefix(pendingRoleChangeByEntryPrefix),
+			"pending_role_changes_by_entry",
+			collections.PairKeyCodec(
+				collections.PairKeyCodec(collections.StringKey, collections.StringKey),
+				collections.StringKey,
+			),
 		),
 
 		RegistryClasses: collections.NewMap(

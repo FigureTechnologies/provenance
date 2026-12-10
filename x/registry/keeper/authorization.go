@@ -114,10 +114,11 @@ func (k Keeper) resolveRegistryClassRoleAddresses(ctx context.Context, entry *ty
 // non-empty role that exists, implementing the "first match wins" fallback chain.
 func (k Keeper) resolveRolePriorityAddresses(ctx context.Context, entry *types.RegistryEntry, rp *types.RolePriority, assignment types.Assignment, newAddrs []string) ([]string, bool, error) {
 	if rp == nil {
-		return nil, false, nil
+		// Fail closed: a missing chain is a policy misconfiguration and must not be skipped.
+		return nil, false, types.NewErrCodeUnauthorized("role_priority is not set")
 	}
 	for _, e := range rp.Entries {
-		switch r := e.Role.(type) {
+		switch r := e.GetRole().(type) {
 		case *types.RolePriorityEntry_RegistryRole:
 			addrs, exists, err := k.resolveRegistryRoleAddresses(entry, r.RegistryRole, assignment, newAddrs)
 			if err != nil {
@@ -134,6 +135,8 @@ func (k Keeper) resolveRolePriorityAddresses(ctx context.Context, entry *types.R
 			if exists {
 				return addrs, true, nil
 			}
+		default:
+			return nil, false, types.NewErrCodeUnauthorized("role_priority entry has no role set")
 		}
 	}
 	return nil, false, nil
@@ -142,7 +145,7 @@ func (k Keeper) resolveRolePriorityAddresses(ctx context.Context, entry *types.R
 // resolveRoleAssignmentAddresses dispatches to the correct resolver based on the role selector type.
 func (k Keeper) resolveRoleAssignmentAddresses(ctx context.Context, entry *types.RegistryEntry, ra *types.RoleAssignment, newAddrs []string) ([]string, bool, error) {
 	if ra == nil {
-		return nil, false, nil
+		return nil, false, types.NewErrCodeUnauthorized("role assignment is not set")
 	}
 	switch r := ra.RoleSelector.(type) {
 	case *types.RoleAssignment_RegistryRole:
@@ -211,9 +214,13 @@ func roleAssignmentSignedError(addrs []string, assignment types.Assignment, sign
 //     resolve to no addresses are skipped.
 //   - REQUIRED_ANY: at least one role must resolve to addresses and be satisfied.
 //   - REQUIRED_ANY_IF_SET: same as REQUIRED_ANY, but passes if no role resolves to any addresses.
+//
+// For the ANY types, a role that cannot be resolved counts as present but not satisfied, so another
+// role in the requirement can still satisfy it; the error is returned only if none does.
 func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.RegistryEntry, req *types.SignatureRequirement, newAddrs []string, signerSet map[string]bool) error {
 	if req == nil {
-		return nil
+		// Fail closed: a missing requirement is a policy misconfiguration and must not pass.
+		return types.NewErrCodeUnauthorized("signature requirement is not set")
 	}
 	switch req.Type {
 	case types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
@@ -237,10 +244,15 @@ func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.R
 	case types.SignatureType_SIGNATURE_TYPE_REQUIRED_ANY,
 		types.SignatureType_SIGNATURE_TYPE_REQUIRED_ANY_IF_SET:
 		hasAnyRole := false
+		var firstErr error
 		for _, ra := range req.Roles {
 			addrs, exists, err := k.resolveRoleAssignmentAddresses(ctx, entry, ra, newAddrs)
 			if err != nil {
-				return err
+				hasAnyRole = true
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
 			}
 			if !exists || len(addrs) == 0 {
 				continue
@@ -252,6 +264,9 @@ func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.R
 		}
 		if !hasAnyRole && req.Type == types.SignatureType_SIGNATURE_TYPE_REQUIRED_ANY_IF_SET {
 			return nil
+		}
+		if firstErr != nil {
+			return firstErr
 		}
 		return types.NewErrCodeUnauthorized("no required signature found in any role")
 
@@ -268,7 +283,11 @@ func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.R
 // satisfied. Returns nil if all requirements pass, or an error describing the first failure.
 func (k Keeper) evaluateAuthorization(ctx context.Context, entry *types.RegistryEntry, auth *types.Authorization, newAddrs []string, signerSet map[string]bool) error {
 	if auth == nil {
-		return nil
+		// Fail closed: a missing path is a policy misconfiguration and must not authorize anything.
+		return types.NewErrCodeUnauthorized("authorization path is not set")
+	}
+	if len(auth.Signatures) == 0 {
+		return types.NewErrCodeUnauthorized("authorization path has no signature requirements")
 	}
 	for i, req := range auth.Signatures {
 		if err := k.evaluateSignatureRequirement(ctx, entry, req, newAddrs, signerSet); err != nil {
@@ -295,7 +314,7 @@ func (k Keeper) ValidateRoleChangeAuthorization(ctx context.Context, roleAuth ty
 		if err := k.evaluateAuthorization(ctx, entry, auth, newAddrs, signerSet); err == nil {
 			return nil
 		} else {
-			desc := auth.Description
+			desc := auth.GetDescription()
 			if desc == "" {
 				desc = fmt.Sprintf("path %d", len(pathErrors)+1)
 			}
@@ -353,7 +372,7 @@ func (k Keeper) resolveRoleAssignmentSigner(ctx context.Context, entry *types.Re
 			return "", nil, false, nil
 		}
 		for _, e := range r.RolePriority.Entries {
-			switch pe := e.Role.(type) {
+			switch pe := e.GetRole().(type) {
 			case *types.RolePriorityEntry_RegistryRole:
 				addrs, exists, err := k.resolveRegistryRoleAddresses(entry, pe.RegistryRole, ra.Assignment, newAddrs)
 				if err != nil {

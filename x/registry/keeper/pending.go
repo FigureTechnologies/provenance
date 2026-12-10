@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
+	"time"
 
 	"cosmossdk.io/collections"
 
@@ -27,10 +29,26 @@ func (k Keeper) GetPendingRoleChange(ctx context.Context, id string) (*types.Pen
 	return &change, nil
 }
 
-// SetPendingRoleChange stores a pending role change, indexing it by expiration when it has one.
+// SetPendingRoleChange stores a pending role change and its index entries: one by registry entry,
+// and one by expiration when it has one. Index entries for a previously stored version of the change
+// are replaced, so they cannot be left behind.
 func (k Keeper) SetPendingRoleChange(ctx context.Context, change types.PendingRoleChange) error {
-	if err := k.PendingRoleChanges.Set(ctx, change.Id, change); err != nil {
+	prev, err := k.GetPendingRoleChange(ctx, change.Id)
+	if err != nil {
 		return err
+	}
+	if prev != nil {
+		if err = k.removePendingRoleChangeIndexes(ctx, *prev); err != nil {
+			return err
+		}
+	}
+	if err = k.PendingRoleChanges.Set(ctx, change.Id, change); err != nil {
+		return err
+	}
+	if change.Key != nil {
+		if err = k.PendingRoleChangesByEntry.Set(ctx, pendingRoleChangeByEntryKey(change)); err != nil {
+			return err
+		}
 	}
 	if change.ExpiresAt.IsZero() {
 		return nil
@@ -38,53 +56,104 @@ func (k Keeper) SetPendingRoleChange(ctx context.Context, change types.PendingRo
 	return k.PendingRoleChangeExpirations.Set(ctx, pendingRoleChangeExpirationKey(change))
 }
 
-// RemovePendingRoleChange deletes a pending role change, and its expiration index entry, by id.
+// RemovePendingRoleChange deletes a pending role change, and its index entries, by id.
 func (k Keeper) RemovePendingRoleChange(ctx context.Context, id string) error {
 	change, err := k.GetPendingRoleChange(ctx, id)
 	if err != nil {
 		return err
 	}
-	if change != nil && !change.ExpiresAt.IsZero() {
-		if err = k.PendingRoleChangeExpirations.Remove(ctx, pendingRoleChangeExpirationKey(*change)); err != nil {
+	if change != nil {
+		if err = k.removePendingRoleChangeIndexes(ctx, *change); err != nil {
 			return err
 		}
 	}
 	return k.PendingRoleChanges.Remove(ctx, id)
 }
 
+// removePendingRoleChangeIndexes deletes the index entries for a stored pending role change.
+func (k Keeper) removePendingRoleChangeIndexes(ctx context.Context, change types.PendingRoleChange) error {
+	if change.Key != nil {
+		if err := k.PendingRoleChangesByEntry.Remove(ctx, pendingRoleChangeByEntryKey(change)); err != nil {
+			return err
+		}
+	}
+	if change.ExpiresAt.IsZero() {
+		return nil
+	}
+	return k.PendingRoleChangeExpirations.Remove(ctx, pendingRoleChangeExpirationKey(change))
+}
+
+// pendingRoleChangeByEntryKey returns the registry entry index key for a pending role change.
+func pendingRoleChangeByEntryKey(change types.PendingRoleChange) collections.Pair[collections.Pair[string, string], string] {
+	return collections.Join(change.Key.CollKey(), change.Id)
+}
+
 // pendingRoleChangeExpirationKey returns the expiration index key for a pending role change.
 func pendingRoleChangeExpirationKey(change types.PendingRoleChange) collections.Pair[int64, string] {
-	return collections.Join(change.ExpiresAt.UnixNano(), change.Id)
+	return collections.Join(expirationIndexTime(change.ExpiresAt), change.Id)
+}
+
+var (
+	minIndexTime = time.Unix(0, math.MinInt64)
+	maxIndexTime = time.Unix(0, math.MaxInt64)
+)
+
+// expirationIndexTime returns t as unix nanoseconds for the expiration index. Times outside the
+// range of an int64 are clamped to it, since UnixNano would wrap them around and sort them on the
+// wrong side of the current block time.
+func expirationIndexTime(t time.Time) int64 {
+	switch {
+	case t.Before(minIndexTime):
+		return math.MinInt64
+	case t.After(maxIndexTime):
+		return math.MaxInt64
+	default:
+		return t.UnixNano()
+	}
 }
 
 // PruneExpiredPendingRoleChanges removes up to limit pending role changes whose expiration is at
 // or before the current block time, emitting EventRoleChangeExpired for each. It returns the number
-// of changes removed. Any expired changes beyond limit are removed in a later block.
+// of index entries processed. Any expired changes beyond limit are removed in a later block.
 func (k Keeper) PruneExpiredPendingRoleChanges(ctx context.Context, limit int) (int, error) {
 	blockTime := sdk.UnwrapSDKContext(ctx).BlockTime()
 	iter, err := k.PendingRoleChangeExpirations.Iterate(ctx,
-		collections.NewPrefixUntilPairRange[int64, string](blockTime.UnixNano()))
+		collections.NewPrefixUntilPairRange[int64, string](expirationIndexTime(blockTime)))
 	if err != nil {
 		return 0, err
 	}
-	var ids []string
-	for ; iter.Valid() && len(ids) < limit; iter.Next() {
+	var keys []collections.Pair[int64, string]
+	for ; iter.Valid() && len(keys) < limit; iter.Next() {
 		key, kerr := iter.Key()
 		if kerr != nil {
 			return 0, errors.Join(kerr, iter.Close())
 		}
-		ids = append(ids, key.K2())
+		keys = append(keys, key)
 	}
 	if err = iter.Close(); err != nil {
 		return 0, err
 	}
 
-	for _, id := range ids {
-		if err = k.removeExpiredPendingRoleChange(ctx, id); err != nil {
+	for _, key := range keys {
+		/*
+		 * Remove the index entry itself, even if it no longer matches a stored change, so a stale
+		 * entry cannot be processed again in every later block.
+		 */
+		if err = k.PendingRoleChangeExpirations.Remove(ctx, key); err != nil {
+			return 0, err
+		}
+		change, gerr := k.GetPendingRoleChange(ctx, key.K2())
+		if gerr != nil {
+			return 0, gerr
+		}
+		if change == nil || !change.IsExpired(blockTime) {
+			continue
+		}
+		if err = k.removeExpiredPendingRoleChange(ctx, change.Id); err != nil {
 			return 0, err
 		}
 	}
-	return len(ids), nil
+	return len(keys), nil
 }
 
 // removeExpiredPendingRoleChange deletes an expired pending role change and emits EventRoleChangeExpired.
@@ -97,25 +166,27 @@ func (k Keeper) removeExpiredPendingRoleChange(ctx context.Context, changeID str
 }
 
 // GetPendingRoleChanges returns the pending role changes, optionally filtered to a single registry
-// key. Results are paginated over the deterministic change-id keyspace.
+// key. Without a key, results are paginated over the change-id keyspace. With a key, they are read
+// from the registry entry index and paginated over that entry's change ids.
 func (k Keeper) GetPendingRoleChanges(ctx context.Context, pagination *query.PageRequest, key *types.RegistryKey) ([]types.PendingRoleChange, *query.PageResponse, error) {
-	changes, pageRes, err := query.CollectionFilteredPaginate(ctx, k.PendingRoleChanges, pagination,
-		func(_ string, change types.PendingRoleChange) (bool, error) {
-			if key == nil {
-				return true, nil
+	if key == nil {
+		return query.CollectionPaginate(ctx, k.PendingRoleChanges, pagination,
+			func(_ string, change types.PendingRoleChange) (types.PendingRoleChange, error) {
+				return change, nil
+			},
+		)
+	}
+
+	return query.CollectionPaginate(ctx, k.PendingRoleChangesByEntry, pagination,
+		func(indexKey collections.Pair[collections.Pair[string, string], string], _ collections.NoValue) (types.PendingRoleChange, error) {
+			change, err := k.PendingRoleChanges.Get(ctx, indexKey.K2())
+			if err != nil {
+				return types.PendingRoleChange{}, fmt.Errorf("could not get pending role change %q: %w", indexKey.K2(), err)
 			}
-			return change.Key != nil &&
-				change.Key.AssetClassId == key.AssetClassId &&
-				change.Key.NftId == key.NftId, nil
-		},
-		func(_ string, change types.PendingRoleChange) (types.PendingRoleChange, error) {
 			return change, nil
 		},
+		query.WithCollectionPaginationPairPrefix[collections.Pair[string, string], string](key.CollKey()),
 	)
-	if err != nil {
-		return nil, nil, err
-	}
-	return changes, pageRes, nil
 }
 
 // EvaluateRoleChange performs a read-only authorization check of a desired-state role-change batch
@@ -433,6 +504,14 @@ func (k Keeper) anyApproverOwnsNFT(ctx context.Context, change *types.PendingRol
 		}
 	}
 	return false
+}
+
+// sameAddressSet reports whether a and b contain the same addresses, ignoring order.
+func sameAddressSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return len(additions(a, b)) == 0 && len(additions(b, a)) == 0
 }
 
 // additions returns the addresses in desired that are not already present in current.

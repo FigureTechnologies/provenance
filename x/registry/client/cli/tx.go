@@ -11,12 +11,16 @@ import (
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/client/flags"
 	"github.com/cosmos/cosmos-sdk/client/tx"
+	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	govcli "github.com/cosmos/cosmos-sdk/x/gov/client/cli"
 
 	"github.com/provenance-io/provenance/internal/provcli"
 	"github.com/provenance-io/provenance/x/registry/types"
 )
+
+// FlagRegistryClassID is the flag for a registry class id.
+const FlagRegistryClassID = "registry-class-id"
 
 // CmdTx returns the transaction commands for the registry module
 func CmdTx() *cobra.Command {
@@ -34,8 +38,11 @@ func CmdTx() *cobra.Command {
 		CmdRevokeRole(),
 		CmdUnregisterNFT(),
 		CmdRegistryBulkUpdate(),
+		CmdSetRoles(),
 		CmdProposeRoleChange(),
 		CmdApproveRoleChange(),
+		CmdCancelRoleChange(),
+		CmdAssociateRegistryClass(),
 		CmdCreateRegistryClass(),
 		CmdUpdateRegistryClassRoleAuthorization(),
 		CmdUpdateRegistryClassMaintainer(),
@@ -58,19 +65,26 @@ func CmdRegisterNFT() *cobra.Command {
 				return err
 			}
 
+			registryClassID, err := cmd.Flags().GetString(FlagRegistryClassID)
+			if err != nil {
+				return err
+			}
+
 			msg := types.MsgRegisterNFT{
 				Signer: clientCtx.GetFromAddress().String(),
 				Key: &types.RegistryKey{
 					AssetClassId: args[0],
 					NftId:        args[1],
 				},
-				Roles: []types.RolesEntry{},
+				Roles:           []types.RolesEntry{},
+				RegistryClassId: registryClassID,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	cmd.Flags().String(FlagRegistryClassID, "", "The registry class to register the NFT under")
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -198,12 +212,15 @@ func CmdRegistryBulkUpdate() *cobra.Command {
 			{
 				"key": { "asset_class_id": "loan.asset", "nft_id": "loan-002" },
 				"roles": [
-					{ "role": 6, "addresses": ["tp1q75h9mg54a6nrr9xqldyh0r82e5lf5wqrxzhqp"] }
-				]
+					{ "role": "REGISTRY_ROLE_ORIGINATOR", "addresses": ["tp1q75h9mg54a6nrr9xqldyh0r82e5lf5wqrxzhqp"] }
+				],
+				"registry_class_id": "loan-registry-v1"
 			}
 		]
 		
-		Role values: 1=SERVICER, 2=SUBSERVICER, 3=CONTROLLER, 4=CUSTODIAN, 5=BORROWER, 6=ORIGINATOR
+		Each entry is a proto-JSON RegistryEntry. Roles may be given by name or number:
+		1=SERVICER, 2=SUBSERVICER, 3=CONTROLLER, 4=CUSTODIAN, 5=BORROWER, 6=ORIGINATOR, 7=LIEN_OWNER,
+		8=SECURED_PARTY_FOR_LIEN, 9=SECURED_PARTY_FOR_ENOTE, 10=PLEDGEE
 		`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -218,10 +235,9 @@ func CmdRegistryBulkUpdate() *cobra.Command {
 				return fmt.Errorf("failed to read file: %w", err)
 			}
 
-			// unmarshal the json file to []types.RegistryEntry
-			var entries []types.RegistryEntry
-			if err := json.Unmarshal(jsonData, &entries); err != nil {
-				return fmt.Errorf("failed to unmarshal JSON array: %w", err)
+			entries, err := parseRegistryEntries(clientCtx.Codec, jsonData)
+			if err != nil {
+				return err
 			}
 
 			msg := types.MsgRegistryBulkUpdate{
@@ -235,6 +251,64 @@ func CmdRegistryBulkUpdate() *cobra.Command {
 
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
+}
+
+// CmdSetRoles returns the command to set the desired addresses of one or more roles in one message.
+func CmdSetRoles() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "set-roles <asset_class_id> <nft_id> <role=address[,address...]> [role=address[,address...]...]",
+		Short: "Set the complete address list of one or more roles",
+		Long: `Set the complete address list of one or more roles in a single message. The signer alone must
+satisfy each affected role's authorization policy; use propose-role-change for changes that need
+several parties to approve.
+
+Each role update is "role=address[,address...]". An empty address list clears the role.
+
+Example:
+  set-roles myclass nft1 servicer=cosmos1new subservicer=`,
+		Args: cobra.MinimumNArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+
+			roleUpdates, err := parseRoleUpdates(args[2:])
+			if err != nil {
+				return err
+			}
+
+			msg := types.MsgSetRoles{
+				Signer: clientCtx.GetFromAddress().String(),
+				Key: &types.RegistryKey{
+					AssetClassId: args[0],
+					NftId:        args[1],
+				},
+				RoleUpdates: roleUpdates,
+			}
+
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// parseRegistryEntries reads a JSON array of registry entries. Each entry is read as proto-JSON, so
+// its field names match the other registry commands (e.g. "registry_class_id").
+func parseRegistryEntries(cdc codec.JSONCodec, jsonData []byte) ([]types.RegistryEntry, error) {
+	var rawEntries []json.RawMessage
+	if err := json.Unmarshal(jsonData, &rawEntries); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal JSON array: %w", err)
+	}
+	entries := make([]types.RegistryEntry, len(rawEntries))
+	for i, raw := range rawEntries {
+		if err := cdc.UnmarshalJSON(raw, &entries[i]); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal entry %d: %w", i, err)
+		}
+	}
+	return entries, nil
 }
 
 // CmdProposeRoleChange returns the command to propose a multi-party role change
@@ -293,6 +367,60 @@ func CmdApproveRoleChange() *cobra.Command {
 			msg := types.MsgApproveRoleChange{
 				Signer:   clientCtx.GetFromAddress().String(),
 				ChangeId: args[0],
+			}
+
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdCancelRoleChange returns the command to cancel a pending role change
+func CmdCancelRoleChange() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "cancel-role-change <change_id>",
+		Short: "Cancel a pending role change by its id",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+
+			msg := types.MsgCancelRoleChange{
+				Signer:   clientCtx.GetFromAddress().String(),
+				ChangeId: args[0],
+			}
+
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdAssociateRegistryClass returns the command to associate a registry class with an existing entry
+func CmdAssociateRegistryClass() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "associate-registry-class <asset_class_id> <nft_id> <registry_class_id>",
+		Short: "Associate a registry class with an existing registry entry",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+
+			msg := types.MsgAssociateRegistryClass{
+				Signer: clientCtx.GetFromAddress().String(),
+				Key: &types.RegistryKey{
+					AssetClassId: args[0],
+					NftId:        args[1],
+				},
+				RegistryClassId: args[2],
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)

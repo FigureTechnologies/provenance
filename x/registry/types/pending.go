@@ -88,11 +88,11 @@ func (m *PendingRoleChange) Validate() error {
 			errs = append(errs, NewErrCodeInvalidField("approvals", "invalid address: %s", err))
 			continue
 		}
-		if seenApprovals[approver] {
+		if seenApprovals[strings.ToLower(approver)] {
 			errs = append(errs, NewErrCodeInvalidField("approvals", "duplicate address: %s", approver))
 			continue
 		}
-		seenApprovals[approver] = true
+		seenApprovals[strings.ToLower(approver)] = true
 	}
 
 	return errors.Join(errs...)

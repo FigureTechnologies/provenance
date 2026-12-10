@@ -95,6 +95,15 @@ message EventRegistryClassMaintainerUpdated {
   string new_maintainer      = 3;
 }
 
+// EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
+// an existing registry entry.
+message EventRegistryClassAssociated {
+  string nft_id                     = 1;
+  string asset_class_id             = 2;
+  string registry_class_id          = 3;
+  string previous_registry_class_id = 4;
+}
+
 // EventParamsUpdated is emitted when the registry module's params are updated via governance.
 message EventParamsUpdated {}
 

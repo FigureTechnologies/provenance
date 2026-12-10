@@ -95,16 +95,16 @@ func validateRoleAuthorizations(auths []RoleAuthorization) []error {
 			errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: cannot have more than %d authorization paths, got %d", i, MaxAuthorizationPaths, len(auth.Authorizations)))
 		}
 		for j, path := range auth.Authorizations {
-			errs = append(errs, validateAuthorizationPath(i, j, path)...)
+			errs = append(errs, validateAuthorizationPath(i, j, auth.Role, path)...)
 		}
 	}
 	return errs
 }
 
 // validateAuthorizationPath validates a single authorization path (one of the "any path satisfies"
-// alternatives) within a role authorization policy. i/j are the policy/path indices for error
-// context.
-func validateAuthorizationPath(i, j int, path *Authorization) []error {
+// alternatives) within the role authorization policy for policyRole. i/j are the policy/path indices
+// for error context.
+func validateAuthorizationPath(i, j int, policyRole RegistryRole, path *Authorization) []error {
 	var errs []error
 	if path == nil {
 		return []error{NewErrCodeInvalidField("role_authorizations", "%d: authorization %d is nil", i, j)}
@@ -119,14 +119,14 @@ func validateAuthorizationPath(i, j int, path *Authorization) []error {
 		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: cannot have more than %d signature requirements, got %d", i, j, MaxSignatureRequirements, len(path.Signatures)))
 	}
 	for k, req := range path.Signatures {
-		errs = append(errs, validateSignatureRequirement(i, j, k, req)...)
+		errs = append(errs, validateSignatureRequirement(i, j, k, policyRole, req)...)
 	}
 	return errs
 }
 
 // validateSignatureRequirement validates a single signature requirement: a known signature type and
 // at least one well-formed role selector. i/j/k are the policy/path/requirement indices.
-func validateSignatureRequirement(i, j, k int, req *SignatureRequirement) []error {
+func validateSignatureRequirement(i, j, k int, policyRole RegistryRole, req *SignatureRequirement) []error {
 	var errs []error
 	if req == nil {
 		return []error{NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: signature %d is nil", i, j, k)}
@@ -141,16 +141,17 @@ func validateSignatureRequirement(i, j, k int, req *SignatureRequirement) []erro
 		errs = append(errs, NewErrCodeInvalidField("role_authorizations", "%d: authorization %d: signature %d: cannot have more than %d role selectors, got %d", i, j, k, MaxRoleAssignments, len(req.Roles)))
 	}
 	for l, ra := range req.Roles {
-		errs = append(errs, validateRoleAssignment(i, j, k, l, ra)...)
+		errs = append(errs, validateRoleAssignment(i, j, k, l, policyRole, ra)...)
 	}
 	return errs
 }
 
 // validateRoleAssignment validates a single role selector within a signature requirement. It
 // enforces that exactly one selector kind is set, that referenced enum values are defined, and that
-// NftRole and RegistryClassRole selectors only use the CURRENT* assignment family. i/j/k/l are the
-// nested indices.
-func validateRoleAssignment(i, j, k, l int, ra *RoleAssignment) []error {
+// NftRole and RegistryClassRole selectors only use the CURRENT* assignment family. A NEW* assignment
+// resolves the addresses being assigned to policyRole, so a registry_role used with it must be
+// policyRole. i/j/k/l are the nested indices.
+func validateRoleAssignment(i, j, k, l int, policyRole RegistryRole, ra *RoleAssignment) []error {
 	prefix := func(format string, args ...interface{}) error {
 		return NewErrCodeInvalidField("role_authorizations",
 			"%d: authorization %d: signature %d: role %d: "+format, append([]interface{}{i, j, k, l}, args...)...)
@@ -168,6 +169,9 @@ func validateRoleAssignment(i, j, k, l int, ra *RoleAssignment) []error {
 	case *RoleAssignment_RegistryRole:
 		if err := r.RegistryRole.Validate(); err != nil {
 			errs = append(errs, prefix("registry_role %s", err))
+		} else if !ra.Assignment.IsCurrent() && r.RegistryRole != policyRole {
+			errs = append(errs, prefix("registry_role %s cannot be used with %s in the policy for %s, since it resolves the addresses being assigned to %s",
+				r.RegistryRole.ShortString(), ra.Assignment.String(), policyRole.ShortString(), policyRole.ShortString()))
 		}
 	case *RoleAssignment_NftRole:
 		if err := r.NftRole.Validate(); err != nil {
@@ -176,7 +180,7 @@ func validateRoleAssignment(i, j, k, l int, ra *RoleAssignment) []error {
 			errs = append(errs, prefix("nft_role may only be used with a CURRENT* assignment, got %s", ra.Assignment.String()))
 		}
 	case *RoleAssignment_RolePriority:
-		errs = append(errs, validateRolePriority(prefix, ra.Assignment, r.RolePriority)...)
+		errs = append(errs, validateRolePriority(prefix, policyRole, ra.Assignment, r.RolePriority)...)
 	case *RoleAssignment_RegistryClassRole:
 		if err := r.RegistryClassRole.Validate(); err != nil {
 			errs = append(errs, prefix("registry_class_role %s", err))
@@ -191,8 +195,9 @@ func validateRoleAssignment(i, j, k, l int, ra *RoleAssignment) []error {
 
 // validateRolePriority validates a role_priority fallback chain: it must contain at least one entry,
 // and every entry must set exactly one selector with a defined enum value. NftRole entries inherit
-// the assignment's CURRENT* constraint.
-func validateRolePriority(prefix func(string, ...interface{}) error, assignment Assignment, rp *RolePriority) []error {
+// the assignment's CURRENT* constraint, and with a NEW* assignment every registry_role entry must be
+// policyRole.
+func validateRolePriority(prefix func(string, ...interface{}) error, policyRole RegistryRole, assignment Assignment, rp *RolePriority) []error {
 	if rp == nil || len(rp.Entries) == 0 {
 		return []error{prefix("role_priority must contain at least one entry")}
 	}
@@ -201,10 +206,13 @@ func validateRolePriority(prefix func(string, ...interface{}) error, assignment 
 		errs = append(errs, prefix("role_priority cannot have more than %d entries, got %d", MaxRolePriorityEntries, len(rp.Entries)))
 	}
 	for m, e := range rp.Entries {
-		switch r := e.Role.(type) {
+		switch r := e.GetRole().(type) {
 		case *RolePriorityEntry_RegistryRole:
 			if err := r.RegistryRole.Validate(); err != nil {
 				errs = append(errs, prefix("role_priority entry %d: registry_role %s", m, err))
+			} else if !assignment.IsCurrent() && r.RegistryRole != policyRole {
+				errs = append(errs, prefix("role_priority entry %d: registry_role %s cannot be used with %s in the policy for %s, since it resolves the addresses being assigned to %s",
+					m, r.RegistryRole.ShortString(), assignment.String(), policyRole.ShortString(), policyRole.ShortString()))
 			}
 		case *RolePriorityEntry_NftRole:
 			if err := r.NftRole.Validate(); err != nil {

@@ -38,3 +38,19 @@
 * Add `proposer` to the registry module's `EventRoleUpdated`. For changes applied via the propose/approve
   flow it is the `MsgProposeRoleChange` signer; for `MsgGrantRole`, `MsgRevokeRole`, and `MsgSetRoles` it is
   the message signer. When executed via authz, it is the granter rather than the grantee.
+* Reject a registry entry that lists the same role more than once, in `MsgRegisterNFT`, `MsgRegistryBulkUpdate`,
+  and genesis, and treat addresses that differ only in case as duplicates. Allow a registry entry with no roles in
+  genesis, since revoking or clearing every role leaves one, and reject duplicate registry entries in genesis.
+* Reject a `registry_role` used with a `NEW*` assignment in the policy for a different role, since it would
+  resolve the addresses being assigned to the policy's role. Reject a missing role priority entry instead of
+  panicking, and fail closed on missing parts of a policy in the authorization engine.
+* Index registry pending role changes by registry entry, so proposing a role change and unregistering an entry no
+  longer read every pending change. Keep the expiration index free of stale entries, and clamp expirations beyond
+  the year 2262 instead of letting them wrap around.
+* Let a role in a `REQUIRED_ANY` or `REQUIRED_ANY_IF_SET` requirement that cannot be resolved be outweighed by
+  another role in the requirement that signed.
+* Skip authorization for roles that a `MsgRegistryBulkUpdate` leaves unchanged.
+* Emit `EventRegistryClassAssociated` from `MsgAssociateRegistryClass`.
+* Read `provenanced tx registry bulk-update` entries as proto-JSON so `registry_class_id` is not dropped, add
+  the `set-roles`, `cancel-role-change`, and `associate-registry-class` commands, and add `--registry-class-id`
+  to `register-nft`.

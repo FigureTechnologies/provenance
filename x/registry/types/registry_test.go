@@ -216,7 +216,6 @@ func TestRegistryEntry_Validate(t *testing.T) {
 				},
 				Roles: []types.RolesEntry{},
 			},
-			expErr: "roles cannot be empty",
 		},
 		{
 			name: "nil roles",
@@ -227,7 +226,6 @@ func TestRegistryEntry_Validate(t *testing.T) {
 				},
 				Roles: nil,
 			},
-			expErr: "roles cannot be empty",
 		},
 		{
 			name: "invalid role",

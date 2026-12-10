@@ -267,7 +267,7 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		return nil, fmt.Errorf("could not get registry entry: %w", err)
 	}
 	if entry == nil {
-		return nil, types.NewErrCodeRegistryNotFound(msg.Key.NftId)
+		return nil, types.NewErrCodeRegistryNotFound(msg.Key.String())
 	}
 
 	if entry.RegistryClassId != "" && entry.RegistryClassId != msg.RegistryClassId {
@@ -285,6 +285,7 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		return nil, err
 	}
 
+	previousRegistryClassID := entry.RegistryClassId
 	entry.RegistryClassId = msg.RegistryClassId
 	if err := k.validateSingleAddressRoles(ctx, entry); err != nil {
 		return nil, err
@@ -293,6 +294,7 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		return nil, err
 	}
 
+	k.EmitEvent(ctx, types.NewEventRegistryClassAssociated(entry.Key, entry.RegistryClassId, previousRegistryClassID))
 	return &types.MsgAssociateRegistryClassResponse{}, nil
 }
 
@@ -499,8 +501,12 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 			if err != nil {
 				return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
 			}
-			// Validate roles being set or changed to a new desired state.
+			// Validate roles being set or changed to a new desired state. A role whose addresses are
+			// unchanged is not a role change, so it needs no authorization.
 			for _, roleEntry := range entry.Roles {
+				if sameAddressSet(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses) {
+					continue
+				}
 				if roleAuth, ok := roleAuths[roleEntry.Role]; ok {
 					// Pass only newly added addresses (not the full list) to match the semantics of
 					// GrantRole / SetRoles, where ASSIGNMENT_NEW* policies are evaluated against

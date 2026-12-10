@@ -22,10 +22,15 @@ func (m *GenesisState) Validate() error {
 		seenClasses[class.RegistryClassId] = class.AssetClassId
 	}
 
+	seenEntries := make(map[string]bool, len(m.Entries))
 	for _, entry := range m.Entries {
 		if err := entry.Validate(); err != nil {
 			return fmt.Errorf("entry: %w", err)
 		}
+		if seenEntries[entry.Key.String()] {
+			return fmt.Errorf("duplicate registry entry: %q", entry.Key.String())
+		}
+		seenEntries[entry.Key.String()] = true
 		// An entry that references a registry class must reference one that exists in genesis;
 		// otherwise its authorization tier would silently fall back to params/legacy at runtime.
 		// The referenced class must also be for the same asset class as the entry, since a class

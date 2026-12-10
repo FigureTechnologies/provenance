@@ -7,4 +7,5 @@ var (
 	paramsPrefix            = []byte{0x04}
 
 	pendingRoleChangeExpirationPrefix = []byte{0x05}
+	pendingRoleChangeByEntryPrefix    = []byte{0x06}
 )

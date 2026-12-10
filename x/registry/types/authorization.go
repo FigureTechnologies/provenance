@@ -112,7 +112,7 @@ func SingleAddressRoles(roleAuths map[RegistryRole]RoleAuthorization) map[Regist
 							continue
 						}
 						for _, e := range sel.RolePriority.Entries {
-							if r, ok := e.Role.(*RolePriorityEntry_RegistryRole); ok {
+							if r, ok := e.GetRole().(*RolePriorityEntry_RegistryRole); ok {
 								roles[r.RegistryRole] = true
 							}
 						}

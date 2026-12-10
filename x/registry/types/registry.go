@@ -84,16 +84,11 @@ func (m *RegistryEntry) Validate() error {
 		errs = append(errs, fmt.Errorf("key: %w", err))
 	}
 
-	// Validate roles
-	if len(m.Roles) == 0 {
-		errs = append(errs, fmt.Errorf("roles cannot be empty"))
-	}
-
-	for _, role := range m.Roles {
-		if err := role.Validate(); err != nil {
-			errs = append(errs, err)
-		}
-	}
+	/*
+	 * An entry may have no roles: MsgRegisterNFT can create one, and revoking or clearing every role
+	 * leaves one. Such an entry must still validate so that exported state can be imported.
+	 */
+	errs = append(errs, ValidateRolesEntries(m.Roles)...)
 
 	// registry_class_id is optional; validate format only when set.
 	if m.RegistryClassId != "" {
@@ -103,6 +98,24 @@ func (m *RegistryEntry) Validate() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// ValidateRolesEntries validates each roles entry and rejects a role that appears in more than one
+// entry. Lookups only read the first entry for a role, so a repeated role would hide its later
+// addresses from authorization and resurface them when the first entry is removed.
+func ValidateRolesEntries(roles []RolesEntry) []error {
+	var errs []error
+	seen := make(map[RegistryRole]bool, len(roles))
+	for i, role := range roles {
+		if err := role.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+		if seen[role.Role] {
+			errs = append(errs, fmt.Errorf("roles[%d]: duplicate role %s", i, role.Role.ShortString()))
+		}
+		seen[role.Role] = true
+	}
+	return errs
 }
 
 // GetRoleAddrs gets all the addresses assigned the given role in this RegistryEntry.
@@ -152,11 +165,11 @@ func (m *RolesEntry) Validate() error {
 	// Check for duplicate addresses
 	seen := make(map[string]bool)
 	for i, address := range m.Addresses {
-		if seen[address] {
+		if seen[strings.ToLower(address)] {
 			errs = append(errs, fmt.Errorf("duplicate address[%d]: %q", i, address))
 			continue
 		}
-		seen[address] = true
+		seen[strings.ToLower(address)] = true
 		if err := ValidateStringLength(address, 1, MaxLenAddress); err != nil {
 			errs = append(errs, fmt.Errorf("address[%d]: %w", i, err))
 			continue

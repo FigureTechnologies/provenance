@@ -39,10 +39,8 @@ func (m MsgRegisterNFT) ValidateBasic() error {
 	}
 
 	// Validate roles
-	for _, role := range m.Roles {
-		if err := role.Validate(); err != nil {
-			errs = append(errs, NewErrCodeInvalidField("role", "%s", err))
-		}
+	for _, err := range ValidateRolesEntries(m.Roles) {
+		errs = append(errs, NewErrCodeInvalidField("role", "%s", err))
 	}
 
 	// registry_class_id is optional; validate format only when set.
@@ -157,11 +155,11 @@ func validateRoleUpdates(updates []RoleUpdate) []error {
 				errs = append(errs, NewErrCodeInvalidField("role_updates", "%d: invalid address: %s", i, err))
 				continue
 			}
-			if seenAddrs[addr] {
+			if seenAddrs[strings.ToLower(addr)] {
 				errs = append(errs, NewErrCodeInvalidField("role_updates", "%d: duplicate address: %s", i, addr))
 				continue
 			}
-			seenAddrs[addr] = true
+			seenAddrs[strings.ToLower(addr)] = true
 		}
 	}
 	return errs
@@ -351,6 +349,9 @@ func (m MsgRegistryBulkUpdate) ValidateBasic() error {
 		if err := entry.Validate(); err != nil {
 			errs = append(errs, NewErrCodeInvalidField("entry", "%d: %s", i, err))
 		}
+		if len(entry.Roles) == 0 {
+			errs = append(errs, NewErrCodeInvalidField("entry", "%d: roles cannot be empty", i))
+		}
 	}
 
 	return errors.Join(errs...)
@@ -471,11 +472,11 @@ func (m QueryValidateRoleChangeRequest) Validate() error {
 			errs = append(errs, NewErrCodeInvalidField("approvers", "invalid address: %s", err))
 			continue
 		}
-		if seenApprovers[approver] {
+		if seenApprovers[strings.ToLower(approver)] {
 			errs = append(errs, NewErrCodeInvalidField("approvers", "duplicate address: %s", approver))
 			continue
 		}
-		seenApprovers[approver] = true
+		seenApprovers[strings.ToLower(approver)] = true
 	}
 
 	return errors.Join(errs...)

@@ -9,7 +9,17 @@ The registry module emits several events for various actions.
   - [EventRoleRevoked](#eventrolerevoked)
   - [EventNFTUnregistered](#eventnftunregistered)
   - [EventRegistryBulkUpdated](#eventregistrybulkupdated)
+  - [EventRoleUpdated](#eventroleupdated)
+  - [EventRoleChangeProposed](#eventrolechangeproposed)
+  - [EventRoleChangeApproved](#eventrolechangeapproved)
+  - [EventRoleChangeApplied](#eventrolechangeapplied)
+  - [EventRoleChangeCancelled](#eventrolechangecancelled)
+  - [EventRoleChangeExpired](#eventrolechangeexpired)
+  - [EventRegistryClassCreated](#eventregistryclasscreated)
+  - [EventRegistryClassUpdated](#eventregistryclassupdated)
   - [EventRegistryClassMaintainerUpdated](#eventregistryclassmaintainerupdated)
+  - [EventRegistryClassAssociated](#eventregistryclassassociated)
+  - [EventParamsUpdated](#eventparamsupdated)
 
 
 ## EventNFTRegistered
@@ -80,6 +90,112 @@ Event type: `provenance.registry.v1.EventRegistryBulkUpdated`
 | asset_class_id | The ID of the asset class the NFT belongs to.      |
 
 
+## EventRoleUpdated
+
+Any time a role change is authorized and applied by `MsgGrantRole`, `MsgRevokeRole`, `MsgSetRoles`, or an applied
+pending role change, an `EventRoleUpdated` is emitted for each changed role.
+
+Event type: `provenance.registry.v1.EventRoleUpdated`
+
+| Attribute Key      | Attribute Value                                                                  |
+|--------------------|----------------------------------------------------------------------------------|
+| nft_id             | The ID of the NFT.                                                               |
+| asset_class_id     | The ID of the asset class the NFT belongs to.                                    |
+| registry_class_id  | The registry class governing the entry, or empty if it has none.                 |
+| role               | The role that was updated.                                                       |
+| addresses          | The role's addresses after the change, or empty if it was cleared.               |
+| previous_addresses | The role's addresses before the change.                                          |
+| signers            | The roles and addresses whose signatures authorized the change.                  |
+| proposer           | The `signer` of the msg, or the proposer of the applied pending role change.     |
+
+
+## EventRoleChangeProposed
+
+When a pending role change is opened, an `EventRoleChangeProposed` is emitted.
+
+Event type: `provenance.registry.v1.EventRoleChangeProposed`
+
+| Attribute Key  | Attribute Value                               |
+|----------------|-----------------------------------------------|
+| nft_id         | The ID of the NFT.                            |
+| asset_class_id | The ID of the asset class the NFT belongs to. |
+| change_id      | The ID of the pending role change.            |
+| proposer       | The address that proposed the change.         |
+
+
+## EventRoleChangeApproved
+
+When an approval is recorded on a pending role change, an `EventRoleChangeApproved` is emitted.
+
+Event type: `provenance.registry.v1.EventRoleChangeApproved`
+
+| Attribute Key | Attribute Value                    |
+|---------------|------------------------------------|
+| change_id     | The ID of the pending role change. |
+| approver      | The address that approved it.      |
+
+
+## EventRoleChangeApplied
+
+When a pending role change has enough approvals and is applied, an `EventRoleChangeApplied` is emitted.
+
+Event type: `provenance.registry.v1.EventRoleChangeApplied`
+
+| Attribute Key  | Attribute Value                               |
+|----------------|-----------------------------------------------|
+| nft_id         | The ID of the NFT.                            |
+| asset_class_id | The ID of the asset class the NFT belongs to. |
+| change_id      | The ID of the pending role change.            |
+
+
+## EventRoleChangeCancelled
+
+When a pending role change is cancelled, an `EventRoleChangeCancelled` is emitted.
+
+Event type: `provenance.registry.v1.EventRoleChangeCancelled`
+
+| Attribute Key | Attribute Value                    |
+|---------------|------------------------------------|
+| change_id     | The ID of the pending role change. |
+| cancelled_by  | The address that cancelled it.     |
+
+
+## EventRoleChangeExpired
+
+When an expired pending role change is removed, an `EventRoleChangeExpired` is emitted.
+
+Event type: `provenance.registry.v1.EventRoleChangeExpired`
+
+| Attribute Key | Attribute Value                    |
+|---------------|------------------------------------|
+| change_id     | The ID of the pending role change. |
+
+
+## EventRegistryClassCreated
+
+When a registry class is created, an `EventRegistryClassCreated` is emitted.
+
+Event type: `provenance.registry.v1.EventRegistryClassCreated`
+
+| Attribute Key     | Attribute Value                           |
+|-------------------|-------------------------------------------|
+| registry_class_id | The ID of the registry class.             |
+| asset_class_id    | The asset class the registry class governs. |
+| maintainer        | The class's maintainer.                   |
+
+
+## EventRegistryClassUpdated
+
+When a registry class's role authorization policies are replaced, an `EventRegistryClassUpdated` is emitted.
+
+Event type: `provenance.registry.v1.EventRegistryClassUpdated`
+
+| Attribute Key     | Attribute Value               |
+|-------------------|-------------------------------|
+| registry_class_id | The ID of the registry class. |
+| maintainer        | The class's maintainer.       |
+
+
 ## EventRegistryClassMaintainerUpdated
 
 When a registry class is transferred to a new maintainer, an `EventRegistryClassMaintainerUpdated` is emitted.
@@ -91,3 +207,25 @@ Event type: `provenance.registry.v1.EventRegistryClassMaintainerUpdated`
 | registry_class_id   | The ID of the registry class.                    |
 | previous_maintainer | The address that was the maintainer.             |
 | new_maintainer      | The address that is now the maintainer.          |
+
+
+## EventRegistryClassAssociated
+
+When `MsgAssociateRegistryClass` sets the registry class of an existing entry, an `EventRegistryClassAssociated` is
+emitted.
+
+Event type: `provenance.registry.v1.EventRegistryClassAssociated`
+
+| Attribute Key              | Attribute Value                                         |
+|----------------------------|---------------------------------------------------------|
+| nft_id                     | The ID of the NFT.                                      |
+| asset_class_id             | The ID of the asset class the NFT belongs to.           |
+| registry_class_id          | The registry class now associated with the entry.       |
+| previous_registry_class_id | The entry's previous registry class, or empty if none.  |
+
+
+## EventParamsUpdated
+
+When governance updates the module params, an `EventParamsUpdated` is emitted. It has no attributes.
+
+Event type: `provenance.registry.v1.EventParamsUpdated`

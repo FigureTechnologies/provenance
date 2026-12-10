@@ -114,6 +114,16 @@ func NewEventRegistryClassMaintainerUpdated(registryClassID, previousMaintainer,
 	}
 }
 
+// NewEventRegistryClassAssociated returns a new EventRegistryClassAssociated.
+func NewEventRegistryClassAssociated(key *RegistryKey, registryClassID, previousRegistryClassID string) *EventRegistryClassAssociated {
+	return &EventRegistryClassAssociated{
+		NftId:                   key.NftId,
+		AssetClassId:            key.AssetClassId,
+		RegistryClassId:         registryClassID,
+		PreviousRegistryClassId: previousRegistryClassID,
+	}
+}
+
 // NewEventParamsUpdated returns a new EventParamsUpdated.
 func NewEventParamsUpdated() *EventParamsUpdated {
 	return &EventParamsUpdated{}
