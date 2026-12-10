@@ -60,12 +60,12 @@ See also: [RegistryKey](01_concepts.md#registrykey), [RolesEntry](01_concepts.md
 
 ## Role authorization
 
-A role change on a registry entry is authorized by the policy for that role. The policy comes from the entry's
-registry class if it has one, or from the module params otherwise. A role with no policy falls back to requiring
-the NFT owner. A role whose addresses are unchanged needs no authorization.
+A role change on a registry entry is authorized by the policy for that role.
+The policy comes from the entry's registry class if it has one, or from the module params otherwise.
+A role with no policy falls back to requiring the NFT owner.
 
-`MsgGrantRole`, `MsgRevokeRole`, and `MsgSetRoles` must be authorized by their `signer` alone. Changes that need
-several parties to approve go through `MsgProposeRoleChange` and `MsgApproveRoleChange`.
+`MsgGrantRole`, `MsgRevokeRole`, and `MsgSetRoles` must be authorized by their `signer` alone.
+Changes that need several parties to approve go through `MsgProposeRoleChange` and `MsgApproveRoleChange`.
 
 
 ## GrantRole
@@ -141,8 +141,7 @@ This action will overwrite any existing registry entry to the one provided.
 It is expected to fail if:
 * An entry is new, and the `signer` could not register it with a `MsgRegisterNFT` (see [RegisterNFT](#registernft)).
 * An entry already exists, and the `signer` is not the owner of the NFT.
-* An entry already exists, and the `signer` alone does not satisfy the authorization for a role it changes or
-  removes (see [Role authorization](#role-authorization)). This doesn't apply to the authority addresses.
+* An entry already exists, and the `signer` alone does not satisfy the authorization for a role it changes or removes (see [Role authorization](#role-authorization)). Roles whose addresses are unchanged need no authorization. This doesn't apply to the authority addresses.
 * An entry is for a Provenance Metadata Scope whose specification id is not its `asset_class_id`, and the entry
   is new or is being given a registry class it doesn't already have.
 * An existing entry's registry class would be changed or removed, and the `signer` is not that class's maintainer.

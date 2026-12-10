@@ -123,6 +123,27 @@ func TestAssignment_IsCurrent(t *testing.T) {
 	}
 }
 
+func TestAssignment_IsNew(t *testing.T) {
+	newVariants := []types.Assignment{
+		types.Assignment_ASSIGNMENT_NEW,
+		types.Assignment_ASSIGNMENT_NEW_ALL,
+		types.Assignment_ASSIGNMENT_NEW_ANY,
+	}
+	for _, a := range newVariants {
+		require.True(t, a.IsNew(), "%s should be new", a)
+	}
+
+	nonNewVariants := []types.Assignment{
+		types.Assignment_ASSIGNMENT_UNSPECIFIED,
+		types.Assignment_ASSIGNMENT_CURRENT,
+		types.Assignment_ASSIGNMENT_CURRENT_ALL,
+		types.Assignment_ASSIGNMENT_CURRENT_ANY,
+	}
+	for _, a := range nonNewVariants {
+		require.False(t, a.IsNew(), "%s should not be new", a)
+	}
+}
+
 // TestControllerRoleAuthorizations confirms the shipped example CONTROLLER policy is well-formed:
 // it is the fixture governance can install via params or a maintainer can adopt for a class, so it
 // must pass the same validation any on-chain class policy must pass.

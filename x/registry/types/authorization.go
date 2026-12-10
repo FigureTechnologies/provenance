@@ -64,6 +64,18 @@ func (a Assignment) IsCurrent() bool {
 	}
 }
 
+// IsNew reports whether this assignment resolves incoming new addresses (the NEW* family).
+func (a Assignment) IsNew() bool {
+	switch a {
+	case Assignment_ASSIGNMENT_NEW,
+		Assignment_ASSIGNMENT_NEW_ANY,
+		Assignment_ASSIGNMENT_NEW_ALL:
+		return true
+	default:
+		return false
+	}
+}
+
 // ControllerRoleAuthorizations returns an example CONTROLLER authorization policy.
 // This is NOT the default chain behavior: by default the registry module has no role policies and
 // every role change falls back to legacy NFT-owner authorization. This policy set is provided as a

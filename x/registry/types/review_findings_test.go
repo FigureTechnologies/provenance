@@ -84,6 +84,17 @@ func TestRegistryClass_Validate_NewAssignmentRole(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("UNSPECIFIED assignment with another role reports only assignment error", func(t *testing.T) {
+		for _, ra := range []*types.RoleAssignment{
+			registryRoleSelector(controller, types.Assignment_ASSIGNMENT_UNSPECIFIED),
+			priorityRoleSelector(types.Assignment_ASSIGNMENT_UNSPECIFIED, priorityEntry(controller)),
+		} {
+			err := classWithServicerSelector(ra).Validate()
+			require.ErrorContains(t, err, "assignment cannot be unspecified")
+			require.NotContains(t, err.Error(), "resolves the addresses being assigned")
+		}
+	})
 }
 
 func TestRegistryClass_Validate_NilRolePriorityEntry(t *testing.T) {
@@ -174,4 +185,11 @@ func TestDuplicateAddressChecksIgnoreCase(t *testing.T) {
 	}}
 	change.Id = types.NewPendingRoleChangeID(key, change.RoleUpdates)
 	require.ErrorContains(t, change.Validate(), "duplicate")
+
+	updateMaintainer := types.MsgUpdateRegistryClassMaintainer{
+		Signer:          addr,
+		RegistryClassId: "class-1",
+		NewMaintainer:   upper,
+	}
+	require.ErrorContains(t, updateMaintainer.ValidateBasic(), "new_maintainer must differ from the signer")
 }

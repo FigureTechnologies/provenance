@@ -169,7 +169,7 @@ func validateRoleAssignment(i, j, k, l int, policyRole RegistryRole, ra *RoleAss
 	case *RoleAssignment_RegistryRole:
 		if err := r.RegistryRole.Validate(); err != nil {
 			errs = append(errs, prefix("registry_role %s", err))
-		} else if !ra.Assignment.IsCurrent() && r.RegistryRole != policyRole {
+		} else if ra.Assignment.IsNew() && r.RegistryRole != policyRole {
 			errs = append(errs, prefix("registry_role %s cannot be used with %s in the policy for %s, since it resolves the addresses being assigned to %s",
 				r.RegistryRole.ShortString(), ra.Assignment.String(), policyRole.ShortString(), policyRole.ShortString()))
 		}
@@ -210,7 +210,7 @@ func validateRolePriority(prefix func(string, ...interface{}) error, policyRole 
 		case *RolePriorityEntry_RegistryRole:
 			if err := r.RegistryRole.Validate(); err != nil {
 				errs = append(errs, prefix("role_priority entry %d: registry_role %s", m, err))
-			} else if !assignment.IsCurrent() && r.RegistryRole != policyRole {
+			} else if assignment.IsNew() && r.RegistryRole != policyRole {
 				errs = append(errs, prefix("role_priority entry %d: registry_role %s cannot be used with %s in the policy for %s, since it resolves the addresses being assigned to %s",
 					m, r.RegistryRole.ShortString(), assignment.String(), policyRole.ShortString(), policyRole.ShortString()))
 			}

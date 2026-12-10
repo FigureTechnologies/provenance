@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"cosmossdk.io/collections"
 
@@ -151,7 +152,7 @@ func (k Keeper) UpdateRegistryClassMaintainer(ctx context.Context, signer, regis
 			fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, registryClassID),
 		)
 	}
-	if newMaintainer == class.Maintainer {
+	if strings.EqualFold(newMaintainer, class.Maintainer) {
 		return types.NewErrCodeInvalidField("new_maintainer",
 			"%q is already the maintainer of registry class %q", newMaintainer, registryClassID)
 	}

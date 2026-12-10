@@ -273,7 +273,7 @@ func (m MsgUpdateRegistryClassMaintainer) ValidateBasic() error {
 
 	errs = append(errs, validateMaintainerUpdate(m.RegistryClassId, m.NewMaintainer)...)
 
-	if m.Signer == m.NewMaintainer {
+	if strings.EqualFold(m.Signer, m.NewMaintainer) {
 		errs = append(errs, NewErrCodeInvalidField("new_maintainer", "new_maintainer must differ from the signer"))
 	}
 

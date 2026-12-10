@@ -537,6 +537,7 @@
     - [EventNFTUnregistered](#provenance-registry-v1-EventNFTUnregistered)
     - [EventParamsUpdated](#provenance-registry-v1-EventParamsUpdated)
     - [EventRegistryBulkUpdated](#provenance-registry-v1-EventRegistryBulkUpdated)
+    - [EventRegistryClassAssociated](#provenance-registry-v1-EventRegistryClassAssociated)
     - [EventRegistryClassCreated](#provenance-registry-v1-EventRegistryClassCreated)
     - [EventRegistryClassMaintainerUpdated](#provenance-registry-v1-EventRegistryClassMaintainerUpdated)
     - [EventRegistryClassUpdated](#provenance-registry-v1-EventRegistryClassUpdated)
@@ -8322,7 +8323,7 @@ This message removes the entire registry entry for the specified key.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `signer` | [string](#string) |  | signer is the address that is authorized to unregister NFTs. If the entry has a registry class, the signer must be that class's maintainer. Otherwise, if the entry has a CONTROLLER, the signer must be one of the controllers. Otherwise, the signer must own the NFT. |
+| `signer` | [string](#string) |  | signer is the address that is authorized to unregister NFTs. If the entry has a registry class, the signer must be that class's maintainer. Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT. |
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key is the registry key to remove. This identifies the specific registry entry to delete. |
 
 
@@ -8440,7 +8441,7 @@ This service provides transaction functionality for managing registry entries an
 | `RegisterNFT` | [MsgRegisterNFT](#provenance-registry-v1-MsgRegisterNFT) | [MsgRegisterNFTResponse](#provenance-registry-v1-MsgRegisterNFTResponse) | RegisterNFT registers a new NFT in the registry. This creates a new registry entry with the specified roles and addresses. For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT. |
 | `GrantRole` | [MsgGrantRole](#provenance-registry-v1-MsgGrantRole) | [MsgGrantRoleResponse](#provenance-registry-v1-MsgGrantRoleResponse) | GrantRole grants a role to one or more addresses. This adds the specified addresses to the role for the given registry key. The single signer must satisfy the role's authorization policy directly; multi-party role changes are made through ProposeRoleChange / ApproveRoleChange. |
 | `RevokeRole` | [MsgRevokeRole](#provenance-registry-v1-MsgRevokeRole) | [MsgRevokeRoleResponse](#provenance-registry-v1-MsgRevokeRoleResponse) | RevokeRole revokes a role from one or more addresses. This removes the specified addresses from the role for the given registry key. The single signer must satisfy the role's authorization policy directly; multi-party role changes are made through ProposeRoleChange / ApproveRoleChange. |
-| `UnregisterNFT` | [MsgUnregisterNFT](#provenance-registry-v1-MsgUnregisterNFT) | [MsgUnregisterNFTResponse](#provenance-registry-v1-MsgUnregisterNFTResponse) | UnregisterNFT unregisters an NFT from the registry. This removes the entire registry entry for the specified key. If the entry is associated with a registry class, only the registry class maintainer may sign. Otherwise, the CONTROLLER must sign if one is set, or the NFT owner if not. |
+| `UnregisterNFT` | [MsgUnregisterNFT](#provenance-registry-v1-MsgUnregisterNFT) | [MsgUnregisterNFTResponse](#provenance-registry-v1-MsgUnregisterNFTResponse) | UnregisterNFT unregisters an NFT from the registry. This removes the entire registry entry for the specified key. If the entry is associated with a registry class, only the registry class maintainer may sign. Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT. |
 | `RegistryBulkUpdate` | [MsgRegistryBulkUpdate](#provenance-registry-v1-MsgRegistryBulkUpdate) | [MsgRegistryBulkUpdateResponse](#provenance-registry-v1-MsgRegistryBulkUpdateResponse) | RegistryBulkUpdate registers, or updates, multiple NFTs in the registry. This creates multiple registry entries, or updates if one exists. A new entry may be created by any signer that may register it with RegisterNFT. Updating an existing entry requires the NFT owner. Each registry in this will cost one MsgRegisterNFT. |
 | `SetRoles` | [MsgSetRoles](#provenance-registry-v1-MsgSetRoles) | [MsgSetRolesResponse](#provenance-registry-v1-MsgSetRolesResponse) | SetRoles atomically sets the desired state for one or more roles on a registry entry. The single signer must satisfy each affected role's authorization policy directly; multi-party role changes are made through ProposeRoleChange / ApproveRoleChange. |
 | `ProposeRoleChange` | [MsgProposeRoleChange](#provenance-registry-v1-MsgProposeRoleChange) | [MsgProposeRoleChangeResponse](#provenance-registry-v1-MsgProposeRoleChangeResponse) | ProposeRoleChange opens a pending role change that accumulates single-signer approvals. The change auto-applies once the role's authorization policy is satisfied. Proposing the same role updates as an expired pending change replaces it with a new pending change; approvals on the expired change are discarded. |
@@ -8516,6 +8517,25 @@ EventRegistryBulkUpdated is the event emitted to indicate that a registry has be
 | ----- | ---- | ----- | ----------- |
 | `nft_id` | [string](#string) |  |  |
 | `asset_class_id` | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="provenance-registry-v1-EventRegistryClassAssociated"></a>
+
+### EventRegistryClassAssociated
+EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
+an existing registry entry.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `nft_id` | [string](#string) |  |  |
+| `asset_class_id` | [string](#string) |  |  |
+| `registry_class_id` | [string](#string) |  |  |
+| `previous_registry_class_id` | [string](#string) |  |  |
 
 
 

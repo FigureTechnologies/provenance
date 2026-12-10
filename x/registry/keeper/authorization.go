@@ -196,10 +196,17 @@ func roleAssignmentSignedError(addrs []string, assignment types.Assignment, sign
 	if assignmentNeedsAnyAddress(assignment) {
 		return types.NewErrCodeUnauthorized(fmt.Sprintf("missing required signature from any of %q", addrs))
 	}
+	var missing []string
 	for _, addr := range addrs {
 		if !signerSet[addr] {
-			return types.NewErrCodeUnauthorized(fmt.Sprintf("missing required signature for %q", addr))
+			missing = append(missing, addr)
 		}
+	}
+	if len(missing) == 1 {
+		return types.NewErrCodeUnauthorized(fmt.Sprintf("missing required signature for %q", missing[0]))
+	}
+	if len(missing) > 1 {
+		return types.NewErrCodeUnauthorized(fmt.Sprintf("missing required signatures for %q", missing))
 	}
 	return types.NewErrCodeUnauthorized("required role resolved to no addresses")
 }
@@ -217,6 +224,7 @@ func roleAssignmentSignedError(addrs []string, assignment types.Assignment, sign
 //
 // For the ANY types, a role that cannot be resolved counts as present but not satisfied, so another
 // role in the requirement can still satisfy it; the error is returned only if none does.
+// For the ALL types, every failing role is reported in the returned error.
 func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.RegistryEntry, req *types.SignatureRequirement, newAddrs []string, signerSet map[string]bool) error {
 	if req == nil {
 		// Fail closed: a missing requirement is a policy misconfiguration and must not pass.
@@ -225,20 +233,35 @@ func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.R
 	switch req.Type {
 	case types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
 		types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL_IF_SET:
+		var errs []error
 		for _, ra := range req.Roles {
 			addrs, exists, err := k.resolveRoleAssignmentAddresses(ctx, entry, ra, newAddrs)
 			if err != nil {
-				return err
+				errs = append(errs, err)
+				continue
 			}
 			if !exists || len(addrs) == 0 {
 				if req.Type == types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL_IF_SET {
 					continue
 				}
-				return types.NewErrCodeUnauthorized("required role resolved to no addresses")
+				errs = append(errs, types.NewErrCodeUnauthorized("required role resolved to no addresses"))
+				continue
 			}
 			if err = roleAssignmentSignedError(addrs, ra.Assignment, signerSet); err != nil {
-				return err
+				errs = append(errs, err)
 			}
+		}
+		if len(errs) == 1 {
+			return errs[0]
+		}
+		if len(errs) > 1 {
+			formats := make([]string, len(errs))
+			args := make([]any, len(errs))
+			for i, err := range errs {
+				formats[i] = "%w"
+				args[i] = err
+			}
+			return fmt.Errorf(strings.Join(formats, "; "), args...)
 		}
 
 	case types.SignatureType_SIGNATURE_TYPE_REQUIRED_ANY,

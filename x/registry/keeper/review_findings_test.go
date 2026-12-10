@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"cosmossdk.io/collections"
@@ -287,4 +288,54 @@ func (s *KeeperTestSuite) TestEngine_ReportsEveryFailedRequirement() {
 	require.ErrorContains(err, `signature requirement 0: unauthorized access: missing required signature for "`+controller+`"`)
 	require.NotContains(err.Error(), "signature requirement 1:", "the satisfied requirement is not reported")
 	require.ErrorContains(err, "signature requirement 2: unauthorized access: required role resolved to no addresses")
+}
+
+// TestEngine_ReportsEveryFailedRoleInRequiredAll verifies that REQUIRED_ALL and REQUIRED_ALL_IF_SET
+// report every failing role in a requirement, and every missing address for *_ALL assignments.
+func (s *KeeperTestSuite) TestEngine_ReportsEveryFailedRoleInRequiredAll() {
+	require := s.Require()
+	controller, servicer, custodian1, custodian2, newServicer := genAddr(), genAddr(), genAddr(), genAddr(), genAddr()
+	entry := s.engineEntry([]types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{servicer}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_CUSTODIAN, Addresses: []string{custodian1, custodian2}},
+	})
+	policy := types.RoleAuthorization{
+		Role: types.RegistryRole_REGISTRY_ROLE_SERVICER,
+		Authorizations: []*types.Authorization{{
+			Description: "all roles",
+			Signatures: []*types.SignatureRequirement{{
+				Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL_IF_SET,
+				Roles: []*types.RoleAssignment{
+					registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_CURRENT),
+					registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_CURRENT),
+					registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_CUSTODIAN, types.Assignment_ASSIGNMENT_CURRENT_ALL),
+					registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_NEW),
+				},
+			}},
+		}},
+	}
+
+	err := s.app.RegistryKeeper.ValidateRoleChangeAuthorization(s.ctx, policy, entry, []string{newServicer}, []string{servicer})
+	require.ErrorIs(err, types.ErrUnauthorized)
+	require.ErrorContains(err, `missing required signature for "`+controller+`"`)
+	require.NotContains(err.Error(), servicer, "the satisfied role is not reported")
+	require.ErrorContains(err, custodian1)
+	require.ErrorContains(err, custodian2)
+	require.ErrorContains(err, `missing required signature for "`+newServicer+`"`)
+}
+
+// TestUpdateRegistryClassMaintainer_RejectsSameMaintainerDifferentCase verifies that transferring a
+// registry class to the current maintainer with different bech32 casing is rejected.
+func (s *KeeperTestSuite) TestUpdateRegistryClassMaintainer_RejectsSameMaintainerDifferentCase() {
+	maintainer := genAddr()
+	s.Require().NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "case-maintainer-class",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      maintainer,
+	}))
+
+	err := s.app.RegistryKeeper.UpdateRegistryClassMaintainer(s.ctx, "", "case-maintainer-class", strings.ToUpper(maintainer))
+	s.Require().ErrorIs(err, types.ErrInvalidField)
+	s.Require().ErrorContains(err, "is already the maintainer")
 }
