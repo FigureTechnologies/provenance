@@ -55,3 +55,5 @@
 * Read `provenanced tx registry bulk-update` entries as proto-JSON so `registry_class_id` is not dropped, add
   the `set-roles`, `cancel-role-change`, and `associate-registry-class` commands, and add `--registry-class-id`
   to `register-nft`.
+* Report every failed signature requirement of a registry authorization path in its error, rather than only
+  the first.

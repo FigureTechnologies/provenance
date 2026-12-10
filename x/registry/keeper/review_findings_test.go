@@ -254,3 +254,37 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_EventAndNotFound() {
 	})
 	require.ErrorContains(err, missing.String())
 }
+
+// TestEngine_ReportsEveryFailedRequirement verifies that a failed authorization path reports every
+// signature requirement that failed, not just the first.
+func (s *KeeperTestSuite) TestEngine_ReportsEveryFailedRequirement() {
+	require := s.Require()
+	controller, servicer := genAddr(), genAddr()
+	entry := s.engineEntry([]types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{servicer}},
+	})
+	requireAll := func(role types.RegistryRole) *types.SignatureRequirement {
+		return &types.SignatureRequirement{
+			Type:  types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+			Roles: []*types.RoleAssignment{registryRoleAssignment(role, types.Assignment_ASSIGNMENT_CURRENT)},
+		}
+	}
+	policy := types.RoleAuthorization{
+		Role: types.RegistryRole_REGISTRY_ROLE_SERVICER,
+		Authorizations: []*types.Authorization{{
+			Description: "controller, servicer and originator",
+			Signatures: []*types.SignatureRequirement{
+				requireAll(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+				requireAll(types.RegistryRole_REGISTRY_ROLE_SERVICER),
+				requireAll(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR),
+			},
+		}},
+	}
+
+	err := s.app.RegistryKeeper.ValidateRoleChangeAuthorization(s.ctx, policy, entry, nil, []string{servicer})
+	require.ErrorIs(err, types.ErrUnauthorized)
+	require.ErrorContains(err, `signature requirement 0: unauthorized access: missing required signature for "`+controller+`"`)
+	require.NotContains(err.Error(), "signature requirement 1:", "the satisfied requirement is not reported")
+	require.ErrorContains(err, "signature requirement 2: unauthorized access: required role resolved to no addresses")
+}

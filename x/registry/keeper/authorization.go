@@ -280,7 +280,8 @@ func (k Keeper) evaluateSignatureRequirement(ctx context.Context, entry *types.R
 }
 
 // evaluateAuthorization checks whether every SignatureRequirement in an authorization path is
-// satisfied. Returns nil if all requirements pass, or an error describing the first failure.
+// satisfied. Returns nil if all requirements pass, or an error describing every requirement that
+// failed, so a client can see everything missing from the path at once.
 func (k Keeper) evaluateAuthorization(ctx context.Context, entry *types.RegistryEntry, auth *types.Authorization, newAddrs []string, signerSet map[string]bool) error {
 	if auth == nil {
 		// Fail closed: a missing path is a policy misconfiguration and must not authorize anything.
@@ -289,12 +290,19 @@ func (k Keeper) evaluateAuthorization(ctx context.Context, entry *types.Registry
 	if len(auth.Signatures) == 0 {
 		return types.NewErrCodeUnauthorized("authorization path has no signature requirements")
 	}
+	var formats []string
+	var args []any
 	for i, req := range auth.Signatures {
 		if err := k.evaluateSignatureRequirement(ctx, entry, req, newAddrs, signerSet); err != nil {
-			return fmt.Errorf("signature requirement %d: %w", i, err)
+			formats = append(formats, "signature requirement %d: %w")
+			args = append(args, i, err)
 		}
 	}
-	return nil
+	if len(formats) == 0 {
+		return nil
+	}
+	// Each failure is wrapped with %w, so errors.Is still matches every one of them.
+	return fmt.Errorf(strings.Join(formats, "; "), args...)
 }
 
 // ValidateRoleChangeAuthorization validates that the provided signers are authorized to update a
