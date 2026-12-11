@@ -83,6 +83,11 @@ func NewEventRoleChangeCancelled(changeID, cancelledBy string) *EventRoleChangeC
 	}
 }
 
+// NewEventRoleChangeExpired returns a new EventRoleChangeExpired.
+func NewEventRoleChangeExpired(changeID string) *EventRoleChangeExpired {
+	return &EventRoleChangeExpired{ChangeId: changeID}
+}
+
 // NewEventRegistryClassCreated returns a new EventRegistryClassCreated.
 func NewEventRegistryClassCreated(class *RegistryClass) *EventRegistryClassCreated {
 	return &EventRegistryClassCreated{
@@ -100,14 +105,34 @@ func NewEventRegistryClassUpdated(class *RegistryClass) *EventRegistryClassUpdat
 	}
 }
 
+// NewEventRegistryClassMaintainerUpdated returns a new EventRegistryClassMaintainerUpdated.
+func NewEventRegistryClassMaintainerUpdated(registryClassID, previousMaintainer, newMaintainer string) *EventRegistryClassMaintainerUpdated {
+	return &EventRegistryClassMaintainerUpdated{
+		RegistryClassId:    registryClassID,
+		PreviousMaintainer: previousMaintainer,
+		NewMaintainer:      newMaintainer,
+	}
+}
+
+// NewEventRegistryClassAssociated returns a new EventRegistryClassAssociated.
+func NewEventRegistryClassAssociated(key *RegistryKey, registryClassID, previousRegistryClassID string) *EventRegistryClassAssociated {
+	return &EventRegistryClassAssociated{
+		NftId:                   key.NftId,
+		AssetClassId:            key.AssetClassId,
+		RegistryClassId:         registryClassID,
+		PreviousRegistryClassId: previousRegistryClassID,
+	}
+}
+
 // NewEventParamsUpdated returns a new EventParamsUpdated.
 func NewEventParamsUpdated() *EventParamsUpdated {
 	return &EventParamsUpdated{}
 }
 
 // NewEventRoleUpdated returns a new EventRoleUpdated describing the full state transition for a
-// single role, including the addresses before and after and the signers that authorized it.
-func NewEventRoleUpdated(key *RegistryKey, registryClassID string, role RegistryRole, previousAddrs, currentAddrs []string, signers []RoleSigner) *EventRoleUpdated {
+// single role, including the addresses before and after, the signers that authorized it, and the
+// address that proposed it.
+func NewEventRoleUpdated(key *RegistryKey, registryClassID string, role RegistryRole, previousAddrs, currentAddrs []string, signers []RoleSigner, proposer string) *EventRoleUpdated {
 	return &EventRoleUpdated{
 		NftId:             key.NftId,
 		AssetClassId:      key.AssetClassId,
@@ -116,6 +141,7 @@ func NewEventRoleUpdated(key *RegistryKey, registryClassID string, role Registry
 		Addresses:         currentAddrs,
 		PreviousAddresses: previousAddrs,
 		Signers:           signers,
+		Proposer:          proposer,
 	}
 }
 

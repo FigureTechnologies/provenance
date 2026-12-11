@@ -1,6 +1,7 @@
 package types_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -160,7 +161,7 @@ func TestRegistryClass_Validate(t *testing.T) {
 			mutate: func(c *types.RegistryClass) {
 				c.RoleAuthorizations[0].Authorizations[0].Signatures[0].Roles[0].RoleSelector = nil
 			},
-			expErr: "a role selector (registry_role, nft_role, or role_priority) must be set",
+			expErr: "a role selector (registry_role, nft_role, role_priority, or registry_class_role) must be set",
 		},
 		{
 			name: "valid nft_role with current assignment",
@@ -190,6 +191,45 @@ func TestRegistryClass_Validate(t *testing.T) {
 				}
 			},
 			expErr: "nft_role",
+		},
+		{
+			name: "valid registry_class_role with current assignment",
+			mutate: func(c *types.RegistryClass) {
+				c.RoleAuthorizations[0].Authorizations[0].Signatures[0].Roles[0] = &types.RoleAssignment{
+					RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER},
+					Assignment:   types.Assignment_ASSIGNMENT_CURRENT_ANY,
+				}
+			},
+		},
+		{
+			name: "registry_class_role with non-current assignment",
+			mutate: func(c *types.RegistryClass) {
+				c.RoleAuthorizations[0].Authorizations[0].Signatures[0].Roles[0] = &types.RoleAssignment{
+					RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER},
+					Assignment:   types.Assignment_ASSIGNMENT_NEW_ALL,
+				}
+			},
+			expErr: "registry_class_role may only be used with a CURRENT* assignment",
+		},
+		{
+			name: "unspecified registry_class_role",
+			mutate: func(c *types.RegistryClass) {
+				c.RoleAuthorizations[0].Authorizations[0].Signatures[0].Roles[0] = &types.RoleAssignment{
+					RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: types.RegistryClassRole_REGISTRY_CLASS_ROLE_UNSPECIFIED},
+					Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+				}
+			},
+			expErr: "registry_class_role cannot be unspecified",
+		},
+		{
+			name: "unknown registry_class_role",
+			mutate: func(c *types.RegistryClass) {
+				c.RoleAuthorizations[0].Authorizations[0].Signatures[0].Roles[0] = &types.RoleAssignment{
+					RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: types.RegistryClassRole(99)},
+					Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+				}
+			},
+			expErr: "registry_class_role",
 		},
 		{
 			name: "valid role_priority",
@@ -264,6 +304,92 @@ func TestRegistryClass_Validate(t *testing.T) {
 				}
 			},
 			expErr: "role_priority entry 0: a role (registry_role or nft_role) must be set",
+		},
+		{
+			name: "too many role authorizations",
+			mutate: func(c *types.RegistryClass) {
+				for len(c.RoleAuthorizations) <= types.MaxRoleAuthorizations {
+					c.RoleAuthorizations = append(c.RoleAuthorizations, validRoleAuthorization())
+				}
+			},
+			expErr: "role_authorizations: cannot have more than 25 entries, got 26",
+		},
+		{
+			name: "too many authorization paths",
+			mutate: func(c *types.RegistryClass) {
+				auth := &c.RoleAuthorizations[0]
+				for len(auth.Authorizations) <= types.MaxAuthorizationPaths {
+					auth.Authorizations = append(auth.Authorizations, validRoleAuthorization().Authorizations[0])
+				}
+			},
+			expErr: "0: cannot have more than 10 authorization paths, got 11",
+		},
+		{
+			name: "max length description",
+			mutate: func(c *types.RegistryClass) {
+				c.RoleAuthorizations[0].Authorizations[0].Description = strings.Repeat("d", types.MaxLenAuthorizationDescription)
+			},
+		},
+		{
+			name: "description too long",
+			mutate: func(c *types.RegistryClass) {
+				c.RoleAuthorizations[0].Authorizations[0].Description = strings.Repeat("d", types.MaxLenAuthorizationDescription+1)
+			},
+			expErr: "0: authorization 0: description cannot be longer than 256 characters, got 257",
+		},
+		{
+			name: "too many signature requirements",
+			mutate: func(c *types.RegistryClass) {
+				path := c.RoleAuthorizations[0].Authorizations[0]
+				for len(path.Signatures) <= types.MaxSignatureRequirements {
+					path.Signatures = append(path.Signatures, validRoleAuthorization().Authorizations[0].Signatures[0])
+				}
+			},
+			expErr: "0: authorization 0: cannot have more than 10 signature requirements, got 11",
+		},
+		{
+			name: "too many role selectors",
+			mutate: func(c *types.RegistryClass) {
+				req := c.RoleAuthorizations[0].Authorizations[0].Signatures[0]
+				for len(req.Roles) <= types.MaxRoleAssignments {
+					req.Roles = append(req.Roles, validRoleAuthorization().Authorizations[0].Signatures[0].Roles[0])
+				}
+			},
+			expErr: "0: authorization 0: signature 0: cannot have more than 10 role selectors, got 11",
+		},
+		{
+			name: "too many role_priority entries",
+			mutate: func(c *types.RegistryClass) {
+				entries := make([]*types.RolePriorityEntry, types.MaxRolePriorityEntries+1)
+				for i := range entries {
+					entries[i] = &types.RolePriorityEntry{Role: &types.RolePriorityEntry_RegistryRole{RegistryRole: types.RegistryRole_REGISTRY_ROLE_CONTROLLER}}
+				}
+				c.RoleAuthorizations[0].Authorizations[0].Signatures[0].Roles[0] = &types.RoleAssignment{
+					RoleSelector: &types.RoleAssignment_RolePriority{RolePriority: &types.RolePriority{Entries: entries}},
+					Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+				}
+			},
+			expErr: "role_priority cannot have more than 10 entries, got 11",
+		},
+		{
+			name: "encoded size too large",
+			mutate: func(c *types.RegistryClass) {
+				// Every list is at its limit, so only the overall size cap is exceeded.
+				roles := make([]*types.RoleAssignment, types.MaxRoleAssignments)
+				for i := range roles {
+					roles[i] = validRoleAuthorization().Authorizations[0].Signatures[0].Roles[0]
+				}
+				sigs := make([]*types.SignatureRequirement, types.MaxSignatureRequirements)
+				for i := range sigs {
+					sigs[i] = &types.SignatureRequirement{Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL, Roles: roles}
+				}
+				paths := make([]*types.Authorization, types.MaxAuthorizationPaths)
+				for i := range paths {
+					paths[i] = &types.Authorization{Description: strings.Repeat("d", types.MaxLenAuthorizationDescription), Signatures: sigs}
+				}
+				c.RoleAuthorizations[0].Authorizations = paths
+			},
+			expErr: "bytes exceeds the maximum of 8192 bytes",
 		},
 	}
 

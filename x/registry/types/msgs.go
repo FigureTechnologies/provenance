@@ -17,8 +17,12 @@ var AllRequestMsgs = []sdk.Msg{
 	(*MsgSetRoles)(nil),
 	(*MsgProposeRoleChange)(nil),
 	(*MsgApproveRoleChange)(nil),
+	(*MsgCancelRoleChange)(nil),
+	(*MsgAssociateRegistryClass)(nil),
 	(*MsgCreateRegistryClass)(nil),
 	(*MsgUpdateRegistryClassRoleAuthorization)(nil),
+	(*MsgUpdateRegistryClassMaintainer)(nil),
+	(*MsgGovUpdateRegistryClassMaintainer)(nil),
 	(*MsgUpdateParams)(nil),
 }
 
@@ -35,10 +39,8 @@ func (m MsgRegisterNFT) ValidateBasic() error {
 	}
 
 	// Validate roles
-	for _, role := range m.Roles {
-		if err := role.Validate(); err != nil {
-			errs = append(errs, NewErrCodeInvalidField("role", "%s", err))
-		}
+	for _, err := range ValidateRolesEntries(m.Roles) {
+		errs = append(errs, NewErrCodeInvalidField("role", "%s", err))
 	}
 
 	// registry_class_id is optional; validate format only when set.
@@ -153,11 +155,11 @@ func validateRoleUpdates(updates []RoleUpdate) []error {
 				errs = append(errs, NewErrCodeInvalidField("role_updates", "%d: invalid address: %s", i, err))
 				continue
 			}
-			if seenAddrs[addr] {
+			if seenAddrs[strings.ToLower(addr)] {
 				errs = append(errs, NewErrCodeInvalidField("role_updates", "%d: duplicate address: %s", i, addr))
 				continue
 			}
-			seenAddrs[addr] = true
+			seenAddrs[strings.ToLower(addr)] = true
 		}
 	}
 	return errs
@@ -172,6 +174,8 @@ func (m MsgApproveRoleChange) ValidateBasic() error {
 
 	if len(m.ChangeId) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("change_id", "change_id is required"))
+	} else if err := ValidatePendingRoleChangeID(m.ChangeId); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("change_id", "%s", err))
 	}
 
 	return errors.Join(errs...)
@@ -186,6 +190,8 @@ func (m MsgCancelRoleChange) ValidateBasic() error {
 
 	if len(m.ChangeId) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("change_id", "change_id is required"))
+	} else if err := ValidatePendingRoleChangeID(m.ChangeId); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("change_id", "%s", err))
 	}
 
 	return errors.Join(errs...)
@@ -200,10 +206,14 @@ func (m MsgAssociateRegistryClass) ValidateBasic() error {
 
 	if m.Key == nil {
 		errs = append(errs, NewErrCodeInvalidField("key", "key is required"))
+	} else if err := m.Key.Validate(); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("key", "%s", err))
 	}
 
 	if len(m.RegistryClassId) == 0 {
 		errs = append(errs, NewErrCodeInvalidField("registry_class_id", "registry_class_id is required"))
+	} else if err := ValidateRegistryClassID(m.RegistryClassId); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("registry_class_id", "%s", err))
 	}
 
 	return errors.Join(errs...)
@@ -254,6 +264,48 @@ func (m MsgUpdateRegistryClassRoleAuthorization) ValidateBasic() error {
 	return errors.Join(errs...)
 }
 
+// ValidateBasic validates the MsgUpdateRegistryClassMaintainer message
+func (m MsgUpdateRegistryClassMaintainer) ValidateBasic() error {
+	var errs []error
+	if _, err := sdk.AccAddressFromBech32(m.Signer); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("signer", "%s", err))
+	}
+
+	errs = append(errs, validateMaintainerUpdate(m.RegistryClassId, m.NewMaintainer)...)
+
+	if strings.EqualFold(m.Signer, m.NewMaintainer) {
+		errs = append(errs, NewErrCodeInvalidField("new_maintainer", "new_maintainer must differ from the signer"))
+	}
+
+	return errors.Join(errs...)
+}
+
+// ValidateBasic validates the MsgGovUpdateRegistryClassMaintainer message
+func (m MsgGovUpdateRegistryClassMaintainer) ValidateBasic() error {
+	var errs []error
+	if _, err := sdk.AccAddressFromBech32(m.Authority); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("authority", "%s", err))
+	}
+
+	errs = append(errs, validateMaintainerUpdate(m.RegistryClassId, m.NewMaintainer)...)
+
+	return errors.Join(errs...)
+}
+
+// validateMaintainerUpdate validates the fields shared by the maintainer update messages.
+func validateMaintainerUpdate(registryClassID, newMaintainer string) []error {
+	var errs []error
+	if err := ValidateRegistryClassID(registryClassID); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("registry_class_id", "%s", err))
+	}
+
+	if _, err := sdk.AccAddressFromBech32(newMaintainer); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("new_maintainer", "%s", err))
+	}
+
+	return errs
+}
+
 // ValidateBasic validates the MsgUpdateParams message
 func (m MsgUpdateParams) ValidateBasic() error {
 	var errs []error
@@ -296,6 +348,9 @@ func (m MsgRegistryBulkUpdate) ValidateBasic() error {
 	for i, entry := range m.Entries {
 		if err := entry.Validate(); err != nil {
 			errs = append(errs, NewErrCodeInvalidField("entry", "%d: %s", i, err))
+		}
+		if len(entry.Roles) == 0 {
+			errs = append(errs, NewErrCodeInvalidField("entry", "%d: roles cannot be empty", i))
 		}
 	}
 
@@ -364,6 +419,9 @@ func (m QueryPendingRoleChangeRequest) Validate() error {
 	if len(m.Id) == 0 {
 		return NewErrCodeInvalidField("id", "id cannot be empty")
 	}
+	if err := ValidatePendingRoleChangeID(m.Id); err != nil {
+		return NewErrCodeInvalidField("id", "%v", err)
+	}
 	return nil
 }
 
@@ -414,11 +472,11 @@ func (m QueryValidateRoleChangeRequest) Validate() error {
 			errs = append(errs, NewErrCodeInvalidField("approvers", "invalid address: %s", err))
 			continue
 		}
-		if seenApprovers[approver] {
+		if seenApprovers[strings.ToLower(approver)] {
 			errs = append(errs, NewErrCodeInvalidField("approvers", "duplicate address: %s", approver))
 			continue
 		}
-		seenApprovers[approver] = true
+		seenApprovers[strings.ToLower(approver)] = true
 	}
 
 	return errors.Join(errs...)

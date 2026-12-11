@@ -28,6 +28,17 @@ func (r NftRole) Validate() error {
 	return nil
 }
 
+// Validate returns an error if this RegistryClassRole is not a defined enum entry, or is unspecified.
+func (r RegistryClassRole) Validate() error {
+	if err := provutils.EnumValidateExists(r, RegistryClassRole_name); err != nil {
+		return err
+	}
+	if r == RegistryClassRole_REGISTRY_CLASS_ROLE_UNSPECIFIED {
+		return fmt.Errorf("cannot be unspecified")
+	}
+	return nil
+}
+
 // Validate returns an error if this Assignment is not a defined enum entry, or is unspecified.
 func (a Assignment) Validate() error {
 	if err := provutils.EnumValidateExists(a, Assignment_name); err != nil {
@@ -53,6 +64,18 @@ func (a Assignment) IsCurrent() bool {
 	}
 }
 
+// IsNew reports whether this assignment resolves incoming new addresses (the NEW* family).
+func (a Assignment) IsNew() bool {
+	switch a {
+	case Assignment_ASSIGNMENT_NEW,
+		Assignment_ASSIGNMENT_NEW_ANY,
+		Assignment_ASSIGNMENT_NEW_ALL:
+		return true
+	default:
+		return false
+	}
+}
+
 // ControllerRoleAuthorizations returns an example CONTROLLER authorization policy.
 // This is NOT the default chain behavior: by default the registry module has no role policies and
 // every role change falls back to legacy NFT-owner authorization. This policy set is provided as a
@@ -72,6 +95,45 @@ func RoleAuthorizationMapFrom(auths []RoleAuthorization) map[RegistryRole]RoleAu
 		m[a.Role] = a
 	}
 	return m
+}
+
+// SingleAddressRoles returns the registry roles that the given policies read with ASSIGNMENT_CURRENT,
+// directly or through a role_priority chain. ASSIGNMENT_CURRENT requires the role to have exactly one
+// address, so a role in the result must never have more than one, or every authorization path that
+// reads it fails.
+func SingleAddressRoles(roleAuths map[RegistryRole]RoleAuthorization) map[RegistryRole]bool {
+	roles := make(map[RegistryRole]bool)
+	for _, roleAuth := range roleAuths {
+		for _, auth := range roleAuth.Authorizations {
+			if auth == nil {
+				continue
+			}
+			for _, req := range auth.Signatures {
+				if req == nil {
+					continue
+				}
+				for _, ra := range req.Roles {
+					if ra == nil || ra.Assignment != Assignment_ASSIGNMENT_CURRENT {
+						continue
+					}
+					switch sel := ra.RoleSelector.(type) {
+					case *RoleAssignment_RegistryRole:
+						roles[sel.RegistryRole] = true
+					case *RoleAssignment_RolePriority:
+						if sel.RolePriority == nil {
+							continue
+						}
+						for _, e := range sel.RolePriority.Entries {
+							if r, ok := e.GetRole().(*RolePriorityEntry_RegistryRole); ok {
+								roles[r.RegistryRole] = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return roles
 }
 
 // controllerRoleAuthorization defines the CONTROLLER role authorization policy.

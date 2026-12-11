@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/x/nft"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -19,8 +20,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/query"
 
 	"github.com/provenance-io/provenance/app"
-	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	"github.com/provenance-io/provenance/testutil/assertions"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	"github.com/provenance-io/provenance/x/registry/keeper"
 	"github.com/provenance-io/provenance/x/registry/types"
 )
@@ -798,11 +799,9 @@ func (s *KeeperTestSuite) GenesisTest() {
 	s.Require().Equal(genesis1, genesis2)
 }
 
-// TestUnregisterNFT_RequiresControllerSignature verifies that when a CONTROLLER is set, the
-// controller (not the NFT owner) must sign. When no controller is set, the NFT owner signs.
-// This prevents an owner from bypassing policies via unregister+re-register while ensuring
-// the controller can always unregister even if they don't own the NFT.
-func (s *KeeperTestSuite) TestUnregisterNFT_RequiresControllerSignature() {
+// TestUnregisterNFT_WithoutRegistryClass verifies that an entry without a registry class can be
+// unregistered by the NFT owner, whether or not a CONTROLLER is set, and not by the controller.
+func (s *KeeperTestSuite) TestUnregisterNFT_WithoutRegistryClass() {
 	key := &types.RegistryKey{
 		AssetClassId: s.validNFTClass.Id,
 		NftId:        s.validNFT.Id,
@@ -820,18 +819,89 @@ func (s *KeeperTestSuite) TestUnregisterNFT_RequiresControllerSignature() {
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
 	}, ""))
 
-	// user1 (NFT owner, not controller) is rejected.
-	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
-	require.Error(err, "NFT owner without controller role must be rejected")
-	require.Contains(err.Error(), "unauthorized")
-
-	// user2 (controller, not NFT owner) can unregister.
+	// user2 (controller, not NFT owner) is rejected.
 	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
-	require.NoError(err, "controller must be able to unregister even without owning the NFT")
+	require.ErrorIs(err, types.ErrUnauthorized, "a controller that does not own the NFT must be rejected")
+
+	// user1 (NFT owner, not controller) can unregister.
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
+	require.NoError(err, "the NFT owner must be able to unregister even when a controller is set")
 
 	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
 	require.NoError(err)
-	require.Nil(entry, "registry entry must be gone after controller unregistration")
+	require.Nil(entry, "registry entry must be gone after unregistration")
+}
+
+// TestUnregisterNFT_ScopeWithoutRegistryClass verifies that a scope entry without a registry class
+// can be unregistered by the scope's value owner or a required data owner, but not by an optional
+// data owner or a controller.
+func (s *KeeperTestSuite) TestUnregisterNFT_ScopeWithoutRegistryClass() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	valueOwner, requiredOwner, optionalOwner, controller := genAddr(), genAddr(), genAddr(), genAddr()
+
+	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
+	scope := metadatatypes.NewScope(scopeID, specID, []metadatatypes.Party{
+		{Address: requiredOwner, Role: metadatatypes.PartyType_PARTY_TYPE_ORIGINATOR},
+		{Address: optionalOwner, Role: metadatatypes.PartyType_PARTY_TYPE_OWNER, Optional: true},
+	}, nil, valueOwner, false)
+	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
+	key := &types.RegistryKey{AssetClassId: specID.String(), NftId: scopeID.String()}
+
+	unregister := func(signer string) error {
+		return s.runTx(func(ctx sdk.Context) error {
+			_, err := msgServer.UnregisterNFT(ctx, &types.MsgUnregisterNFT{Signer: signer, Key: key})
+			return err
+		})
+	}
+
+	for _, signer := range []string{valueOwner, requiredOwner} {
+		require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		}, ""))
+		for _, rejected := range []string{optionalOwner, controller} {
+			require.ErrorIs(unregister(rejected), types.ErrUnauthorized, "signer %s", rejected)
+		}
+		require.NoError(unregister(signer), "signer %s", signer)
+	}
+}
+
+// TestUnregisterNFT_RequiresRegistryClassMaintainer verifies that only the registry class
+// maintainer may unregister an entry that has a registry class, even if the NFT owner or a
+// controller signs.
+func (s *KeeperTestSuite) TestUnregisterNFT_RequiresRegistryClassMaintainer() {
+	key := &types.RegistryKey{
+		AssetClassId: s.validNFTClass.Id,
+		NftId:        s.validNFT.Id,
+	}
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	// user1 owns the NFT and is its CONTROLLER; user2 maintains the registry class.
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "maintained-class",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      s.user2,
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+	}, "maintained-class"))
+
+	_, err := msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
+	require.ErrorContains(err, `signer "`+s.user1+`" is not the maintainer of registry class "maintained-class"`,
+		"the NFT owner and controller must be rejected")
+
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
+	require.NoError(err, "the registry class maintainer must be able to unregister")
+
+	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
+	require.NoError(err)
+	require.Nil(entry, "registry entry must be gone after maintainer unregistration")
+
+	// Unregistering an entry that does not exist fails.
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
+	require.ErrorContains(err, "registry not found")
 }
 
 // TestRegistryBulkUpdate_EnforcesRolePolicies verifies that RegistryBulkUpdate validates role
@@ -874,6 +944,63 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_EnforcesRolePolicies() {
 	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
 	require.NoError(err)
 	require.Equal([]string{s.user1}, entry.GetRoleAddrs(controllerRole), "controller must remain user1")
+}
+
+// TestRegistryBulkUpdate_ResolvesPoliciesPerRegistryClass verifies that RegistryBulkUpdate applies
+// each entry's own registry class policies when entries in one message use different classes.
+func (s *KeeperTestSuite) TestRegistryBulkUpdate_ResolvesPoliciesPerRegistryClass() {
+	require := s.Require()
+	controllerRole := types.RegistryRole_REGISTRY_ROLE_CONTROLLER
+	classKey := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	paramsKey := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: "test-nft-id-2"}
+	require.NoError(s.nftKeeper.Mint(s.ctx, nft.NFT{ClassId: paramsKey.AssetClassId, Id: paramsKey.NftId}, s.user1Addr))
+
+	// The params require the incoming controller to sign; the registry class has no CONTROLLER
+	// policy, so the NFT owner may change it alone.
+	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
+		RoleAuthorizations: types.ControllerRoleAuthorizations(),
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "owner-managed",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      s.user1,
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, classKey, []types.RolesEntry{
+		{Role: controllerRole, Addresses: []string{s.user1}},
+	}, "owner-managed"))
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, paramsKey, []types.RolesEntry{
+		{Role: controllerRole, Addresses: []string{s.user1}},
+	}, ""))
+
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	transfer := func(key *types.RegistryKey, registryClassID string) types.RegistryEntry {
+		return types.RegistryEntry{
+			Key:             key,
+			Roles:           []types.RolesEntry{{Role: controllerRole, Addresses: []string{s.user2}}},
+			RegistryClassId: registryClassID,
+		}
+	}
+
+	err := s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer:  s.user1,
+			Entries: []types.RegistryEntry{transfer(classKey, "owner-managed"), transfer(paramsKey, "")},
+		})
+		return err
+	})
+	require.ErrorContains(err, "[1] unauthorized update for role CONTROLLER",
+		"the second entry must be checked against the params policy, not the first entry's class")
+
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer:  s.user1,
+			Entries: []types.RegistryEntry{transfer(classKey, "owner-managed")},
+		})
+		return err
+	}))
+	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, classKey)
+	require.NoError(err)
+	require.Equal([]string{s.user2}, entry.GetRoleAddrs(controllerRole))
 }
 
 // TestDeleteRegistry_ClearsPendingRoleChanges verifies that DeleteRegistry removes any pending
@@ -1006,113 +1133,238 @@ func (s *KeeperTestSuite) TestCancelRoleChange() {
 	require.Nil(change, "pending change must not exist after cancellation")
 }
 
-// TestPendingRoleChange_Expiry verifies that approvals on an expired pending change are rejected
-// and the expired record is cleaned up.
-func (s *KeeperTestSuite) TestPendingRoleChange_Expiry() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
+// runTx runs fn against a cached copy of the suite context and keeps its writes only if fn
+// succeeds, mirroring how the SDK discards all state changes from a failed transaction.
+func (s *KeeperTestSuite) runTx(fn func(ctx sdk.Context) error) error {
+	cacheCtx, write := s.ctx.CacheContext()
+	err := fn(cacheCtx)
+	if err == nil {
+		write()
 	}
-	require := s.Require()
-
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations:   types.ControllerRoleAuthorizations(),
-		PendingChangeExpiry:  time.Hour,
-	}))
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	changeID, applied, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err)
-	require.False(applied)
-
-	// Advance block time past the expiry.
-	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(2 * time.Hour))
-
-	// Approval after expiry must be rejected and the record removed.
-	_, err = s.app.RegistryKeeper.ApproveRoleChange(s.ctx, s.user2, changeID)
-	require.Error(err, "approving an expired change must fail")
-	require.Contains(err.Error(), "pending role change not found")
-
-	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
-	require.NoError(err)
-	require.Nil(change, "expired change must be removed on failed approval")
-
-	// After expiry cleans up via ApproveRoleChange, a new proposal must succeed.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err, "new proposal must be accepted after expired record is cleaned up")
+	return err
 }
 
-// TestPendingRoleChange_ExpiredBlocksProposal verifies that an expired pending change is cleaned
-// up eagerly when a new proposal is made, instead of blocking it indefinitely.
-func (s *KeeperTestSuite) TestPendingRoleChange_ExpiredBlocksProposal() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
-	}
-	require := s.Require()
-
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations:  types.ControllerRoleAuthorizations(),
-		PendingChangeExpiry: time.Hour,
-	}))
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	// First proposal leaves a pending change that will expire.
-	_, _, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err)
-
-	// Advance past expiry.
-	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(2 * time.Hour))
-
-	// A new proposal with different role updates must succeed: the expired record is cleaned up
-	// eagerly rather than blocking the new proposal.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	})
-	require.NoError(err, "proposal must succeed after expired pending change is cleaned up")
-}
-
-// TestPendingRoleChange_ExpiryBypassViaPropose verifies that MsgProposeRoleChange also enforces
-// expiry when reusing an existing pending record, preventing the expiry from being bypassed.
-func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
-	}
-	require := s.Require()
-
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations:  types.ControllerRoleAuthorizations(),
-		PendingChangeExpiry: time.Hour,
-	}))
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	// Propose a change; user2 has not yet co-signed.
+// setupExpiringControllerChange installs the CONTROLLER policy with a one hour pending change
+// expiry, registers the suite NFT with user1 as CONTROLLER, has user1 propose a transfer to user2
+// (which also needs user2's approval), and advances the block time past the expiry.
+func (s *KeeperTestSuite) setupExpiringControllerChange() (*types.RegistryKey, []types.RoleUpdate, string) {
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
 	roleUpdates := []types.RoleUpdate{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
 	}
-	_, _, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, roleUpdates)
-	require.NoError(err)
+	s.Require().NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
+		RoleAuthorizations:  types.ControllerRoleAuthorizations(),
+		PendingChangeExpiry: time.Hour,
+	}))
+	s.Require().NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+	}, ""))
 
-	// Advance past expiry.
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	var changeID string
+	s.Require().NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
+		if err == nil {
+			s.Require().False(resp.Applied)
+			changeID = resp.ChangeId
+		}
+		return err
+	}))
+
 	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(2 * time.Hour))
+	return key, roleUpdates, changeID
+}
 
-	// Attempting to co-approve via ProposeRoleChange (same change ID) must also be rejected.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user2, key, roleUpdates)
-	require.Error(err, "propose co-approval on expired change must fail")
-	require.Contains(err.Error(), "pending role change not found")
+// expirationIndexIDs returns the change ids in the pending role change expiration index.
+func (s *KeeperTestSuite) expirationIndexIDs() []string {
+	var ids []string
+	err := s.app.RegistryKeeper.PendingRoleChangeExpirations.Walk(s.ctx, nil, func(key collections.Pair[int64, string]) (bool, error) {
+		ids = append(ids, key.K2())
+		return false, nil
+	})
+	s.Require().NoError(err)
+	return ids
+}
+
+// TestPendingRoleChange_Expiry verifies that approving an expired pending change does not record
+// the approval or apply the change, and that the expired record is removed in a way that survives
+// the transaction boundary.
+func (s *KeeperTestSuite) TestPendingRoleChange_Expiry() {
+	require := s.Require()
+	key, roleUpdates, changeID := s.setupExpiringControllerChange()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	var resp *types.MsgApproveRoleChangeResponse
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		var err error
+		resp, err = msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
+		return err
+	}), "approving an expired change must not fail, so its removal is kept")
+	require.True(resp.Expired)
+	require.False(resp.Applied)
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.Nil(change, "expired change must be removed after the transaction")
+	require.Empty(s.expirationIndexIDs(), "removing the expired change must remove its expiration index entry")
+	hasRole, err := s.app.RegistryKeeper.HasRole(s.ctx, key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER, s.user1)
+	require.NoError(err)
+	require.True(hasRole, "an expired change must not be applied")
+
+	// Approving again finds nothing to approve.
+	err = s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
+		return err
+	})
+	require.ErrorContains(err, "pending role change not found")
+
+	// The same role updates can be proposed again.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
+		return err
+	}), "new proposal must be accepted after the expired record is removed")
+}
+
+// TestPendingRoleChange_ExpiredBlocksProposal verifies that an expired pending change that has not
+// been pruned yet is removed when a different change is proposed for the same NFT, instead of
+// blocking it.
+func (s *KeeperTestSuite) TestPendingRoleChange_ExpiredBlocksProposal() {
+	require := s.Require()
+	key, _, oldID := s.setupExpiringControllerChange()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	var newID string
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{
+			Signer: s.user1,
+			Key:    key,
+			RoleUpdates: []types.RoleUpdate{
+				{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
+				{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
+			},
+		})
+		if err == nil {
+			newID = resp.ChangeId
+		}
+		return err
+	}), "proposal must succeed after the expired pending change is removed")
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, oldID)
+	require.NoError(err)
+	require.Nil(change, "expired change must be removed after the transaction")
+	require.Equal([]string{newID}, s.expirationIndexIDs(), "only the new change must remain in the expiration index")
+}
+
+// TestPendingRoleChange_ExpiryBypassViaPropose verifies that proposing the same role updates as an
+// expired pending change that has not been pruned yet replaces it with a new pending change.
+// Approvals recorded before the expiry are discarded, so the expiry cannot be bypassed by
+// co-approving through MsgProposeRoleChange.
+func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
+	require := s.Require()
+	key, roleUpdates, changeID := s.setupExpiringControllerChange()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	// user2 proposes the same change. Without user1's expired approval, the policy is not satisfied.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user2, Key: key, RoleUpdates: roleUpdates})
+		if err == nil {
+			require.Equal(changeID, resp.ChangeId)
+			require.False(resp.Applied, "approvals from the expired change must not be used")
+		}
+		return err
+	}))
+
+	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.NotNil(change)
+	require.Equal(s.user2, change.Proposer)
+	require.Equal([]string{s.user2}, change.Approvals)
+	require.Equal(s.ctx.BlockTime().Add(time.Hour), change.ExpiresAt, "the new pending change must have a new expiry")
+	require.Equal([]string{changeID}, s.expirationIndexIDs(), "the old expiration index entry must be replaced")
+
+	// BeginBlock must not prune the new, unexpired change.
+	require.NoError(s.app.RegistryKeeper.BeginBlocker(s.ctx))
+	change, err = s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	require.NoError(err)
+	require.NotNil(change, "an unexpired change must not be pruned")
+
+	// user1 approves the new pending change, which now satisfies the policy.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		resp, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user1, ChangeId: changeID})
+		if err == nil {
+			require.True(resp.Applied)
+		}
+		return err
+	}))
+	hasRole, err := s.app.RegistryKeeper.HasRole(s.ctx, key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER, s.user2)
+	require.NoError(err)
+	require.True(hasRole)
+	require.Empty(s.expirationIndexIDs(), "applying a change must remove its expiration index entry")
+}
+
+// TestPruneExpiredPendingRoleChanges verifies that pruning removes only changes whose expiry is at
+// or before the block time, honors the limit, emits EventRoleChangeExpired, and keeps the expiration
+// index in sync.
+func (s *KeeperTestSuite) TestPruneExpiredPendingRoleChanges() {
+	require := s.Require()
+	k := s.app.RegistryKeeper
+	now := s.ctx.BlockTime()
+
+	newChange := func(id string, expiresAt time.Time) types.PendingRoleChange {
+		return types.PendingRoleChange{
+			Id:       id,
+			Key:      &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: id},
+			Proposer: s.user1,
+			RoleUpdates: []types.RoleUpdate{
+				{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
+			},
+			ExpiresAt: expiresAt,
+		}
+	}
+	for _, change := range []types.PendingRoleChange{
+		newChange("expired-a", now.Add(-2*time.Hour)),
+		newChange("expired-b", now.Add(-time.Hour)),
+		newChange("expires-now", now),
+		newChange("future", now.Add(time.Nanosecond)),
+		newChange("no-expiry", time.Time{}),
+	} {
+		require.NoError(k.SetPendingRoleChange(s.ctx, change))
+	}
+	require.ElementsMatch([]string{"expired-a", "expired-b", "expires-now", "future"}, s.expirationIndexIDs(),
+		"only changes with an expiry are indexed")
+
+	exists := func(id string) bool {
+		change, err := k.GetPendingRoleChange(s.ctx, id)
+		require.NoError(err)
+		return change != nil
+	}
+
+	// A limit of 2 prunes the two earliest expirations.
+	ctx := s.ctx.WithEventManager(sdk.NewEventManager())
+	pruned, err := k.PruneExpiredPendingRoleChanges(ctx, 2)
+	require.NoError(err)
+	require.Equal(2, pruned)
+	require.False(exists("expired-a"))
+	require.False(exists("expired-b"))
+	require.True(exists("expires-now"))
+	expEvents := sdk.Events{}
+	for _, id := range []string{"expired-a", "expired-b"} {
+		ev, err := sdk.TypedEventToEvent(types.NewEventRoleChangeExpired(id))
+		require.NoError(err)
+		expEvents = append(expEvents, ev)
+	}
+	require.Equal(expEvents, ctx.EventManager().Events())
+
+	// BeginBlock prunes the rest of the expired changes.
+	require.NoError(k.BeginBlocker(s.ctx))
+	require.False(exists("expires-now"), "a change expiring at the block time is expired")
+	require.True(exists("future"))
+	require.True(exists("no-expiry"))
+	require.Equal([]string{"future"}, s.expirationIndexIDs())
+
+	// Removing a change also removes its expiration index entry.
+	require.NoError(k.RemovePendingRoleChange(s.ctx, "future"))
+	require.Empty(s.expirationIndexIDs())
 }
 
 func (s *KeeperTestSuite) TestRegisterNFTMsgServer() {
@@ -1225,9 +1477,9 @@ func (s *KeeperTestSuite) TestRegisterNFTMsgServer() {
 	}
 }
 
-// TestAssociateRegistryClass_ControllerCanAssociate verifies that a CONTROLLER signer can
-// associate a registry class on an existing entry.
-func (s *KeeperTestSuite) TestAssociateRegistryClass_ControllerCanAssociate() {
+// TestAssociateRegistryClass_ControllerCannotAssociate verifies that a CONTROLLER signer that does
+// not own the NFT cannot associate a registry class on an existing entry.
+func (s *KeeperTestSuite) TestAssociateRegistryClass_ControllerCannotAssociate() {
 	require := s.Require()
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
 
@@ -1240,27 +1492,27 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ControllerCanAssociate() {
 	}
 	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, class))
 
-	// Register with a controller but no class yet.
+	// Register with user2 as the controller but no class yet; user1 owns the NFT.
 	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
 	}, ""))
 
 	msg := &types.MsgAssociateRegistryClass{
-		Signer:          s.user1,
+		Signer:          s.user2,
 		Key:             key,
 		RegistryClassId: "test-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.NoError(err, "controller must be allowed to associate a registry class")
+	require.ErrorContains(err, "signer does not own the NFT", "a controller that does not own the NFT must be rejected")
 
 	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
 	require.NoError(err)
 	require.NotNil(entry)
-	require.Equal("test-class", entry.RegistryClassId, "registry_class_id must be updated")
+	require.Empty(entry.RegistryClassId, "registry_class_id must not be updated")
 }
 
 // TestAssociateRegistryClass_NFTOwnerCanAssociateWhenControllerSet verifies that the NFT owner can
-// associate a registry class even when a separate controller is set — neither takes precedence.
+// associate a registry class even when a separate controller is set.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_NFTOwnerCanAssociateWhenControllerSet() {
 	require := s.Require()
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
@@ -1291,8 +1543,8 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NFTOwnerCanAssociateWhenCon
 	require.Equal("test-class", entry.RegistryClassId)
 }
 
-
-// controller nor the NFT owner is rejected even when a controller is set on the entry.
+// TestAssociateRegistryClass_UnauthorizedSignerRejected verifies that a signer who does not own the
+// NFT is rejected.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_UnauthorizedSignerRejected() {
 	require := s.Require()
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
@@ -1315,7 +1567,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_UnauthorizedSignerRejected(
 		RegistryClassId: "test-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.Error(err, "signer who is neither controller nor NFT owner must be rejected")
+	require.Error(err, "signer who does not own the NFT must be rejected")
 }
 
 // TestAssociateRegistryClass_NFTOwnerCanAssociateWithoutController verifies that the NFT owner can
@@ -1354,9 +1606,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeDataOwnerCanAssociate(
 
 	// Create a real Provenance Metadata Scope.
 	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
 	scope := metadatatypes.NewScope(
 		scopeID,
-		metadatatypes.MetadataAddress{}, // no spec required for this test
+		specID,
 		[]metadatatypes.Party{
 			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_OWNER},
 		},
@@ -1366,14 +1619,9 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeDataOwnerCanAssociate(
 	)
 	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
 
-	// The "asset class" for a Scope is a scope-spec address; for this test we reuse the existing
-	// nft class and rely on the fact that the registry module validates the NFT exists via scope
-	// lookup, not class lookup for scope-type NFTs.  Use the scope bech32 as the nftID.
-	scopeBech32 := scopeID.String()
-
-	// We need an asset_class_id for the RegistryKey — use the NFT class id as a stand-in.
-	assetClassID := s.validNFTClass.Id
-	key := &types.RegistryKey{AssetClassId: assetClassID, NftId: scopeBech32}
+	// A scope's asset class id is its scope specification id.
+	assetClassID := specID.String()
+	key := &types.RegistryKey{AssetClassId: assetClassID, NftId: scopeID.String()}
 
 	class := types.RegistryClass{
 		RegistryClassId: "scope-class",
@@ -1398,24 +1646,25 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeDataOwnerCanAssociate(
 	require.NoError(err, "scope data owner must be allowed to associate a registry class")
 }
 
-// TestAssociateRegistryClass_NonOwnerScopePartyRejected verifies that a scope party whose role is
-// not PARTY_TYPE_OWNER is rejected, even though they appear in scope.Owners.
-func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected() {
+// TestAssociateRegistryClass_OptionalScopePartyRejected verifies that an optional scope party is
+// rejected, even though they appear in scope.Owners.
+func (s *KeeperTestSuite) TestAssociateRegistryClass_OptionalScopePartyRejected() {
 	require := s.Require()
 
 	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
 	scope := metadatatypes.NewScope(
 		scopeID,
-		metadatatypes.MetadataAddress{},
+		specID,
 		[]metadatatypes.Party{
-			// user1 is an originator — not a data owner.
-			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_ORIGINATOR},
+			// user1 is an optional party — not a required data owner.
+			{Address: s.user1, Role: metadatatypes.PartyType_PARTY_TYPE_OWNER, Optional: true},
 		},
-		nil, "", false,
+		nil, "", true,
 	)
 	require.NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
 
-	assetClassID := s.validNFTClass.Id
+	assetClassID := specID.String()
 	key := &types.RegistryKey{AssetClassId: assetClassID, NftId: scopeID.String()}
 
 	class := types.RegistryClass{
@@ -1434,10 +1683,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NonOwnerScopePartyRejected(
 		RegistryClassId: "scope-class",
 	}
 	_, err := keeper.NewMsgServer(s.app.RegistryKeeper).AssociateRegistryClass(s.ctx, msg)
-	require.Error(err, "scope party with non-OWNER role must be rejected")
+	require.ErrorContains(err, "required data owner", "optional scope party must be rejected")
 }
 
-
+// TestAssociateRegistryClass_EmptyClassIdRejected verifies that an empty registry_class_id is
 // rejected at ValidateBasic.
 func (s *KeeperTestSuite) TestAssociateRegistryClass_EmptyClassIdRejected() {
 	require := s.Require()

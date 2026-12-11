@@ -503,7 +503,8 @@ func (m *EventRoleChangeApplied) GetChangeId() string {
 	return ""
 }
 
-// EventRoleChangeCancelled is emitted when a pending role change is cancelled by its proposer.
+// EventRoleChangeCancelled is emitted when a pending role change is cancelled by its proposer or by
+// the maintainer of the entry's registry class.
 type EventRoleChangeCancelled struct {
 	ChangeId    string `protobuf:"bytes,1,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
 	CancelledBy string `protobuf:"bytes,2,opt,name=cancelled_by,json=cancelledBy,proto3" json:"cancelled_by,omitempty"`
@@ -556,6 +557,51 @@ func (m *EventRoleChangeCancelled) GetCancelledBy() string {
 	return ""
 }
 
+// EventRoleChangeExpired is emitted when an expired pending role change is removed from state.
+type EventRoleChangeExpired struct {
+	ChangeId string `protobuf:"bytes,1,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+}
+
+func (m *EventRoleChangeExpired) Reset()         { *m = EventRoleChangeExpired{} }
+func (m *EventRoleChangeExpired) String() string { return proto.CompactTextString(m) }
+func (*EventRoleChangeExpired) ProtoMessage()    {}
+func (*EventRoleChangeExpired) Descriptor() ([]byte, []int) {
+	return fileDescriptor_61a0995529587ff0, []int{9}
+}
+func (m *EventRoleChangeExpired) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *EventRoleChangeExpired) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_EventRoleChangeExpired.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *EventRoleChangeExpired) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_EventRoleChangeExpired.Merge(m, src)
+}
+func (m *EventRoleChangeExpired) XXX_Size() int {
+	return m.Size()
+}
+func (m *EventRoleChangeExpired) XXX_DiscardUnknown() {
+	xxx_messageInfo_EventRoleChangeExpired.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_EventRoleChangeExpired proto.InternalMessageInfo
+
+func (m *EventRoleChangeExpired) GetChangeId() string {
+	if m != nil {
+		return m.ChangeId
+	}
+	return ""
+}
+
 // EventRegistryClassCreated is emitted when a registry class is created.
 type EventRegistryClassCreated struct {
 	RegistryClassId string `protobuf:"bytes,1,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
@@ -567,7 +613,7 @@ func (m *EventRegistryClassCreated) Reset()         { *m = EventRegistryClassCre
 func (m *EventRegistryClassCreated) String() string { return proto.CompactTextString(m) }
 func (*EventRegistryClassCreated) ProtoMessage()    {}
 func (*EventRegistryClassCreated) Descriptor() ([]byte, []int) {
-	return fileDescriptor_61a0995529587ff0, []int{9}
+	return fileDescriptor_61a0995529587ff0, []int{10}
 }
 func (m *EventRegistryClassCreated) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -627,7 +673,7 @@ func (m *EventRegistryClassUpdated) Reset()         { *m = EventRegistryClassUpd
 func (m *EventRegistryClassUpdated) String() string { return proto.CompactTextString(m) }
 func (*EventRegistryClassUpdated) ProtoMessage()    {}
 func (*EventRegistryClassUpdated) Descriptor() ([]byte, []int) {
-	return fileDescriptor_61a0995529587ff0, []int{10}
+	return fileDescriptor_61a0995529587ff0, []int{11}
 }
 func (m *EventRegistryClassUpdated) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -670,6 +716,138 @@ func (m *EventRegistryClassUpdated) GetMaintainer() string {
 	return ""
 }
 
+// EventRegistryClassMaintainerUpdated is emitted when a registry class is transferred to a new
+// maintainer.
+type EventRegistryClassMaintainerUpdated struct {
+	RegistryClassId    string `protobuf:"bytes,1,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
+	PreviousMaintainer string `protobuf:"bytes,2,opt,name=previous_maintainer,json=previousMaintainer,proto3" json:"previous_maintainer,omitempty"`
+	NewMaintainer      string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+}
+
+func (m *EventRegistryClassMaintainerUpdated) Reset()         { *m = EventRegistryClassMaintainerUpdated{} }
+func (m *EventRegistryClassMaintainerUpdated) String() string { return proto.CompactTextString(m) }
+func (*EventRegistryClassMaintainerUpdated) ProtoMessage()    {}
+func (*EventRegistryClassMaintainerUpdated) Descriptor() ([]byte, []int) {
+	return fileDescriptor_61a0995529587ff0, []int{12}
+}
+func (m *EventRegistryClassMaintainerUpdated) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *EventRegistryClassMaintainerUpdated) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_EventRegistryClassMaintainerUpdated.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *EventRegistryClassMaintainerUpdated) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_EventRegistryClassMaintainerUpdated.Merge(m, src)
+}
+func (m *EventRegistryClassMaintainerUpdated) XXX_Size() int {
+	return m.Size()
+}
+func (m *EventRegistryClassMaintainerUpdated) XXX_DiscardUnknown() {
+	xxx_messageInfo_EventRegistryClassMaintainerUpdated.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_EventRegistryClassMaintainerUpdated proto.InternalMessageInfo
+
+func (m *EventRegistryClassMaintainerUpdated) GetRegistryClassId() string {
+	if m != nil {
+		return m.RegistryClassId
+	}
+	return ""
+}
+
+func (m *EventRegistryClassMaintainerUpdated) GetPreviousMaintainer() string {
+	if m != nil {
+		return m.PreviousMaintainer
+	}
+	return ""
+}
+
+func (m *EventRegistryClassMaintainerUpdated) GetNewMaintainer() string {
+	if m != nil {
+		return m.NewMaintainer
+	}
+	return ""
+}
+
+// EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
+// an existing registry entry.
+type EventRegistryClassAssociated struct {
+	NftId                   string `protobuf:"bytes,1,opt,name=nft_id,json=nftId,proto3" json:"nft_id,omitempty"`
+	AssetClassId            string `protobuf:"bytes,2,opt,name=asset_class_id,json=assetClassId,proto3" json:"asset_class_id,omitempty"`
+	RegistryClassId         string `protobuf:"bytes,3,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
+	PreviousRegistryClassId string `protobuf:"bytes,4,opt,name=previous_registry_class_id,json=previousRegistryClassId,proto3" json:"previous_registry_class_id,omitempty"`
+}
+
+func (m *EventRegistryClassAssociated) Reset()         { *m = EventRegistryClassAssociated{} }
+func (m *EventRegistryClassAssociated) String() string { return proto.CompactTextString(m) }
+func (*EventRegistryClassAssociated) ProtoMessage()    {}
+func (*EventRegistryClassAssociated) Descriptor() ([]byte, []int) {
+	return fileDescriptor_61a0995529587ff0, []int{13}
+}
+func (m *EventRegistryClassAssociated) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *EventRegistryClassAssociated) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_EventRegistryClassAssociated.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *EventRegistryClassAssociated) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_EventRegistryClassAssociated.Merge(m, src)
+}
+func (m *EventRegistryClassAssociated) XXX_Size() int {
+	return m.Size()
+}
+func (m *EventRegistryClassAssociated) XXX_DiscardUnknown() {
+	xxx_messageInfo_EventRegistryClassAssociated.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_EventRegistryClassAssociated proto.InternalMessageInfo
+
+func (m *EventRegistryClassAssociated) GetNftId() string {
+	if m != nil {
+		return m.NftId
+	}
+	return ""
+}
+
+func (m *EventRegistryClassAssociated) GetAssetClassId() string {
+	if m != nil {
+		return m.AssetClassId
+	}
+	return ""
+}
+
+func (m *EventRegistryClassAssociated) GetRegistryClassId() string {
+	if m != nil {
+		return m.RegistryClassId
+	}
+	return ""
+}
+
+func (m *EventRegistryClassAssociated) GetPreviousRegistryClassId() string {
+	if m != nil {
+		return m.PreviousRegistryClassId
+	}
+	return ""
+}
+
 // EventParamsUpdated is emitted when the registry module's params are updated via governance.
 type EventParamsUpdated struct {
 }
@@ -678,7 +856,7 @@ func (m *EventParamsUpdated) Reset()         { *m = EventParamsUpdated{} }
 func (m *EventParamsUpdated) String() string { return proto.CompactTextString(m) }
 func (*EventParamsUpdated) ProtoMessage()    {}
 func (*EventParamsUpdated) Descriptor() ([]byte, []int) {
-	return fileDescriptor_61a0995529587ff0, []int{11}
+	return fileDescriptor_61a0995529587ff0, []int{14}
 }
 func (m *EventParamsUpdated) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -710,7 +888,7 @@ var xxx_messageInfo_EventParamsUpdated proto.InternalMessageInfo
 // RoleSigner describes a role/assignment whose resolved addresses contributed a signature toward
 // authorizing a role change. It is the structured form of an entry in EventRoleUpdated.signers.
 type RoleSigner struct {
-	// role is the (registry or NFT) role whose holders provided the signature(s).
+	// role is the (registry, NFT, or registry class) role whose holders provided the signature(s).
 	Role string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
 	// assignment is the assignment variant the role was resolved under (e.g. ASSIGNMENT_CURRENT).
 	Assignment string `protobuf:"bytes,2,opt,name=assignment,proto3" json:"assignment,omitempty"`
@@ -722,7 +900,7 @@ func (m *RoleSigner) Reset()         { *m = RoleSigner{} }
 func (m *RoleSigner) String() string { return proto.CompactTextString(m) }
 func (*RoleSigner) ProtoMessage()    {}
 func (*RoleSigner) Descriptor() ([]byte, []int) {
-	return fileDescriptor_61a0995529587ff0, []int{12}
+	return fileDescriptor_61a0995529587ff0, []int{15}
 }
 func (m *RoleSigner) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -790,13 +968,19 @@ type EventRoleUpdated struct {
 	PreviousAddresses []string `protobuf:"bytes,6,rep,name=previous_addresses,json=previousAddresses,proto3" json:"previous_addresses,omitempty"`
 	// signers describes the roles/addresses that authorized this change.
 	Signers []RoleSigner `protobuf:"bytes,7,rep,name=signers,proto3" json:"signers"`
+	// proposer is the address that initiated the role change. For a change applied via the
+	// propose/approve flow, it is the signer of the MsgProposeRoleChange that opened the pending
+	// change; for MsgGrantRole, MsgRevokeRole, and MsgSetRoles, it is the message signer. When the
+	// message is executed via authz, this is the granter (the account the change was made on behalf
+	// of), not the grantee that submitted the transaction.
+	Proposer string `protobuf:"bytes,8,opt,name=proposer,proto3" json:"proposer,omitempty"`
 }
 
 func (m *EventRoleUpdated) Reset()         { *m = EventRoleUpdated{} }
 func (m *EventRoleUpdated) String() string { return proto.CompactTextString(m) }
 func (*EventRoleUpdated) ProtoMessage()    {}
 func (*EventRoleUpdated) Descriptor() ([]byte, []int) {
-	return fileDescriptor_61a0995529587ff0, []int{13}
+	return fileDescriptor_61a0995529587ff0, []int{16}
 }
 func (m *EventRoleUpdated) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -874,6 +1058,13 @@ func (m *EventRoleUpdated) GetSigners() []RoleSigner {
 	return nil
 }
 
+func (m *EventRoleUpdated) GetProposer() string {
+	if m != nil {
+		return m.Proposer
+	}
+	return ""
+}
+
 func init() {
 	proto.RegisterType((*EventNFTRegistered)(nil), "provenance.registry.v1.EventNFTRegistered")
 	proto.RegisterType((*EventRoleGranted)(nil), "provenance.registry.v1.EventRoleGranted")
@@ -884,8 +1075,11 @@ func init() {
 	proto.RegisterType((*EventRoleChangeApproved)(nil), "provenance.registry.v1.EventRoleChangeApproved")
 	proto.RegisterType((*EventRoleChangeApplied)(nil), "provenance.registry.v1.EventRoleChangeApplied")
 	proto.RegisterType((*EventRoleChangeCancelled)(nil), "provenance.registry.v1.EventRoleChangeCancelled")
+	proto.RegisterType((*EventRoleChangeExpired)(nil), "provenance.registry.v1.EventRoleChangeExpired")
 	proto.RegisterType((*EventRegistryClassCreated)(nil), "provenance.registry.v1.EventRegistryClassCreated")
 	proto.RegisterType((*EventRegistryClassUpdated)(nil), "provenance.registry.v1.EventRegistryClassUpdated")
+	proto.RegisterType((*EventRegistryClassMaintainerUpdated)(nil), "provenance.registry.v1.EventRegistryClassMaintainerUpdated")
+	proto.RegisterType((*EventRegistryClassAssociated)(nil), "provenance.registry.v1.EventRegistryClassAssociated")
 	proto.RegisterType((*EventParamsUpdated)(nil), "provenance.registry.v1.EventParamsUpdated")
 	proto.RegisterType((*RoleSigner)(nil), "provenance.registry.v1.RoleSigner")
 	proto.RegisterType((*EventRoleUpdated)(nil), "provenance.registry.v1.EventRoleUpdated")
@@ -896,45 +1090,51 @@ func init() {
 }
 
 var fileDescriptor_61a0995529587ff0 = []byte{
-	// 597 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xbc, 0x55, 0xdd, 0x6e, 0xd3, 0x30,
-	0x14, 0x6e, 0xd6, 0xee, 0xa7, 0x67, 0x13, 0xb0, 0xa8, 0x8c, 0x6c, 0xa0, 0x50, 0x02, 0x17, 0x15,
-	0xd2, 0x12, 0x0d, 0x78, 0x81, 0xb5, 0x02, 0xd4, 0x1b, 0x54, 0x32, 0x26, 0xa4, 0x5d, 0x50, 0xb9,
-	0x8d, 0x97, 0x45, 0x4d, 0xed, 0xc8, 0x76, 0x23, 0x7a, 0xc9, 0x03, 0x20, 0x78, 0x04, 0x1e, 0x67,
-	0x97, 0xbb, 0xe4, 0x0a, 0xa1, 0xf6, 0x45, 0x50, 0x9c, 0x3a, 0xe9, 0xdf, 0x04, 0xa8, 0x83, 0xbb,
-	0xf8, 0x9c, 0xcf, 0xdf, 0xf9, 0xce, 0x17, 0x1f, 0x1b, 0x1e, 0x47, 0x8c, 0xc6, 0x98, 0x20, 0xd2,
-	0xc5, 0x0e, 0xc3, 0x7e, 0xc0, 0x05, 0x1b, 0x3a, 0xf1, 0x91, 0x83, 0x63, 0x4c, 0x04, 0xb7, 0x23,
-	0x46, 0x05, 0xd5, 0xf7, 0x72, 0x90, 0xad, 0x40, 0x76, 0x7c, 0x74, 0x50, 0xf1, 0xa9, 0x4f, 0x25,
-	0xc4, 0x49, 0xbe, 0x52, 0xb4, 0xf5, 0x16, 0xf4, 0x97, 0xc9, 0xee, 0x37, 0xaf, 0xde, 0xb9, 0x12,
-	0x8c, 0x19, 0xf6, 0xf4, 0xbb, 0xb0, 0x41, 0xce, 0x45, 0x3b, 0xf0, 0x0c, 0xad, 0xaa, 0xd5, 0xca,
-	0xee, 0x3a, 0x39, 0x17, 0x4d, 0x4f, 0x7f, 0x02, 0xb7, 0x10, 0xe7, 0x58, 0xb4, 0xbb, 0x21, 0xe2,
-	0x3c, 0x49, 0xaf, 0xc9, 0xf4, 0x8e, 0x8c, 0x36, 0x92, 0x60, 0xd3, 0xb3, 0x3e, 0x69, 0x70, 0x47,
-	0x72, 0xba, 0x34, 0xc4, 0xaf, 0x19, 0x22, 0x62, 0x45, 0x46, 0x5d, 0x87, 0x12, 0xa3, 0x21, 0x36,
-	0x8a, 0x32, 0x27, 0xbf, 0xf5, 0x07, 0x50, 0x46, 0x9e, 0xc7, 0x30, 0xe7, 0x98, 0x1b, 0xa5, 0x6a,
-	0xb1, 0x56, 0x76, 0xf3, 0xc0, 0xac, 0x06, 0x17, 0xc7, 0xb4, 0xf7, 0xff, 0x35, 0x9c, 0x40, 0x45,
-	0x59, 0x7b, 0x4a, 0xd8, 0x0d, 0x99, 0xfb, 0x1e, 0x8c, 0xb4, 0xaf, 0xc9, 0x9f, 0xad, 0x0f, 0xc2,
-	0xde, 0x69, 0xe4, 0xa1, 0x55, 0x3d, 0xb6, 0xbe, 0x68, 0x70, 0x2f, 0x73, 0xac, 0x71, 0x81, 0x88,
-	0x8f, 0x5b, 0x8c, 0x46, 0x94, 0xaf, 0x6a, 0xdc, 0x7d, 0x28, 0x77, 0x25, 0x5d, 0x02, 0x48, 0xdd,
-	0xdb, 0x4a, 0x03, 0x4d, 0x4f, 0x3f, 0x80, 0xad, 0x28, 0xad, 0xc2, 0x8c, 0x52, 0x9a, 0x53, 0x6b,
-	0xcb, 0x5d, 0x10, 0x74, 0x1c, 0xc9, 0xb3, 0x3d, 0xc7, 0xa9, 0x2d, 0x72, 0xa2, 0x14, 0xc8, 0x26,
-	0x82, 0xb2, 0xb5, 0xc5, 0x60, 0x6f, 0x91, 0x33, 0x0c, 0xfe, 0x65, 0x8f, 0xd6, 0x99, 0xfa, 0x65,
-	0x59, 0xcd, 0x46, 0x32, 0x9c, 0x61, 0xf8, 0xbb, 0x46, 0x1e, 0xc1, 0x4e, 0x57, 0x21, 0xdb, 0x9d,
-	0xe1, 0xa4, 0xf2, 0x76, 0x16, 0xab, 0x0f, 0xad, 0xcf, 0x1a, 0xec, 0xcf, 0x9c, 0x07, 0xa9, 0xa8,
-	0xc1, 0xb0, 0x3c, 0x10, 0x4f, 0x61, 0x57, 0xdd, 0x00, 0xb9, 0xfe, 0xb4, 0xca, 0x6d, 0x36, 0xbd,
-	0xe1, 0x8f, 0x1b, 0x35, 0x01, 0xfa, 0x28, 0x20, 0x02, 0x05, 0x04, 0xb3, 0x49, 0xa7, 0x53, 0x11,
-	0xcb, 0x5f, 0x26, 0x47, 0x9d, 0xcf, 0xbf, 0x91, 0x33, 0x5b, 0x68, 0x6d, 0xa1, 0x50, 0x65, 0x72,
-	0x6f, 0xb5, 0x10, 0x43, 0x7d, 0x55, 0xc1, 0xfa, 0x00, 0x90, 0xb8, 0x7c, 0x12, 0xf8, 0x04, 0xb3,
-	0x6c, 0x64, 0xb5, 0xa9, 0x91, 0x35, 0x01, 0x10, 0xe7, 0x81, 0x4f, 0xfa, 0x98, 0x08, 0xc5, 0x9b,
-	0x47, 0x66, 0x47, 0xba, 0x38, 0x3f, 0xd2, 0xdf, 0xd6, 0xa6, 0xae, 0x95, 0x9b, 0x18, 0xbb, 0xe5,
-	0x9e, 0x14, 0x97, 0x7b, 0xa2, 0xfa, 0x29, 0x5d, 0x77, 0x05, 0xad, 0xcf, 0xe9, 0xd5, 0x0f, 0x41,
-	0x8f, 0x18, 0x8e, 0x03, 0x3a, 0xe0, 0xed, 0x1c, 0xb6, 0x21, 0x61, 0xbb, 0x2a, 0x73, 0x9c, 0xc1,
-	0xeb, 0xb0, 0xc9, 0xa5, 0x75, 0xdc, 0xd8, 0xac, 0x16, 0x6b, 0xdb, 0xcf, 0x2c, 0x7b, 0xf9, 0x63,
-	0x62, 0xe7, 0x2e, 0xd7, 0x4b, 0x97, 0x3f, 0x1e, 0x16, 0x5c, 0xb5, 0xb1, 0xde, 0xbb, 0x1c, 0x99,
-	0xda, 0xd5, 0xc8, 0xd4, 0x7e, 0x8e, 0x4c, 0xed, 0xeb, 0xd8, 0x2c, 0x5c, 0x8d, 0xcd, 0xc2, 0xf7,
-	0xb1, 0x59, 0x80, 0xfd, 0x80, 0x5e, 0x43, 0xd7, 0xd2, 0xce, 0x5e, 0xf8, 0x81, 0xb8, 0x18, 0x74,
-	0xec, 0x2e, 0xed, 0x3b, 0x39, 0xe8, 0x30, 0xa0, 0x53, 0x2b, 0xe7, 0x63, 0xfe, 0xea, 0x89, 0x61,
-	0x84, 0x79, 0x67, 0x43, 0x3e, 0x62, 0xcf, 0x7f, 0x05, 0x00, 0x00, 0xff, 0xff, 0x71, 0x63, 0xc5,
-	0xb1, 0x19, 0x07, 0x00, 0x00,
+	// 691 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xbc, 0x56, 0xcf, 0x4e, 0xdb, 0x4e,
+	0x10, 0x8e, 0x49, 0xf8, 0x93, 0x81, 0x1f, 0xbf, 0xe2, 0x52, 0x08, 0x14, 0xb9, 0x74, 0x69, 0x25,
+	0x54, 0x89, 0x58, 0xf4, 0xcf, 0xa9, 0x27, 0x12, 0xd1, 0x8a, 0x43, 0x2b, 0x6a, 0x8a, 0x2a, 0x71,
+	0x68, 0xb4, 0xc4, 0x8b, 0x59, 0xe1, 0xec, 0x5a, 0xbb, 0x26, 0x90, 0x63, 0x1f, 0xa0, 0x6a, 0x5f,
+	0xa3, 0xef, 0xd0, 0x63, 0x0f, 0x1c, 0x39, 0xf6, 0x54, 0x55, 0xf0, 0x22, 0x95, 0xd7, 0x59, 0x3b,
+	0xc6, 0x41, 0x94, 0x86, 0xf6, 0xe6, 0x9d, 0xf9, 0x76, 0x66, 0xbe, 0x6f, 0x67, 0x67, 0x0d, 0x4b,
+	0x81, 0xe0, 0x6d, 0xc2, 0x30, 0x6b, 0x12, 0x5b, 0x10, 0x8f, 0xca, 0x50, 0x74, 0xec, 0xf6, 0xaa,
+	0x4d, 0xda, 0x84, 0x85, 0xb2, 0x1a, 0x08, 0x1e, 0x72, 0x73, 0x26, 0x05, 0x55, 0x35, 0xa8, 0xda,
+	0x5e, 0x9d, 0x9f, 0xf6, 0xb8, 0xc7, 0x15, 0xc4, 0x8e, 0xbe, 0x62, 0x34, 0x7a, 0x03, 0xe6, 0x7a,
+	0xb4, 0xfb, 0xf5, 0x8b, 0xb7, 0x8e, 0x02, 0x13, 0x41, 0x5c, 0xf3, 0x0e, 0x8c, 0xb0, 0xbd, 0xb0,
+	0x41, 0xdd, 0x8a, 0xb1, 0x68, 0x2c, 0x97, 0x9d, 0x61, 0xb6, 0x17, 0x6e, 0xb8, 0xe6, 0x03, 0x98,
+	0xc4, 0x52, 0x92, 0xb0, 0xd1, 0xf4, 0xb1, 0x94, 0x91, 0x7b, 0x48, 0xb9, 0x27, 0x94, 0xb5, 0x1e,
+	0x19, 0x37, 0x5c, 0xf4, 0xc1, 0x80, 0x5b, 0x2a, 0xa6, 0xc3, 0x7d, 0xf2, 0x52, 0x60, 0x16, 0x0e,
+	0x18, 0xd1, 0x34, 0xa1, 0x24, 0xb8, 0x4f, 0x2a, 0x45, 0xe5, 0x53, 0xdf, 0xe6, 0x02, 0x94, 0xb1,
+	0xeb, 0x0a, 0x22, 0x25, 0x91, 0x95, 0xd2, 0x62, 0x71, 0xb9, 0xec, 0xa4, 0x86, 0x6c, 0x0d, 0x0e,
+	0x69, 0xf3, 0x83, 0x7f, 0x5f, 0xc3, 0x16, 0x4c, 0x6b, 0x69, 0xb7, 0x99, 0xb8, 0x21, 0x71, 0xdf,
+	0x41, 0x25, 0xe6, 0xd5, 0x3d, 0xd9, 0xda, 0xa1, 0x7f, 0xb0, 0x1d, 0xb8, 0x78, 0x50, 0x8d, 0xd1,
+	0x27, 0x03, 0x66, 0x13, 0xc5, 0xea, 0xfb, 0x98, 0x79, 0x64, 0x53, 0xf0, 0x80, 0xcb, 0x41, 0x85,
+	0xbb, 0x0b, 0xe5, 0xa6, 0x0a, 0x17, 0x01, 0x62, 0xf5, 0xc6, 0x62, 0xc3, 0x86, 0x6b, 0xce, 0xc3,
+	0x58, 0x10, 0x67, 0x11, 0x95, 0x52, 0xec, 0xd3, 0x6b, 0xe4, 0xe4, 0x0a, 0x5a, 0x0b, 0x54, 0x6f,
+	0x5f, 0x88, 0x69, 0xe4, 0x63, 0xe2, 0x18, 0x28, 0xba, 0x05, 0x25, 0x6b, 0x24, 0x60, 0x26, 0x1f,
+	0xd3, 0xa7, 0x7f, 0x93, 0x23, 0xda, 0xd1, 0x47, 0x96, 0xe4, 0xac, 0x47, 0x97, 0xd3, 0xf7, 0xaf,
+	0x22, 0x72, 0x1f, 0x26, 0x9a, 0x1a, 0xd9, 0xd8, 0xed, 0x74, 0x33, 0x8f, 0x27, 0xb6, 0x5a, 0x07,
+	0x3d, 0xcb, 0xf1, 0x59, 0x3f, 0x0e, 0xa8, 0xb8, 0x22, 0x32, 0xfa, 0x68, 0xc0, 0x5c, 0xa6, 0x8d,
+	0x14, 0x91, 0xba, 0x20, 0xaa, 0x8f, 0x1e, 0xc1, 0x94, 0x1e, 0x1c, 0x29, 0xed, 0x38, 0xc4, 0xff,
+	0xa2, 0x77, 0xc3, 0x6f, 0xeb, 0x63, 0x01, 0xb4, 0x30, 0x65, 0x21, 0xa6, 0x8c, 0x88, 0xae, 0x40,
+	0x3d, 0x16, 0xe4, 0xf5, 0x2b, 0x47, 0xb7, 0xf5, 0x75, 0xca, 0xc9, 0x26, 0x1a, 0xca, 0x25, 0xfa,
+	0x62, 0xc0, 0x52, 0x3e, 0xd3, 0xab, 0x04, 0xf0, 0x27, 0x39, 0x6d, 0xb8, 0x1d, 0x08, 0xd2, 0xa6,
+	0xfc, 0x50, 0x36, 0x72, 0xc9, 0x4d, 0xed, 0x4a, 0x73, 0x98, 0x0f, 0x61, 0x92, 0x91, 0xa3, 0x46,
+	0x4e, 0x91, 0xff, 0x18, 0x39, 0x4a, 0x61, 0xe8, 0x9b, 0x01, 0x0b, 0xf9, 0x5a, 0xd7, 0xa4, 0xe4,
+	0x4d, 0x3a, 0xf0, 0x7d, 0xef, 0xcf, 0xb0, 0xd8, 0x9f, 0xe1, 0x73, 0x98, 0x4f, 0x18, 0xe6, 0x37,
+	0xc5, 0xf7, 0x76, 0x56, 0x23, 0x9c, 0xec, 0x66, 0x34, 0xdd, 0x7d, 0x61, 0x36, 0xb1, 0xc0, 0x2d,
+	0x7d, 0xa8, 0xe8, 0x3d, 0x40, 0xd4, 0xb3, 0x5b, 0xd4, 0x8b, 0x14, 0xd1, 0xc3, 0xd5, 0xe8, 0x19,
+	0xae, 0x16, 0x00, 0x96, 0x92, 0x7a, 0xac, 0x45, 0x58, 0xa8, 0x8f, 0x32, 0xb5, 0x64, 0x87, 0x6f,
+	0xf1, 0xe2, 0xf0, 0xfd, 0x3a, 0xd4, 0xf3, 0x00, 0xdc, 0xc4, 0x80, 0xbc, 0x96, 0x60, 0x9a, 0x4f,
+	0xe9, 0xb2, 0xc7, 0x62, 0xf8, 0x42, 0xbd, 0xe6, 0x0a, 0x24, 0x9d, 0xd2, 0x48, 0x61, 0x23, 0x0a,
+	0x36, 0xa5, 0x3d, 0x6b, 0x09, 0xbc, 0x06, 0xa3, 0x52, 0x49, 0x27, 0x2b, 0xa3, 0x8b, 0xc5, 0xe5,
+	0xf1, 0xc7, 0xa8, 0xda, 0xff, 0xd9, 0xaf, 0xa6, 0x2a, 0xd7, 0x4a, 0x27, 0x3f, 0xee, 0x15, 0x1c,
+	0xbd, 0x31, 0x33, 0x7b, 0xc7, 0xb2, 0xb3, 0xb7, 0x76, 0x70, 0x72, 0x66, 0x19, 0xa7, 0x67, 0x96,
+	0xf1, 0xf3, 0xcc, 0x32, 0x3e, 0x9f, 0x5b, 0x85, 0xd3, 0x73, 0xab, 0xf0, 0xfd, 0xdc, 0x2a, 0xc0,
+	0x1c, 0xe5, 0x97, 0xa4, 0xda, 0x34, 0x76, 0x9e, 0x7a, 0x34, 0xdc, 0x3f, 0xdc, 0xad, 0x36, 0x79,
+	0xcb, 0x4e, 0x41, 0x2b, 0x94, 0xf7, 0xac, 0xec, 0xe3, 0xf4, 0xdf, 0x25, 0xec, 0x04, 0x44, 0xee,
+	0x8e, 0xa8, 0x5f, 0x91, 0x27, 0xbf, 0x02, 0x00, 0x00, 0xff, 0xff, 0xa8, 0x0a, 0x9d, 0xd2, 0xdf,
+	0x08, 0x00, 0x00,
 }
 
 func (m *EventNFTRegistered) Marshal() (dAtA []byte, err error) {
@@ -1323,6 +1523,36 @@ func (m *EventRoleChangeCancelled) MarshalToSizedBuffer(dAtA []byte) (int, error
 	return len(dAtA) - i, nil
 }
 
+func (m *EventRoleChangeExpired) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *EventRoleChangeExpired) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *EventRoleChangeExpired) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.ChangeId) > 0 {
+		i -= len(m.ChangeId)
+		copy(dAtA[i:], m.ChangeId)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.ChangeId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *EventRegistryClassCreated) Marshal() (dAtA []byte, err error) {
 	size := m.Size()
 	dAtA = make([]byte, size)
@@ -1398,6 +1628,101 @@ func (m *EventRegistryClassUpdated) MarshalToSizedBuffer(dAtA []byte) (int, erro
 		i -= len(m.RegistryClassId)
 		copy(dAtA[i:], m.RegistryClassId)
 		i = encodeVarintEvents(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *EventRegistryClassMaintainerUpdated) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *EventRegistryClassMaintainerUpdated) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *EventRegistryClassMaintainerUpdated) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.NewMaintainer) > 0 {
+		i -= len(m.NewMaintainer)
+		copy(dAtA[i:], m.NewMaintainer)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.NewMaintainer)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.PreviousMaintainer) > 0 {
+		i -= len(m.PreviousMaintainer)
+		copy(dAtA[i:], m.PreviousMaintainer)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.PreviousMaintainer)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.RegistryClassId) > 0 {
+		i -= len(m.RegistryClassId)
+		copy(dAtA[i:], m.RegistryClassId)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *EventRegistryClassAssociated) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *EventRegistryClassAssociated) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *EventRegistryClassAssociated) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.PreviousRegistryClassId) > 0 {
+		i -= len(m.PreviousRegistryClassId)
+		copy(dAtA[i:], m.PreviousRegistryClassId)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.PreviousRegistryClassId)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.RegistryClassId) > 0 {
+		i -= len(m.RegistryClassId)
+		copy(dAtA[i:], m.RegistryClassId)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.AssetClassId) > 0 {
+		i -= len(m.AssetClassId)
+		copy(dAtA[i:], m.AssetClassId)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.AssetClassId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.NftId) > 0 {
+		i -= len(m.NftId)
+		copy(dAtA[i:], m.NftId)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.NftId)))
 		i--
 		dAtA[i] = 0xa
 	}
@@ -1493,6 +1818,13 @@ func (m *EventRoleUpdated) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Proposer) > 0 {
+		i -= len(m.Proposer)
+		copy(dAtA[i:], m.Proposer)
+		i = encodeVarintEvents(dAtA, i, uint64(len(m.Proposer)))
+		i--
+		dAtA[i] = 0x42
+	}
 	if len(m.Signers) > 0 {
 		for iNdEx := len(m.Signers) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -1752,6 +2084,19 @@ func (m *EventRoleChangeCancelled) Size() (n int) {
 	return n
 }
 
+func (m *EventRoleChangeExpired) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.ChangeId)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	return n
+}
+
 func (m *EventRegistryClassCreated) Size() (n int) {
 	if m == nil {
 		return 0
@@ -1784,6 +2129,52 @@ func (m *EventRegistryClassUpdated) Size() (n int) {
 		n += 1 + l + sovEvents(uint64(l))
 	}
 	l = len(m.Maintainer)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	return n
+}
+
+func (m *EventRegistryClassMaintainerUpdated) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	l = len(m.PreviousMaintainer)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	l = len(m.NewMaintainer)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	return n
+}
+
+func (m *EventRegistryClassAssociated) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.NftId)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	l = len(m.AssetClassId)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
+	}
+	l = len(m.PreviousRegistryClassId)
 	if l > 0 {
 		n += 1 + l + sovEvents(uint64(l))
 	}
@@ -1861,6 +2252,10 @@ func (m *EventRoleUpdated) Size() (n int) {
 			l = e.Size()
 			n += 1 + l + sovEvents(uint64(l))
 		}
+	}
+	l = len(m.Proposer)
+	if l > 0 {
+		n += 1 + l + sovEvents(uint64(l))
 	}
 	return n
 }
@@ -3121,6 +3516,88 @@ func (m *EventRoleChangeCancelled) Unmarshal(dAtA []byte) error {
 	}
 	return nil
 }
+func (m *EventRoleChangeExpired) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowEvents
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: EventRoleChangeExpired: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: EventRoleChangeExpired: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ChangeId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipEvents(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
 func (m *EventRegistryClassCreated) Unmarshal(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -3359,6 +3836,330 @@ func (m *EventRegistryClassUpdated) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.Maintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipEvents(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *EventRegistryClassMaintainerUpdated) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowEvents
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: EventRegistryClassMaintainerUpdated: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: EventRegistryClassMaintainerUpdated: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreviousMaintainer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.PreviousMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewMaintainer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipEvents(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *EventRegistryClassAssociated) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowEvents
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: EventRegistryClassAssociated: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: EventRegistryClassAssociated: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NftId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NftId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AssetClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.AssetClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreviousRegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.PreviousRegistryClassId = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -3831,6 +4632,38 @@ func (m *EventRoleUpdated) Unmarshal(dAtA []byte) error {
 			if err := m.Signers[len(m.Signers)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
+			iNdEx = postIndex
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Proposer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowEvents
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthEvents
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthEvents
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Proposer = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

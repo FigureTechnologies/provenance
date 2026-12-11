@@ -534,3 +534,27 @@ func TestGetChangeEvents_DifferentKeys(t *testing.T) {
 	newReg := &RegistryEntry{Key: &RegistryKey{AssetClassId: "aclass", NftId: "nft2"}}
 	assert.Panics(t, func() { GetChangeEvents(oldReg, newReg) }, "GetChangeEvents with different keys")
 }
+
+func TestNewEventRoleUpdated(t *testing.T) {
+	key := &RegistryKey{AssetClassId: "asset-class-id", NftId: "nft-id"}
+	signers := []RoleSigner{NewNFTOwnerSigner("owner-addr")}
+	exp := &EventRoleUpdated{
+		NftId:             "nft-id",
+		AssetClassId:      "asset-class-id",
+		RegistryClassId:   "registry-class-id",
+		Role:              "SERVICER",
+		Addresses:         []string{"new-addr"},
+		PreviousAddresses: []string{"old-addr"},
+		Signers:           signers,
+		Proposer:          "proposer-addr",
+	}
+
+	var act *EventRoleUpdated
+	testFunc := func() {
+		act = NewEventRoleUpdated(key, "registry-class-id", RegistryRole_REGISTRY_ROLE_SERVICER,
+			[]string{"old-addr"}, []string{"new-addr"}, signers, "proposer-addr")
+	}
+	require.NotPanics(t, testFunc, "NewEventRoleUpdated")
+	assert.Equal(t, exp, act, "NewEventRoleUpdated result")
+	assertEverythingSet(t, act, "EventRoleUpdated")
+}

@@ -62,10 +62,16 @@ message EventRoleChangeApplied {
   string change_id      = 3;
 }
 
-// EventRoleChangeCancelled is emitted when a pending role change is cancelled by its proposer.
+// EventRoleChangeCancelled is emitted when a pending role change is cancelled by its proposer or by
+// the maintainer of the entry's registry class.
 message EventRoleChangeCancelled {
-  string change_id  = 1;
+  string change_id    = 1;
   string cancelled_by = 2;
+}
+
+// EventRoleChangeExpired is emitted when an expired pending role change is removed from state.
+message EventRoleChangeExpired {
+  string change_id = 1;
 }
 
 // EventRegistryClassCreated is emitted when a registry class is created.
@@ -81,13 +87,30 @@ message EventRegistryClassUpdated {
   string maintainer        = 2;
 }
 
+// EventRegistryClassMaintainerUpdated is emitted when a registry class is transferred to a new
+// maintainer.
+message EventRegistryClassMaintainerUpdated {
+  string registry_class_id   = 1;
+  string previous_maintainer = 2;
+  string new_maintainer      = 3;
+}
+
+// EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
+// an existing registry entry.
+message EventRegistryClassAssociated {
+  string nft_id                     = 1;
+  string asset_class_id             = 2;
+  string registry_class_id          = 3;
+  string previous_registry_class_id = 4;
+}
+
 // EventParamsUpdated is emitted when the registry module's params are updated via governance.
 message EventParamsUpdated {}
 
 // RoleSigner describes a role/assignment whose resolved addresses contributed a signature toward
 // authorizing a role change. It is the structured form of an entry in EventRoleUpdated.signers.
 message RoleSigner {
-  // role is the (registry or NFT) role whose holders provided the signature(s).
+  // role is the (registry, NFT, or registry class) role whose holders provided the signature(s).
   string role = 1;
   // assignment is the assignment variant the role was resolved under (e.g. ASSIGNMENT_CURRENT).
   string assignment = 2;
@@ -113,4 +136,10 @@ message EventRoleUpdated {
   repeated string previous_addresses = 6;
   // signers describes the roles/addresses that authorized this change.
   repeated RoleSigner signers = 7 [(gogoproto.nullable) = false];
+  // proposer is the address that initiated the role change. For a change applied via the
+  // propose/approve flow, it is the signer of the MsgProposeRoleChange that opened the pending
+  // change; for MsgGrantRole, MsgRevokeRole, and MsgSetRoles, it is the message signer. When the
+  // message is executed via authz, this is the granter (the account the change was made on behalf
+  // of), not the grantee that submitted the transaction.
+  string proposer = 8;
 }

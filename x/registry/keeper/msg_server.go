@@ -3,7 +3,6 @@ package keeper
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/gogoproto/proto"
@@ -30,8 +29,8 @@ func (k msgServer) RegisterNFT(ctx context.Context, msg *types.MsgRegisterNFT) (
 		return nil, err
 	}
 
-	// Validate that the signer owns the NFT
-	if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+	// Validate that the signer owns the NFT, or is the scope's value owner or a required data owner.
+	if err := k.validateNFTOwnerOrScopeDataOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
 		return nil, err
 	}
 
@@ -68,7 +67,7 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 	if roleAuth, ok := roleAuths[msg.Role]; ok {
 		// Policy-based path: the incoming addresses are the "new" assignment. A single signer must
 		// satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-		if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, msg.Addresses, []string{msg.Signer}); err != nil {
+		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, msg.Addresses, []string{msg.Signer}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -88,7 +87,7 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 	if err != nil {
 		return nil, err
 	}
-	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers); err != nil {
+	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers, msg.Signer); err != nil {
 		return nil, err
 	}
 
@@ -114,7 +113,7 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 	if roleAuth, ok := roleAuths[msg.Role]; ok {
 		// Policy-based path. For revoke, no new addresses are being assigned. A single signer must
 		// satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-		if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, nil, []string{msg.Signer}); err != nil {
+		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, nil, []string{msg.Signer}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -134,7 +133,7 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 	if err != nil {
 		return nil, err
 	}
-	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers); err != nil {
+	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers, msg.Signer); err != nil {
 		return nil, err
 	}
 
@@ -164,7 +163,7 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 			// additions relative to the current state (not the full desired set). A single signer
 			// must satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
 			newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
-			if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, []string{msg.Signer}); err != nil {
+			if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, []string{msg.Signer}); err != nil {
 				return nil, err
 			}
 		} else {
@@ -185,7 +184,7 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 		if err != nil {
 			return nil, err
 		}
-		if err := k.emitRoleUpdated(ctx, entry, update.Role, signers); err != nil {
+		if err := k.emitRoleUpdated(ctx, entry, update.Role, signers, msg.Signer); err != nil {
 			return nil, err
 		}
 	}
@@ -206,14 +205,15 @@ func (k msgServer) ProposeRoleChange(ctx context.Context, msg *types.MsgProposeR
 // ApproveRoleChange records a single-signer approval for a pending role change and auto-applies
 // it once the role's authorization policy is satisfied.
 func (k msgServer) ApproveRoleChange(ctx context.Context, msg *types.MsgApproveRoleChange) (*types.MsgApproveRoleChangeResponse, error) {
-	applied, err := k.Keeper.ApproveRoleChange(ctx, msg.Signer, msg.ChangeId)
+	applied, expired, err := k.Keeper.ApproveRoleChange(ctx, msg.Signer, msg.ChangeId)
 	if err != nil {
 		return nil, err
 	}
-	return &types.MsgApproveRoleChangeResponse{Applied: applied}, nil
+	return &types.MsgApproveRoleChangeResponse{Applied: applied, Expired: expired}, nil
 }
 
-// CancelRoleChange cancels an open pending role change. Only the original proposer may cancel.
+// CancelRoleChange cancels an open pending role change. The original proposer may cancel, as may
+// the maintainer of the registry class associated with the change's registry entry.
 func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRoleChange) (*types.MsgCancelRoleChangeResponse, error) {
 	change, err := k.GetPendingRoleChange(ctx, msg.ChangeId)
 	if err != nil {
@@ -223,7 +223,9 @@ func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRol
 		return nil, types.NewErrCodePendingChangeNotFound(msg.ChangeId)
 	}
 	if change.Proposer != msg.Signer {
-		return nil, types.NewErrCodeUnauthorized("only the original proposer may cancel a pending role change")
+		if err := k.validatePendingChangeMaintainer(ctx, change, msg.Signer); err != nil {
+			return nil, err
+		}
 	}
 	if err := k.RemovePendingRoleChange(ctx, msg.ChangeId); err != nil {
 		return nil, err
@@ -232,36 +234,66 @@ func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRol
 	return &types.MsgCancelRoleChangeResponse{}, nil
 }
 
+// validatePendingChangeMaintainer returns nil if signer is the maintainer of the registry class
+// associated with the pending change's registry entry, or an unauthorized error otherwise.
+func (k msgServer) validatePendingChangeMaintainer(ctx context.Context, change *types.PendingRoleChange, signer string) error {
+	notAuthorized := types.NewErrCodeUnauthorized("only the original proposer or the registry class maintainer may cancel a pending role change")
+	entry, err := k.GetRegistry(ctx, change.Key)
+	if err != nil {
+		return err
+	}
+	if entry == nil || entry.RegistryClassId == "" {
+		return notAuthorized
+	}
+	maintainer, err := k.registryClassMaintainer(ctx, entry)
+	if err != nil {
+		return err
+	}
+	if signer != maintainer {
+		return notAuthorized
+	}
+	return nil
+}
+
 // AssociateRegistryClass associates or updates the registry class on an existing entry.
 // The entry must already exist; use RegisterNFT with a registry_class_id to set it on creation.
-// Auth: CONTROLLER or scope data owner (if NFT is a Metadata Scope) or NFT owner — either is sufficient.
+// Auth: if the entry already has a different registry class, only that class's maintainer may
+// replace it. Otherwise, the signer must be the scope's value owner or a required data owner (if the
+// NFT is a Metadata Scope), or the NFT owner.
 func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAssociateRegistryClass) (*types.MsgAssociateRegistryClassResponse, error) {
 	entry, err := k.GetRegistry(ctx, msg.Key)
 	if err != nil {
 		return nil, fmt.Errorf("could not get registry entry: %w", err)
 	}
 	if entry == nil {
-		return nil, types.NewErrCodeRegistryNotFound(msg.Key.NftId)
+		return nil, types.NewErrCodeRegistryNotFound(msg.Key.String())
 	}
 
-	// Either a CONTROLLER or the scope data owner / NFT owner may associate a registry class.
-	// Neither takes precedence — the first matching condition is sufficient.
-	isController := slices.Contains(entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER), msg.Signer)
-	if !isController {
-		if err := k.validateAssociateRegistryClassSigner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+	if entry.RegistryClassId != "" && entry.RegistryClassId != msg.RegistryClassId {
+		if err = k.validateRegistryClassChange(ctx, entry, msg.RegistryClassId, msg.Signer); err != nil {
 			return nil, err
 		}
+	} else if err = k.validateNFTOwnerOrScopeDataOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
+		return nil, err
 	}
 
 	if err := k.validateRegistryClassForEntry(ctx, msg.RegistryClassId, entry.Key.AssetClassId); err != nil {
 		return nil, err
 	}
+	if err := k.validateScopeAssetClass(ctx, entry.Key); err != nil {
+		return nil, err
+	}
 
+	previousRegistryClassID := entry.RegistryClassId
 	entry.RegistryClassId = msg.RegistryClassId
+	if err := k.validateSingleAddressRoles(ctx, entry); err != nil {
+		return nil, err
+	}
 	if err := k.SetRegistry(ctx, *entry); err != nil {
 		return nil, err
 	}
 
+	k.EmitEvent(ctx, types.NewEventRegistryClassAssociated(entry.Key, entry.RegistryClassId, previousRegistryClassID))
 	return &types.MsgAssociateRegistryClassResponse{}, nil
 }
 
@@ -288,6 +320,27 @@ func (k msgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, msg
 	return &types.MsgUpdateRegistryClassRoleAuthorizationResponse{}, nil
 }
 
+// UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be the
+// current maintainer.
+func (k msgServer) UpdateRegistryClassMaintainer(ctx context.Context, msg *types.MsgUpdateRegistryClassMaintainer) (*types.MsgUpdateRegistryClassMaintainerResponse, error) {
+	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, msg.Signer, msg.RegistryClassId, msg.NewMaintainer); err != nil {
+		return nil, err
+	}
+	return &types.MsgUpdateRegistryClassMaintainerResponse{}, nil
+}
+
+// GovUpdateRegistryClassMaintainer is a governance proposal endpoint that transfers a registry class
+// to a new maintainer without the current maintainer's signature.
+func (k msgServer) GovUpdateRegistryClassMaintainer(ctx context.Context, msg *types.MsgGovUpdateRegistryClassMaintainer) (*types.MsgGovUpdateRegistryClassMaintainerResponse, error) {
+	if err := k.ValidateAuthority(msg.Authority); err != nil {
+		return nil, err
+	}
+	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, "", msg.RegistryClassId, msg.NewMaintainer); err != nil {
+		return nil, err
+	}
+	return &types.MsgGovUpdateRegistryClassMaintainerResponse{}, nil
+}
+
 // UpdateParams is a governance proposal endpoint for updating the registry module's params,
 // including the default role authorization policies.
 func (k msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams) (*types.MsgUpdateParamsResponse, error) {
@@ -310,26 +363,12 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 	if err != nil {
 		return nil, fmt.Errorf("could not get registry entry: %w", err)
 	}
+	if entry == nil {
+		return nil, types.NewErrCodeRegistryNotFound(msg.Key.String())
+	}
 
-	// If a CONTROLLER is set, the CONTROLLER must sign. This prevents an NFT owner from bypassing
-	// multi-party role policies by unregistering and re-registering with new roles. The controller
-	// does not need to own the NFT — the controller role is authoritative for this action when set.
-	// If no controller is set, fall back to NFT-ownership authorization.
-	if entry != nil {
-		controllers := entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER)
-		if len(controllers) > 0 {
-			if !slices.Contains(controllers, msg.Signer) {
-				return nil, types.NewErrCodeUnauthorized("signer is not the controller")
-			}
-		} else {
-			if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-			return nil, err
-		}
+	if err = k.validateUnregisterSigner(ctx, entry, msg.Signer); err != nil {
+		return nil, err
 	}
 
 	if err := k.DeleteRegistry(ctx, msg.Key); err != nil {
@@ -337,6 +376,32 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 	}
 
 	return &types.MsgUnregisterNFTResponse{}, nil
+}
+
+// validateUnregisterSigner checks that signer may unregister the entry. Unregistering removes every
+// role at once, so for an entry with a registry class, anyone but the class maintainer could
+// otherwise bypass the class's role policies by unregistering and re-registering with new roles.
+//
+//   - If the entry has a registry class, only that class's maintainer may unregister it.
+//   - Otherwise, the signer must be a party that could register the NFT: for a Provenance Metadata
+//     Scope, its value owner or one of its required data owners, and for other NFTs, the NFT owner.
+//     Those parties can already associate a registry class they maintain with such an entry.
+func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.RegistryEntry, signer string) error {
+	if entry.RegistryClassId != "" {
+		// Fails closed rather than falling back to a weaker check.
+		maintainer, err := k.registryClassMaintainer(ctx, entry)
+		if err != nil {
+			return err
+		}
+		if signer != maintainer {
+			return types.NewErrCodeUnauthorized(
+				fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, entry.RegistryClassId),
+			)
+		}
+		return nil
+	}
+
+	return k.validateNFTOwnerOrScopeDataOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, signer)
 }
 
 // These are addresses with special access to the RegistryBulkUpdate endpoint.
@@ -348,21 +413,31 @@ var (
 // RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 // This creates multiple registry entries, or updates if one exists.
 func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistryBulkUpdate) (*types.MsgRegistryBulkUpdateResponse, error) {
+	isAuthority := msg.Signer == authority1 || msg.Signer == authority2
+
+	/*
+	 * Entries in a bulk update often share a registry class, so resolve each class's policies once.
+	 * The cache is keyed by registry class id and asset class id, since resolution also checks that
+	 * the class belongs to the entry's asset class.
+	 */
+	type roleAuthsKey struct{ registryClassID, assetClassID string }
+	roleAuthsCache := make(map[roleAuthsKey]map[types.RegistryRole]types.RoleAuthorization)
+	getRoleAuths := func(entry *types.RegistryEntry) (map[types.RegistryRole]types.RoleAuthorization, error) {
+		cacheKey := roleAuthsKey{registryClassID: entry.RegistryClassId, assetClassID: entry.Key.AssetClassId}
+		if roleAuths, ok := roleAuthsCache[cacheKey]; ok {
+			return roleAuths, nil
+		}
+		roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+		if err != nil {
+			return nil, err
+		}
+		roleAuthsCache[cacheKey] = roleAuths
+		return roleAuths, nil
+	}
+
 	for i, entry := range msg.Entries {
 		// Validate that the NFT exists
 		if err := k.ValidateNFTExists(ctx, &entry.Key.AssetClassId, &entry.Key.NftId); err != nil {
-			return nil, fmt.Errorf("[%d]: %w", i, err)
-		}
-
-		// Validate that the signer owns the NFT
-		if msg.Signer != authority1 && msg.Signer != authority2 {
-			if err := k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, msg.Signer); err != nil {
-				return nil, fmt.Errorf("[%d]: %w", i, err)
-			}
-		}
-
-		// If a registry class is referenced, it must exist and match this entry's asset class.
-		if err := k.validateRegistryClassForEntry(ctx, entry.RegistryClassId, entry.Key.AssetClassId); err != nil {
 			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
 
@@ -372,24 +447,64 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 			return nil, fmt.Errorf("could not get existing registry entry [%d]: %w", i, err)
 		}
 
+		/*
+		 * Like RegisterNFT, a new entry may be created by the NFT owner, or by a scope's value owner or
+		 * required data owner. Updating an existing entry still requires the NFT owner.
+		 */
+		if !isAuthority {
+			validateSigner := k.ValidateNFTOwner
+			if orig == nil {
+				validateSigner = k.validateNFTOwnerOrScopeDataOwner
+			}
+			if err = validateSigner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, msg.Signer); err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+		}
+
+		// If a registry class is referenced, it must exist and match this entry's asset class.
+		if err = k.validateRegistryClassForEntry(ctx, entry.RegistryClassId, entry.Key.AssetClassId); err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
+		}
+
+		// A scope entry must be keyed by the scope's own specification to be created, or to be given
+		// a registry class it doesn't already have.
+		if orig == nil || (entry.RegistryClassId != "" && entry.RegistryClassId != orig.RegistryClassId) {
+			if err = k.validateScopeAssetClass(ctx, entry.Key); err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+		}
+
+		// Changing or removing an existing entry's registry class requires that class's maintainer,
+		// the same as unregistering it. Otherwise, the NFT owner could drop the class and then
+		// unregister the entry or change its roles without the class's policies.
+		if orig != nil && !isAuthority {
+			if err = k.validateRegistryClassChange(ctx, orig, entry.RegistryClassId, msg.Signer); err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+		}
+
 		// When updating an existing entry, validate each role change through the authorization
 		// engine so that RegistryBulkUpdate cannot bypass the multi-party policies enforced by
 		// GrantRole, RevokeRole, and SetRoles. Authority addresses are exempt from this check (they
-		// also bypass NFT-ownership validation above). New registrations (orig == nil) are treated
-		// like RegisterNFT: NFT ownership was already verified, so initial role seeding is allowed.
-		if orig != nil && msg.Signer != authority1 && msg.Signer != authority2 {
-			roleAuths, err := k.roleAuthorizationsForEntry(ctx, orig)
+		// also bypass the signer validation above). New registrations (orig == nil) are treated
+		// like RegisterNFT: the signer was already verified, so initial role seeding is allowed.
+		if orig != nil && !isAuthority {
+			roleAuths, err := getRoleAuths(orig)
 			if err != nil {
 				return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
 			}
-			// Validate roles being set or changed to a new desired state.
+			// Validate roles being set or changed to a new desired state. A role whose addresses are
+			// unchanged is not a role change, so it needs no authorization.
 			for _, roleEntry := range entry.Roles {
+				if sameAddressSet(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses) {
+					continue
+				}
 				if roleAuth, ok := roleAuths[roleEntry.Role]; ok {
 					// Pass only newly added addresses (not the full list) to match the semantics of
 					// GrantRole / SetRoles, where ASSIGNMENT_NEW* policies are evaluated against
 					// addresses that are incoming — not those already holding the role.
 					newAddrs := additions(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses)
-					if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, newAddrs, []string{msg.Signer}); err != nil {
+					if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, newAddrs, []string{msg.Signer}); err != nil {
 						return nil, fmt.Errorf("[%d] unauthorized update for role %s: %w", i, roleEntry.Role.ShortString(), err)
 					}
 				}
@@ -405,12 +520,25 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 				}
 				if !hasInNew {
 					if roleAuth, ok := roleAuths[origRole.Role]; ok {
-						if err := k.Keeper.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, nil, []string{msg.Signer}); err != nil {
+						if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, nil, []string{msg.Signer}); err != nil {
 							return nil, fmt.Errorf("[%d] unauthorized removal of role %s: %w", i, origRole.Role.ShortString(), err)
 						}
 					}
 				}
 			}
+		}
+
+		/*
+		 * The entry must not have more than one address in a role its policies read with
+		 * ASSIGNMENT_CURRENT. This applies to the authority addresses too: they can still set any
+		 * single address, but must not leave the entry in a state no authorization path can satisfy.
+		 */
+		newRoleAuths, err := getRoleAuths(&entry)
+		if err != nil {
+			return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
+		}
+		if err = entry.ValidateSingleAddressRoles(types.SingleAddressRoles(newRoleAuths)); err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
 
 		// Store the registry.

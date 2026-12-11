@@ -55,6 +55,29 @@ func TestNftRole_Validate(t *testing.T) {
 	}
 }
 
+func TestRegistryClassRole_Validate(t *testing.T) {
+	tests := []struct {
+		name   string
+		role   types.RegistryClassRole
+		expErr string
+	}{
+		{name: "maintainer", role: types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER},
+		{name: "unspecified", role: types.RegistryClassRole_REGISTRY_CLASS_ROLE_UNSPECIFIED, expErr: "cannot be unspecified"},
+		{name: "undefined value", role: types.RegistryClassRole(9999), expErr: "unknown"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.role.Validate()
+			if tc.expErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), tc.expErr)
+			}
+		})
+	}
+}
+
 func TestAssignment_Validate(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -97,6 +120,27 @@ func TestAssignment_IsCurrent(t *testing.T) {
 	}
 	for _, a := range nonCurrentVariants {
 		require.False(t, a.IsCurrent(), "%s should not be current", a)
+	}
+}
+
+func TestAssignment_IsNew(t *testing.T) {
+	newVariants := []types.Assignment{
+		types.Assignment_ASSIGNMENT_NEW,
+		types.Assignment_ASSIGNMENT_NEW_ALL,
+		types.Assignment_ASSIGNMENT_NEW_ANY,
+	}
+	for _, a := range newVariants {
+		require.True(t, a.IsNew(), "%s should be new", a)
+	}
+
+	nonNewVariants := []types.Assignment{
+		types.Assignment_ASSIGNMENT_UNSPECIFIED,
+		types.Assignment_ASSIGNMENT_CURRENT,
+		types.Assignment_ASSIGNMENT_CURRENT_ALL,
+		types.Assignment_ASSIGNMENT_CURRENT_ANY,
+	}
+	for _, a := range nonNewVariants {
+		require.False(t, a.IsNew(), "%s should not be new", a)
 	}
 }
 
@@ -148,4 +192,44 @@ func TestRoleAuthorizationMapFrom(t *testing.T) {
 		require.Len(t, m, 1)
 		require.Equal(t, "second", m[types.RegistryRole_REGISTRY_ROLE_CONTROLLER].Authorizations[0].Description)
 	})
+}
+
+func TestSingleAddressRoles(t *testing.T) {
+	ra := func(role types.RegistryRole, assignment types.Assignment) *types.RoleAssignment {
+		return &types.RoleAssignment{RoleSelector: &types.RoleAssignment_RegistryRole{RegistryRole: role}, Assignment: assignment}
+	}
+	priority := &types.RoleAssignment{
+		RoleSelector: &types.RoleAssignment_RolePriority{RolePriority: &types.RolePriority{Entries: []*types.RolePriorityEntry{
+			{Role: &types.RolePriorityEntry_RegistryRole{RegistryRole: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER}},
+			{Role: &types.RolePriorityEntry_NftRole{NftRole: types.NftRole_NFT_ROLE_NFT_OWNER}},
+		}}},
+		Assignment: types.Assignment_ASSIGNMENT_CURRENT,
+	}
+	roleAuths := types.RoleAuthorizationMapFrom([]types.RoleAuthorization{
+		{
+			Role: types.RegistryRole_REGISTRY_ROLE_SERVICER,
+			Authorizations: []*types.Authorization{{Signatures: []*types.SignatureRequirement{{
+				Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{
+					ra(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_CURRENT),
+					ra(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_NEW),
+					ra(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_CURRENT_ALL),
+					ra(types.RegistryRole_REGISTRY_ROLE_PLEDGEE, types.Assignment_ASSIGNMENT_CURRENT_ANY),
+				},
+			}}}},
+		},
+		{
+			Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER,
+			Authorizations: []*types.Authorization{nil, {Signatures: []*types.SignatureRequirement{nil, {
+				Type:  types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{nil, priority},
+			}}}},
+		},
+	})
+
+	require.Equal(t, map[types.RegistryRole]bool{
+		types.RegistryRole_REGISTRY_ROLE_CONTROLLER: true,
+		types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER: true,
+	}, types.SingleAddressRoles(roleAuths))
+	require.Empty(t, types.SingleAddressRoles(nil))
 }

@@ -384,7 +384,9 @@ var xxx_messageInfo_MsgRevokeRoleResponse proto.InternalMessageInfo
 // This message removes the entire registry entry for the specified key.
 type MsgUnregisterNFT struct {
 	// signer is the address that is authorized to unregister NFTs.
-	// This address must have the appropriate permissions to remove registry entries.
+	// If the entry has a registry class, the signer must be that class's maintainer. Otherwise, for a
+	// Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key is the registry key to remove.
 	// This identifies the specific registry entry to delete.
@@ -863,6 +865,9 @@ func (m *MsgApproveRoleChange) GetChangeId() string {
 type MsgApproveRoleChangeResponse struct {
 	// applied is true if this approval satisfied the policy and the change was applied.
 	Applied bool `protobuf:"varint,1,opt,name=applied,proto3" json:"applied,omitempty"`
+	// expired is true if the pending change had expired. The approval was not recorded, and the
+	// expired change was removed from state.
+	Expired bool `protobuf:"varint,2,opt,name=expired,proto3" json:"expired,omitempty"`
 }
 
 func (m *MsgApproveRoleChangeResponse) Reset()         { *m = MsgApproveRoleChangeResponse{} }
@@ -905,10 +910,18 @@ func (m *MsgApproveRoleChangeResponse) GetApplied() bool {
 	return false
 }
 
+func (m *MsgApproveRoleChangeResponse) GetExpired() bool {
+	if m != nil {
+		return m.Expired
+	}
+	return false
+}
+
 // MsgCancelRoleChange cancels an open pending role change.
-// Only the original proposer may cancel.
+// The original proposer or the maintainer of the entry's registry class may cancel.
 type MsgCancelRoleChange struct {
-	// signer must be the original proposer of the pending change.
+	// signer must be the original proposer of the pending change, or the maintainer of the registry
+	// class associated with the change's registry entry.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// change_id is the identifier of the pending change to cancel.
 	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
@@ -1002,19 +1015,18 @@ var xxx_messageInfo_MsgCancelRoleChangeResponse proto.InternalMessageInfo
 // entry without modifying any roles. This is the upgrade path from legacy (no-class) registration
 // to class-governed authorization.
 //
-// Authorization priority:
-//  1. CONTROLLER: if the entry has a CONTROLLER role set, the signer must be one of those
-//     controllers.
-//  2. Scope data owner: if the NFT is a Provenance Metadata Scope, the signer must be one of
-//     the scope's data-owner parties.
-//  3. NFT owner: for all other NFTs with no controller set, the signer must own the NFT.
+// Authorization: if the entry already has a different registry class, the signer must be that
+// class's maintainer. Otherwise:
+//   - Scope: if the NFT is a Provenance Metadata Scope, the signer is the scope's value owner or any
+//     of its required (non-optional) data owners, whatever their party role.
+//   - NFT owner: for all other NFTs, the signer owns the NFT.
 type MsgAssociateRegistryClass struct {
 	// signer is the address authorizing this association.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key identifies the existing registry entry to update.
 	Key *RegistryKey `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
-	// registry_class_id is the ID of the registry class to associate. Pass an empty string to
-	// remove the current association and fall back to module-level authorization.
+	// registry_class_id is the ID of the registry class to associate. Must be non-empty; the
+	// referenced class must exist and its asset_class_id must match the entry's asset_class_id.
 	RegistryClassId string `protobuf:"bytes,3,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
 }
 
@@ -1119,8 +1131,8 @@ type MsgCreateRegistryClass struct {
 	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
 	// asset_class_id is the Scope Specification ID or NFT Class ID this registry class governs.
 	AssetClassId string `protobuf:"bytes,3,opt,name=asset_class_id,json=assetClassId,proto3" json:"asset_class_id,omitempty"`
-	// maintainer is the address authorized to manage this registry class. It is permanent and
-	// cannot be changed after creation.
+	// maintainer is the address authorized to manage this registry class. It can only be changed with
+	// MsgUpdateRegistryClassMaintainer or MsgGovUpdateRegistryClassMaintainer.
 	Maintainer string `protobuf:"bytes,4,opt,name=maintainer,proto3" json:"maintainer,omitempty"`
 	// role_authorizations are the initial authorization rules for this asset class.
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,5,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
@@ -1340,6 +1352,218 @@ func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgUpdateRegistryClassRoleAuthorizationResponse proto.InternalMessageInfo
 
+// MsgUpdateRegistryClassMaintainer transfers a registry class to a new maintainer.
+type MsgUpdateRegistryClassMaintainer struct {
+	// signer must be the current maintainer address.
+	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	// registry_class_id identifies the registry class to update.
+	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
+	// new_maintainer is the address that becomes the maintainer. It must differ from the current
+	// maintainer.
+	NewMaintainer string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) Reset()         { *m = MsgUpdateRegistryClassMaintainer{} }
+func (m *MsgUpdateRegistryClassMaintainer) String() string { return proto.CompactTextString(m) }
+func (*MsgUpdateRegistryClassMaintainer) ProtoMessage()    {}
+func (*MsgUpdateRegistryClassMaintainer) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{24}
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgUpdateRegistryClassMaintainer.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainer.Merge(m, src)
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainer.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgUpdateRegistryClassMaintainer proto.InternalMessageInfo
+
+func (m *MsgUpdateRegistryClassMaintainer) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetRegistryClassId() string {
+	if m != nil {
+		return m.RegistryClassId
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetNewMaintainer() string {
+	if m != nil {
+		return m.NewMaintainer
+	}
+	return ""
+}
+
+// MsgUpdateRegistryClassMaintainerResponse defines the response for UpdateRegistryClassMaintainer.
+type MsgUpdateRegistryClassMaintainerResponse struct {
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) Reset() {
+	*m = MsgUpdateRegistryClassMaintainerResponse{}
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgUpdateRegistryClassMaintainerResponse) ProtoMessage()    {}
+func (*MsgUpdateRegistryClassMaintainerResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{25}
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse.Merge(m, src)
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse proto.InternalMessageInfo
+
+// MsgGovUpdateRegistryClassMaintainer is a governance proposal message that transfers a registry
+// class to a new maintainer without the current maintainer's signature.
+type MsgGovUpdateRegistryClassMaintainer struct {
+	// authority should be the governance module account address.
+	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
+	// registry_class_id identifies the registry class to update.
+	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
+	// new_maintainer is the address that becomes the maintainer. It must differ from the current
+	// maintainer.
+	NewMaintainer string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) Reset()         { *m = MsgGovUpdateRegistryClassMaintainer{} }
+func (m *MsgGovUpdateRegistryClassMaintainer) String() string { return proto.CompactTextString(m) }
+func (*MsgGovUpdateRegistryClassMaintainer) ProtoMessage()    {}
+func (*MsgGovUpdateRegistryClassMaintainer) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{26}
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer.Merge(m, src)
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer proto.InternalMessageInfo
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetAuthority() string {
+	if m != nil {
+		return m.Authority
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetRegistryClassId() string {
+	if m != nil {
+		return m.RegistryClassId
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetNewMaintainer() string {
+	if m != nil {
+		return m.NewMaintainer
+	}
+	return ""
+}
+
+// MsgGovUpdateRegistryClassMaintainerResponse defines the response for
+// GovUpdateRegistryClassMaintainer.
+type MsgGovUpdateRegistryClassMaintainerResponse struct {
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Reset() {
+	*m = MsgGovUpdateRegistryClassMaintainerResponse{}
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) String() string {
+	return proto.CompactTextString(m)
+}
+func (*MsgGovUpdateRegistryClassMaintainerResponse) ProtoMessage() {}
+func (*MsgGovUpdateRegistryClassMaintainerResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{27}
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse.Merge(m, src)
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse proto.InternalMessageInfo
+
 // MsgUpdateParams is a request to update the registry module's params.
 type MsgUpdateParams struct {
 	// authority should be the governance module account address.
@@ -1352,7 +1576,7 @@ func (m *MsgUpdateParams) Reset()         { *m = MsgUpdateParams{} }
 func (m *MsgUpdateParams) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParams) ProtoMessage()    {}
 func (*MsgUpdateParams) Descriptor() ([]byte, []int) {
-	return fileDescriptor_afab3f18b6d8353c, []int{24}
+	return fileDescriptor_afab3f18b6d8353c, []int{28}
 }
 func (m *MsgUpdateParams) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -1403,7 +1627,7 @@ func (m *MsgUpdateParamsResponse) Reset()         { *m = MsgUpdateParamsResponse
 func (m *MsgUpdateParamsResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParamsResponse) ProtoMessage()    {}
 func (*MsgUpdateParamsResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_afab3f18b6d8353c, []int{25}
+	return fileDescriptor_afab3f18b6d8353c, []int{29}
 }
 func (m *MsgUpdateParamsResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -1457,6 +1681,10 @@ func init() {
 	proto.RegisterType((*MsgCreateRegistryClassResponse)(nil), "provenance.registry.v1.MsgCreateRegistryClassResponse")
 	proto.RegisterType((*MsgUpdateRegistryClassRoleAuthorization)(nil), "provenance.registry.v1.MsgUpdateRegistryClassRoleAuthorization")
 	proto.RegisterType((*MsgUpdateRegistryClassRoleAuthorizationResponse)(nil), "provenance.registry.v1.MsgUpdateRegistryClassRoleAuthorizationResponse")
+	proto.RegisterType((*MsgUpdateRegistryClassMaintainer)(nil), "provenance.registry.v1.MsgUpdateRegistryClassMaintainer")
+	proto.RegisterType((*MsgUpdateRegistryClassMaintainerResponse)(nil), "provenance.registry.v1.MsgUpdateRegistryClassMaintainerResponse")
+	proto.RegisterType((*MsgGovUpdateRegistryClassMaintainer)(nil), "provenance.registry.v1.MsgGovUpdateRegistryClassMaintainer")
+	proto.RegisterType((*MsgGovUpdateRegistryClassMaintainerResponse)(nil), "provenance.registry.v1.MsgGovUpdateRegistryClassMaintainerResponse")
 	proto.RegisterType((*MsgUpdateParams)(nil), "provenance.registry.v1.MsgUpdateParams")
 	proto.RegisterType((*MsgUpdateParamsResponse)(nil), "provenance.registry.v1.MsgUpdateParamsResponse")
 }
@@ -1464,78 +1692,85 @@ func init() {
 func init() { proto.RegisterFile("provenance/registry/v1/tx.proto", fileDescriptor_afab3f18b6d8353c) }
 
 var fileDescriptor_afab3f18b6d8353c = []byte{
-	// 1132 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xe4, 0x58, 0x4f, 0x6f, 0xe3, 0xc4,
-	0x1b, 0xee, 0x34, 0x6d, 0xb7, 0x7d, 0xd3, 0xed, 0xee, 0xba, 0xdd, 0xd6, 0xf1, 0xfe, 0x9a, 0xe6,
-	0x97, 0xb6, 0x6c, 0x28, 0xdb, 0x64, 0xdb, 0xfd, 0xa3, 0xb2, 0x42, 0xa0, 0xb6, 0x5a, 0x56, 0xd5,
-	0x2a, 0xa8, 0xf2, 0xd2, 0x0b, 0x42, 0x0a, 0x6e, 0x32, 0x72, 0xad, 0x24, 0xb6, 0x99, 0x71, 0xcb,
-	0x66, 0x25, 0x24, 0xc4, 0x01, 0x71, 0xe0, 0x00, 0x27, 0x4e, 0x7c, 0x87, 0x1e, 0xf8, 0x0a, 0x48,
-	0x7b, 0xac, 0x38, 0x81, 0x84, 0x56, 0xa8, 0x3d, 0xac, 0xc4, 0x07, 0x80, 0x2b, 0xf2, 0xd8, 0x9e,
-	0xd8, 0x8e, 0xed, 0x38, 0x94, 0x2d, 0x12, 0xdc, 0x62, 0xcf, 0xf3, 0xce, 0xfb, 0x3c, 0xcf, 0xcc,
-	0x3b, 0xf3, 0xc6, 0xb0, 0x60, 0x12, 0xe3, 0x08, 0xeb, 0x8a, 0x5e, 0xc7, 0x15, 0x82, 0x55, 0x8d,
-	0x5a, 0xa4, 0x53, 0x39, 0x5a, 0xab, 0x58, 0x4f, 0xcb, 0x26, 0x31, 0x2c, 0x43, 0x98, 0xed, 0x02,
-	0xca, 0x1e, 0xa0, 0x7c, 0xb4, 0x26, 0xcd, 0xa8, 0x86, 0x6a, 0x30, 0x48, 0xc5, 0xfe, 0xe5, 0xa0,
-	0xa5, 0x5c, 0xdd, 0xa0, 0x6d, 0x83, 0xd6, 0x9c, 0x01, 0xe7, 0xc1, 0x1d, 0x9a, 0x73, 0x9e, 0x2a,
-	0x6d, 0xaa, 0xda, 0x09, 0xda, 0x54, 0x75, 0x07, 0x96, 0x63, 0x28, 0xf0, 0x6c, 0x0e, 0x6c, 0x25,
-	0x06, 0xa6, 0x1c, 0x5a, 0x07, 0x06, 0xd1, 0x9e, 0x29, 0x96, 0x66, 0xe8, 0x2e, 0x76, 0x31, 0x06,
-	0x6b, 0x2a, 0x44, 0x69, 0xbb, 0x84, 0x8a, 0xdf, 0x0c, 0xc3, 0x54, 0x95, 0xaa, 0x32, 0x1b, 0xc7,
-	0xe4, 0xbd, 0x77, 0xdf, 0x17, 0x6e, 0xc3, 0x18, 0xd5, 0x54, 0x1d, 0x13, 0x11, 0x15, 0x50, 0x69,
-	0x62, 0x4b, 0xfc, 0xf1, 0xfb, 0xd5, 0x19, 0x57, 0xc5, 0x66, 0xa3, 0x41, 0x30, 0xa5, 0x4f, 0x2c,
-	0xa2, 0xe9, 0xaa, 0xec, 0xe2, 0x84, 0x7b, 0x90, 0x69, 0xe2, 0x8e, 0x38, 0x5c, 0x40, 0xa5, 0xec,
-	0xfa, 0x62, 0x39, 0xda, 0xac, 0xb2, 0xec, 0xfe, 0x7e, 0x8c, 0x3b, 0xb2, 0x8d, 0x17, 0xde, 0x86,
-	0x51, 0x62, 0xb4, 0x30, 0x15, 0x33, 0x85, 0x4c, 0x29, 0xbb, 0x5e, 0x8c, 0x0d, 0xb4, 0x41, 0x0f,
-	0x75, 0x8b, 0x74, 0xb6, 0x46, 0x9e, 0xbf, 0x58, 0x18, 0x92, 0x9d, 0x30, 0x61, 0x07, 0xae, 0x79,
-	0xb0, 0x5a, 0xbd, 0xa5, 0x50, 0x5a, 0xd3, 0x1a, 0xe2, 0x08, 0xe3, 0x3c, 0xff, 0xdb, 0x8b, 0x85,
-	0x9c, 0x37, 0xb8, 0x6d, 0x8f, 0xed, 0x34, 0x6e, 0x19, 0x6d, 0xcd, 0xc2, 0x6d, 0xd3, 0xea, 0xc8,
-	0x57, 0x42, 0x43, 0x0f, 0xb2, 0x9f, 0xbf, 0x3c, 0x5e, 0x71, 0xe5, 0x14, 0x45, 0x98, 0x0d, 0x5a,
-	0x22, 0x63, 0x6a, 0x1a, 0x3a, 0xc5, 0xc5, 0xdf, 0x11, 0x4c, 0x56, 0xa9, 0xfa, 0x88, 0x28, 0xba,
-	0x65, 0xb3, 0xba, 0x38, 0xaf, 0x36, 0x60, 0xc4, 0x16, 0x2d, 0x66, 0x0a, 0xa8, 0x34, 0xb5, 0xbe,
-	0xd4, 0x2f, 0xce, 0x26, 0x27, 0xb3, 0x08, 0xe1, 0x3e, 0x4c, 0x28, 0x0e, 0x13, 0x4c, 0xc5, 0x91,
-	0x42, 0x26, 0x91, 0x65, 0x17, 0x1a, 0xb4, 0x64, 0x16, 0x66, 0xfc, 0xba, 0xb9, 0x21, 0x7f, 0x20,
-	0xb8, 0xcc, 0xbc, 0x3a, 0x32, 0x9a, 0xf8, 0x3f, 0xe5, 0xc8, 0x1c, 0x5c, 0x0f, 0x08, 0xe7, 0x96,
-	0x7c, 0x89, 0xe0, 0x6a, 0x95, 0xaa, 0x7b, 0x3a, 0xf9, 0x07, 0x6a, 0x2a, 0xc8, 0x51, 0x02, 0x31,
-	0xcc, 0x84, 0xd3, 0xfc, 0x0e, 0xb9, 0x02, 0x9c, 0x09, 0xb6, 0x0e, 0x5b, 0xcd, 0x3d, 0xb3, 0xa1,
-	0x58, 0x7f, 0x65, 0x05, 0x1f, 0xc2, 0x25, 0xac, 0x5b, 0x44, 0xc3, 0x54, 0x1c, 0x66, 0xa5, 0xbc,
-	0xdc, 0x8f, 0xaf, 0xbf, 0x9a, 0xbd, 0xd8, 0x20, 0xf7, 0x05, 0x98, 0x8f, 0xa4, 0xc7, 0x05, 0x9c,
-	0x20, 0xc8, 0x56, 0xa9, 0xfa, 0x04, 0xb3, 0x1d, 0x49, 0x2f, 0x6e, 0xe3, 0x3d, 0x86, 0x49, 0x7b,
-	0x1b, 0xd5, 0x0e, 0x19, 0x9f, 0x54, 0xa7, 0x97, 0x43, 0xdd, 0xd5, 0x9b, 0x25, 0xfc, 0x4d, 0x48,
-	0xf3, 0x75, 0x98, 0xf6, 0x29, 0xe2, 0x4a, 0x7f, 0x46, 0xac, 0xfa, 0x76, 0x89, 0x61, 0x1a, 0x94,
-	0x6d, 0xb6, 0xed, 0x03, 0x45, 0x57, 0xf1, 0xbf, 0x41, 0xf2, 0x1e, 0xfc, 0x2f, 0x4a, 0x9a, 0xa7,
-	0x5d, 0xb8, 0x01, 0x13, 0x75, 0xf6, 0xc6, 0x3e, 0xdb, 0x99, 0x4a, 0x79, 0xdc, 0x79, 0xb1, 0xd3,
-	0x10, 0x44, 0xb8, 0xa4, 0x98, 0x66, 0x4b, 0xc3, 0x0d, 0xa6, 0x68, 0x5c, 0xf6, 0x1e, 0x8b, 0x84,
-	0x39, 0xb6, 0x69, 0x32, 0x82, 0xe7, 0x72, 0x2c, 0x40, 0x60, 0x38, 0x48, 0x20, 0x28, 0x65, 0x83,
-	0x49, 0xe9, 0xc9, 0xc9, 0xa5, 0xf8, 0xd8, 0xa2, 0x20, 0xdb, 0x8f, 0xd9, 0xba, 0x6f, 0xdb, 0x3e,
-	0xb6, 0x2e, 0x88, 0xec, 0x3c, 0xdc, 0x88, 0x48, 0xc9, 0xb7, 0xdc, 0x2f, 0x08, 0x72, 0xb6, 0x18,
-	0x4a, 0x8d, 0xba, 0xc6, 0xaa, 0xce, 0x77, 0x5f, 0x5e, 0xdc, 0xbe, 0x8b, 0xbc, 0xe1, 0x33, 0xe7,
-	0xbf, 0xe1, 0x17, 0xe1, 0xff, 0xb1, 0xea, 0xb8, 0x07, 0x3f, 0x0c, 0xb3, 0x3e, 0x60, 0x9b, 0xe0,
-	0xbf, 0xc1, 0x80, 0x95, 0x28, 0x25, 0xce, 0x0a, 0x85, 0xa9, 0x0a, 0x4b, 0x30, 0xa5, 0x50, 0x8a,
-	0xad, 0x90, 0x64, 0x79, 0x92, 0xbd, 0xf5, 0x50, 0x1b, 0x00, 0x6d, 0x45, 0xd3, 0x2d, 0x45, 0xb3,
-	0x79, 0x8c, 0xf4, 0xe1, 0xe1, 0xc3, 0x0a, 0x1f, 0xc1, 0x34, 0xab, 0xe6, 0x40, 0xd3, 0x48, 0xc5,
-	0x51, 0x56, 0xd4, 0xaf, 0x27, 0x15, 0xf5, 0xa6, 0x3f, 0xc2, 0xad, 0x6d, 0x81, 0x84, 0x07, 0x42,
-	0x25, 0x5e, 0x80, 0x7c, 0xb4, 0x8d, 0xfe, 0xb6, 0xea, 0xa6, 0x7d, 0x51, 0xb9, 0x07, 0xbc, 0x1f,
-	0x12, 0x9e, 0xfb, 0x15, 0x5b, 0x1f, 0x63, 0x4d, 0xe6, 0x15, 0x59, 0xb3, 0x06, 0x95, 0x94, 0xba,
-	0xb9, 0x57, 0xdf, 0x22, 0xb8, 0xc2, 0x63, 0x76, 0x59, 0x2b, 0xcf, 0x1a, 0x1a, 0x07, 0x6c, 0x75,
-	0xfa, 0xda, 0xd2, 0x85, 0x0a, 0x6f, 0xc1, 0x98, 0xf3, 0x67, 0xc0, 0x2d, 0xcc, 0x7c, 0x9c, 0x40,
-	0x27, 0x8f, 0xab, 0xca, 0x8d, 0x79, 0x30, 0x65, 0x2b, 0xe9, 0xce, 0x56, 0xcc, 0xc1, 0x5c, 0x88,
-	0x98, 0x47, 0x7a, 0xfd, 0xab, 0x49, 0xc8, 0x54, 0xa9, 0x2a, 0x60, 0xc8, 0xfa, 0xff, 0x69, 0xbc,
-	0x16, 0x97, 0x2f, 0xd8, 0x7e, 0x4b, 0xe5, 0x74, 0x38, 0x7e, 0xd2, 0xd6, 0x60, 0xa2, 0xdb, 0xa2,
-	0x2f, 0x25, 0x04, 0x73, 0x94, 0x74, 0x2b, 0x0d, 0x8a, 0x27, 0xd8, 0x07, 0xf0, 0xb5, 0xbc, 0xcb,
-	0x89, 0xf4, 0x3c, 0x98, 0xb4, 0x9a, 0x0a, 0xc6, 0x73, 0x34, 0xe1, 0x72, 0xb0, 0x87, 0x2c, 0x25,
-	0xc4, 0x07, 0x90, 0xd2, 0xed, 0xb4, 0x48, 0x9e, 0xec, 0x19, 0x08, 0x11, 0x9d, 0xe0, 0x6a, 0x5f,
-	0xdf, 0xfd, 0x70, 0xe9, 0xde, 0x40, 0x70, 0x9e, 0xfb, 0x43, 0x18, 0xe7, 0x4d, 0xdc, 0x62, 0xc2,
-	0x14, 0x1e, 0x48, 0x7a, 0x23, 0x05, 0x88, 0xcf, 0xfe, 0x09, 0x5c, 0xeb, 0x6d, 0x9c, 0x92, 0x56,
-	0xbb, 0x07, 0x2d, 0xdd, 0x1d, 0x04, 0xed, 0x4f, 0xdc, 0xdb, 0x7f, 0x24, 0x25, 0xee, 0x41, 0x27,
-	0x26, 0x8e, 0xef, 0x33, 0x3e, 0x85, 0xe9, 0xa8, 0x3b, 0x2b, 0xa9, 0x88, 0x22, 0xf0, 0xd2, 0xfd,
-	0xc1, 0xf0, 0x3c, 0xfd, 0x31, 0x82, 0xa5, 0x54, 0x27, 0xf9, 0x3b, 0x49, 0xbb, 0x34, 0xc5, 0x04,
-	0xd2, 0xa3, 0x73, 0x4e, 0xc0, 0x29, 0x5b, 0x70, 0xb5, 0xa7, 0xf9, 0x4a, 0xda, 0x64, 0x61, 0xb0,
-	0x74, 0x67, 0x00, 0x30, 0xcf, 0xfa, 0x05, 0x82, 0xd9, 0x98, 0x06, 0x6b, 0x2d, 0x69, 0xe1, 0x23,
-	0x43, 0xa4, 0x37, 0x07, 0x0e, 0xe1, 0x44, 0x0e, 0x60, 0x32, 0x70, 0x9d, 0xdc, 0xec, 0xeb, 0xab,
-	0x03, 0x94, 0x2a, 0x29, 0x81, 0x5e, 0x26, 0x69, 0xf4, 0xb3, 0x97, 0xc7, 0x2b, 0x68, 0xab, 0xf9,
-	0xfc, 0x34, 0x8f, 0x4e, 0x4e, 0xf3, 0xe8, 0xd7, 0xd3, 0x3c, 0xfa, 0xfa, 0x2c, 0x3f, 0x74, 0x72,
-	0x96, 0x1f, 0xfa, 0xe9, 0x2c, 0x3f, 0x04, 0x39, 0xcd, 0x88, 0x99, 0x73, 0x17, 0x7d, 0x70, 0x57,
-	0xd5, 0xac, 0x83, 0xc3, 0xfd, 0x72, 0xdd, 0x68, 0x57, 0xba, 0xa0, 0x55, 0xcd, 0xf0, 0x3d, 0x55,
-	0x9e, 0x76, 0xbf, 0x75, 0x59, 0x1d, 0x13, 0xd3, 0xfd, 0x31, 0xf6, 0xa1, 0xeb, 0xce, 0x9f, 0x01,
-	0x00, 0x00, 0xff, 0xff, 0x75, 0x7b, 0xef, 0x18, 0xe5, 0x13, 0x00, 0x00,
+	// 1240 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xe4, 0x58, 0x4b, 0x6f, 0xe3, 0x54,
+	0x14, 0xee, 0x6d, 0xda, 0x4e, 0x7b, 0xd2, 0x66, 0x66, 0xdc, 0x4e, 0xeb, 0x7a, 0x68, 0x1a, 0xd2,
+	0x96, 0x09, 0x9d, 0x69, 0x32, 0xed, 0x3c, 0x54, 0x1e, 0x62, 0x68, 0xab, 0x61, 0x54, 0x8d, 0x82,
+	0x2a, 0x0f, 0xdd, 0x20, 0xa4, 0xe0, 0x26, 0x57, 0xae, 0xd5, 0xc6, 0x36, 0xbe, 0xee, 0x23, 0x23,
+	0x21, 0x21, 0x16, 0x88, 0x25, 0xac, 0x58, 0x20, 0x76, 0xfc, 0x80, 0x2e, 0xf8, 0x0b, 0x48, 0xb3,
+	0x42, 0x85, 0x15, 0x20, 0x34, 0x42, 0xed, 0x62, 0x24, 0x7e, 0x00, 0x6c, 0x91, 0xaf, 0xed, 0x6b,
+	0x3b, 0xb1, 0x1d, 0xa7, 0xa5, 0x41, 0x82, 0x5d, 0xec, 0xfb, 0x9d, 0x7b, 0xbe, 0xef, 0xf3, 0x39,
+	0xf7, 0x11, 0x98, 0xd6, 0x0d, 0x6d, 0x1f, 0xab, 0x92, 0x5a, 0xc5, 0x25, 0x03, 0xcb, 0x0a, 0x31,
+	0x8d, 0x46, 0x69, 0x7f, 0xb1, 0x64, 0x1e, 0x16, 0x75, 0x43, 0x33, 0x35, 0x6e, 0xdc, 0x03, 0x14,
+	0x5d, 0x40, 0x71, 0x7f, 0x51, 0x18, 0x93, 0x35, 0x59, 0xa3, 0x90, 0x92, 0xf5, 0xcb, 0x46, 0x0b,
+	0x93, 0x55, 0x8d, 0xd4, 0x35, 0x52, 0xb1, 0x07, 0xec, 0x07, 0x67, 0x68, 0xc2, 0x7e, 0x2a, 0xd5,
+	0x89, 0x6c, 0x25, 0xa8, 0x13, 0xd9, 0x19, 0x98, 0x8b, 0xa0, 0xc0, 0xb2, 0xd9, 0xb0, 0xf9, 0x08,
+	0x98, 0xb4, 0x67, 0x6e, 0x6b, 0x86, 0xf2, 0x54, 0x32, 0x15, 0x4d, 0x75, 0xb0, 0x33, 0x11, 0x58,
+	0x5d, 0x32, 0xa4, 0xba, 0x43, 0x28, 0xff, 0x65, 0x2f, 0x64, 0xca, 0x44, 0x16, 0xe9, 0x38, 0x36,
+	0xde, 0x7d, 0xe7, 0x3d, 0xee, 0x36, 0x0c, 0x10, 0x45, 0x56, 0xb1, 0xc1, 0xa3, 0x1c, 0x2a, 0x0c,
+	0xad, 0xf2, 0x3f, 0x7d, 0xb7, 0x30, 0xe6, 0xa8, 0x58, 0xa9, 0xd5, 0x0c, 0x4c, 0xc8, 0x13, 0xd3,
+	0x50, 0x54, 0x59, 0x74, 0x70, 0xdc, 0x3d, 0x48, 0xed, 0xe0, 0x06, 0xdf, 0x9b, 0x43, 0x85, 0xf4,
+	0xd2, 0x4c, 0x31, 0xdc, 0xac, 0xa2, 0xe8, 0xfc, 0x7e, 0x8c, 0x1b, 0xa2, 0x85, 0xe7, 0xde, 0x82,
+	0x7e, 0x43, 0xdb, 0xc5, 0x84, 0x4f, 0xe5, 0x52, 0x85, 0xf4, 0x52, 0x3e, 0x32, 0xd0, 0x02, 0x3d,
+	0x54, 0x4d, 0xa3, 0xb1, 0xda, 0xf7, 0xec, 0xf9, 0x74, 0x8f, 0x68, 0x87, 0x71, 0xeb, 0x70, 0xd5,
+	0x85, 0x55, 0xaa, 0xbb, 0x12, 0x21, 0x15, 0xa5, 0xc6, 0xf7, 0x51, 0xce, 0x53, 0x7f, 0x3c, 0x9f,
+	0x9e, 0x74, 0x07, 0xd7, 0xac, 0xb1, 0xf5, 0xda, 0x2d, 0xad, 0xae, 0x98, 0xb8, 0xae, 0x9b, 0x0d,
+	0xf1, 0x72, 0xd3, 0xd0, 0xeb, 0xe9, 0x4f, 0x5f, 0x1c, 0xcd, 0x3b, 0x72, 0xf2, 0x3c, 0x8c, 0x07,
+	0x2d, 0x11, 0x31, 0xd1, 0x35, 0x95, 0xe0, 0xfc, 0x9f, 0x08, 0x86, 0xcb, 0x44, 0x7e, 0x64, 0x48,
+	0xaa, 0x69, 0xb1, 0xea, 0x9e, 0x57, 0xcb, 0xd0, 0x67, 0x89, 0xe6, 0x53, 0x39, 0x54, 0xc8, 0x2c,
+	0xcd, 0xb6, 0x8b, 0xb3, 0xc8, 0x89, 0x34, 0x82, 0xbb, 0x0f, 0x43, 0x92, 0xcd, 0x04, 0x13, 0xbe,
+	0x2f, 0x97, 0x8a, 0x65, 0xe9, 0x41, 0x83, 0x96, 0x8c, 0xc3, 0x98, 0x5f, 0x37, 0x33, 0xe4, 0x2f,
+	0x04, 0x23, 0xd4, 0xab, 0x7d, 0x6d, 0x07, 0xff, 0xaf, 0x1c, 0x99, 0x80, 0x6b, 0x01, 0xe1, 0xcc,
+	0x92, 0xcf, 0x11, 0x5c, 0x29, 0x13, 0x79, 0x53, 0x35, 0xfe, 0x85, 0x9e, 0x0a, 0x72, 0x14, 0x80,
+	0x6f, 0x66, 0xc2, 0x68, 0x7e, 0x83, 0x1c, 0x01, 0xf6, 0x04, 0xab, 0x7b, 0xbb, 0x3b, 0x9b, 0x7a,
+	0x4d, 0x32, 0xcf, 0xf2, 0x05, 0x1f, 0xc2, 0x25, 0xac, 0x9a, 0x86, 0x82, 0x09, 0xdf, 0x4b, 0x5b,
+	0x79, 0xae, 0x1d, 0x5f, 0x7f, 0x37, 0xbb, 0xb1, 0x41, 0xee, 0xd3, 0x30, 0x15, 0x4a, 0x8f, 0x09,
+	0x38, 0x46, 0x90, 0x2e, 0x13, 0xf9, 0x09, 0xa6, 0x15, 0x49, 0xba, 0x57, 0x78, 0x8f, 0x61, 0xd8,
+	0x2a, 0xa3, 0xca, 0x1e, 0xe5, 0x93, 0x68, 0xf5, 0xb2, 0xa9, 0x3b, 0x7a, 0xd3, 0x06, 0x7b, 0xd3,
+	0xa4, 0xf9, 0x1a, 0x8c, 0xfa, 0x14, 0x31, 0xa5, 0xbf, 0x20, 0xda, 0x7d, 0x1b, 0x86, 0xa6, 0x6b,
+	0x84, 0x16, 0xdb, 0xda, 0xb6, 0xa4, 0xca, 0xf8, 0xbf, 0x20, 0x79, 0x13, 0x5e, 0x0a, 0x93, 0xe6,
+	0x6a, 0xe7, 0xae, 0xc3, 0x50, 0x95, 0xbe, 0xb1, 0xd6, 0x76, 0xaa, 0x52, 0x1c, 0xb4, 0x5f, 0xac,
+	0xd7, 0x38, 0x1e, 0x2e, 0x49, 0xba, 0xbe, 0xab, 0xe0, 0x1a, 0x55, 0x34, 0x28, 0xba, 0x8f, 0x79,
+	0x83, 0x3a, 0xb6, 0xa2, 0x53, 0x82, 0xe7, 0x72, 0x2c, 0x40, 0xa0, 0x37, 0x48, 0x20, 0x28, 0x45,
+	0xa4, 0x52, 0x5a, 0x72, 0x32, 0x29, 0x3e, 0xb6, 0x28, 0xc0, 0xd6, 0x1a, 0xc1, 0x87, 0xba, 0x62,
+	0x78, 0x3a, 0x9c, 0xc7, 0xfc, 0x47, 0xb4, 0x22, 0xd6, 0x2c, 0x87, 0x77, 0xbb, 0x24, 0x63, 0x0a,
+	0xae, 0x87, 0xa4, 0x64, 0xc5, 0xf8, 0x1b, 0x82, 0x49, 0x4b, 0x26, 0x21, 0x5a, 0x55, 0xa1, 0xfd,
+	0xe8, 0xdb, 0x49, 0xbb, 0x57, 0x91, 0xa1, 0x7b, 0x7f, 0xea, 0xfc, 0x7b, 0xff, 0x0c, 0xbc, 0x1c,
+	0xa9, 0x8e, 0x79, 0xf0, 0x7d, 0x2f, 0x3d, 0x21, 0xac, 0x19, 0xf8, 0x1f, 0x30, 0x60, 0x3e, 0x4c,
+	0x89, 0xfd, 0x85, 0x9a, 0xa9, 0x72, 0xb3, 0x90, 0x91, 0x08, 0xc1, 0x66, 0x93, 0x64, 0x71, 0x98,
+	0xbe, 0x75, 0x51, 0xcb, 0x00, 0x75, 0x49, 0x51, 0x4d, 0x49, 0xb1, 0x78, 0xf4, 0xb5, 0xe1, 0xe1,
+	0xc3, 0x72, 0x1f, 0xc2, 0x28, 0xed, 0xf3, 0xc0, 0x71, 0x92, 0xf0, 0xfd, 0xb4, 0xdd, 0x5f, 0x8d,
+	0x6b, 0xf7, 0x15, 0x7f, 0x84, 0xd3, 0xf5, 0x9c, 0xd1, 0x3c, 0xd0, 0xd4, 0xfc, 0x39, 0xc8, 0x86,
+	0xdb, 0xe8, 0x3f, 0x70, 0xdd, 0xb0, 0xb6, 0x30, 0x67, 0xe9, 0xf7, 0x43, 0x9a, 0xe7, 0xbe, 0x60,
+	0xeb, 0x23, 0xac, 0x49, 0x5d, 0x90, 0x35, 0x8b, 0x50, 0x4a, 0xa8, 0x9b, 0x79, 0xf5, 0x03, 0x82,
+	0x5c, 0x78, 0x4c, 0xd9, 0xfb, 0xc2, 0x17, 0x6b, 0xd2, 0x03, 0xc8, 0xa8, 0xf8, 0xa0, 0xe2, 0xab,
+	0xbe, 0x54, 0x9b, 0x2c, 0x23, 0x2a, 0x3e, 0xf0, 0xe8, 0x05, 0x3d, 0x98, 0x87, 0x42, 0x3b, 0x3d,
+	0x4c, 0xfc, 0xaf, 0x08, 0x66, 0xac, 0x13, 0xaa, 0xb6, 0x1f, 0xaf, 0xdf, 0x3a, 0xfb, 0xd9, 0xee,
+	0x99, 0x8d, 0xb6, 0x16, 0x78, 0xd0, 0xee, 0xba, 0x90, 0xb1, 0x5c, 0xf0, 0x92, 0xe7, 0x17, 0xe0,
+	0x66, 0x02, 0x6d, 0xcc, 0x8b, 0xaf, 0x10, 0x5c, 0x66, 0xc6, 0x6d, 0xd0, 0xdb, 0xde, 0x99, 0x75,
+	0xbf, 0x09, 0x03, 0xf6, 0x7d, 0xd1, 0x59, 0xa1, 0xb3, 0x51, 0x95, 0x6e, 0xe7, 0x71, 0xca, 0xdb,
+	0x89, 0x69, 0x11, 0x32, 0x09, 0x13, 0x4d, 0xc4, 0x5c, 0xd2, 0x4b, 0x3f, 0x66, 0x20, 0x55, 0x26,
+	0x32, 0x87, 0x21, 0xed, 0xbf, 0x8c, 0xbe, 0x12, 0x95, 0x2f, 0x78, 0x43, 0x13, 0x8a, 0xc9, 0x70,
+	0x6c, 0x33, 0xae, 0xc0, 0x90, 0x77, 0x8b, 0x9b, 0x8d, 0x09, 0x66, 0x28, 0xe1, 0x56, 0x12, 0x14,
+	0x4b, 0xb0, 0x05, 0xe0, 0xbb, 0x15, 0xcd, 0xc5, 0xd2, 0x73, 0x61, 0xc2, 0x42, 0x22, 0x18, 0xcb,
+	0xb1, 0x03, 0x23, 0xc1, 0x6b, 0x46, 0x21, 0x26, 0x3e, 0x80, 0x14, 0x6e, 0x27, 0x45, 0xb2, 0x64,
+	0x4f, 0x81, 0x0b, 0xb9, 0x2c, 0x2c, 0xb4, 0xf5, 0xdd, 0x0f, 0x17, 0xee, 0x75, 0x04, 0x67, 0xb9,
+	0x3f, 0x80, 0x41, 0x76, 0xce, 0x9f, 0x89, 0x99, 0xc2, 0x05, 0x09, 0x37, 0x13, 0x80, 0xd8, 0xec,
+	0x07, 0x70, 0xb5, 0xf5, 0x6c, 0x1d, 0xf7, 0xb5, 0x5b, 0xd0, 0xc2, 0xdd, 0x4e, 0xd0, 0xfe, 0xc4,
+	0xad, 0x47, 0xd4, 0xb8, 0xc4, 0x2d, 0xe8, 0xd8, 0xc4, 0xd1, 0x47, 0xd1, 0x8f, 0x61, 0x34, 0xec,
+	0xf0, 0x12, 0xd7, 0x44, 0x21, 0x78, 0xe1, 0x7e, 0x67, 0x78, 0x96, 0xfe, 0x08, 0xc1, 0x6c, 0xa2,
+	0x2d, 0xfd, 0x41, 0x5c, 0x95, 0x26, 0x98, 0x40, 0x78, 0x74, 0xce, 0x09, 0x18, 0xe5, 0xaf, 0x11,
+	0x4c, 0xc5, 0xef, 0x2c, 0xcb, 0x9d, 0xa5, 0xf2, 0x22, 0x85, 0xb7, 0xcf, 0x1a, 0xc9, 0xd8, 0x7d,
+	0x8b, 0x20, 0xd7, 0x76, 0xeb, 0x7b, 0x23, 0x6e, 0xfd, 0x6a, 0x13, 0x2c, 0xac, 0x9d, 0x23, 0x98,
+	0xd1, 0x34, 0xe1, 0x4a, 0xcb, 0x55, 0x26, 0xae, 0x53, 0x9b, 0xc1, 0xc2, 0x9d, 0x0e, 0xc0, 0x2c,
+	0xeb, 0x67, 0x08, 0xc6, 0x23, 0xae, 0x2b, 0x8b, 0x71, 0xdd, 0x13, 0x1a, 0x22, 0xbc, 0xd6, 0x71,
+	0x08, 0x23, 0xb2, 0x0d, 0xc3, 0x81, 0x3d, 0xf9, 0x46, 0xdb, 0xef, 0x6e, 0x03, 0x85, 0x52, 0x42,
+	0xa0, 0x9b, 0x49, 0xe8, 0xff, 0xe4, 0xc5, 0xd1, 0x3c, 0x5a, 0xdd, 0x79, 0x76, 0x92, 0x45, 0xc7,
+	0x27, 0x59, 0xf4, 0xfb, 0x49, 0x16, 0x7d, 0x71, 0x9a, 0xed, 0x39, 0x3e, 0xcd, 0xf6, 0xfc, 0x7c,
+	0x9a, 0xed, 0x81, 0x49, 0x45, 0x8b, 0x98, 0x73, 0x03, 0xbd, 0x7f, 0x57, 0x56, 0xcc, 0xed, 0xbd,
+	0xad, 0x62, 0x55, 0xab, 0x97, 0x3c, 0xd0, 0x82, 0xa2, 0xf9, 0x9e, 0x4a, 0x87, 0xde, 0x7f, 0xca,
+	0x66, 0x43, 0xc7, 0x64, 0x6b, 0x80, 0xfe, 0xa1, 0x7c, 0xe7, 0xef, 0x00, 0x00, 0x00, 0xff, 0xff,
+	0x38, 0x2a, 0x60, 0xc5, 0x4d, 0x17, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -1552,6 +1787,8 @@ const _ = grpc.SupportPackageIsVersion4
 type MsgClient interface {
 	// RegisterNFT registers a new NFT in the registry.
 	// This creates a new registry entry with the specified roles and addresses.
+	// For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	RegisterNFT(ctx context.Context, in *MsgRegisterNFT, opts ...grpc.CallOption) (*MsgRegisterNFTResponse, error)
 	// GrantRole grants a role to one or more addresses.
 	// This adds the specified addresses to the role for the given registry key.
@@ -1565,9 +1802,15 @@ type MsgClient interface {
 	RevokeRole(ctx context.Context, in *MsgRevokeRole, opts ...grpc.CallOption) (*MsgRevokeRoleResponse, error)
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
+	// If the entry is associated with a registry class, only the registry class maintainer may sign.
+	// Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+	// its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+	// own the NFT.
 	UnregisterNFT(ctx context.Context, in *MsgUnregisterNFT, opts ...grpc.CallOption) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
+	// A new entry may be created by any signer that may register it with RegisterNFT. Updating an
+	// existing entry requires the NFT owner.
 	// Each registry in this will cost one MsgRegisterNFT.
 	RegistryBulkUpdate(ctx context.Context, in *MsgRegistryBulkUpdate, opts ...grpc.CallOption) (*MsgRegistryBulkUpdateResponse, error)
 	// SetRoles atomically sets the desired state for one or more roles on a registry entry.
@@ -1575,10 +1818,14 @@ type MsgClient interface {
 	// role changes are made through ProposeRoleChange / ApproveRoleChange.
 	SetRoles(ctx context.Context, in *MsgSetRoles, opts ...grpc.CallOption) (*MsgSetRolesResponse, error)
 	// ProposeRoleChange opens a pending role change that accumulates single-signer approvals.
-	// The change auto-applies once the role's authorization policy is satisfied.
+	// The change auto-applies once the role's authorization policy is satisfied. Proposing the same
+	// role updates as an expired pending change replaces it with a new pending change; approvals on
+	// the expired change are discarded.
 	ProposeRoleChange(ctx context.Context, in *MsgProposeRoleChange, opts ...grpc.CallOption) (*MsgProposeRoleChangeResponse, error)
 	// ApproveRoleChange records a single-signer approval for an open pending role change.
 	// When the accumulated approvals satisfy the role's policy, the change is applied automatically.
+	// Approving an expired pending change does not record the approval; it removes the expired change
+	// and reports it as expired in the response.
 	ApproveRoleChange(ctx context.Context, in *MsgApproveRoleChange, opts ...grpc.CallOption) (*MsgApproveRoleChangeResponse, error)
 	// CreateRegistryClass creates a new registry class that defines asset class-level authorization
 	// rules for role updates. The signer must match the maintainer address.
@@ -1586,12 +1833,20 @@ type MsgClient interface {
 	// UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
 	// class. Only the current maintainer may update the rules.
 	UpdateRegistryClassRoleAuthorization(ctx context.Context, in *MsgUpdateRegistryClassRoleAuthorization, opts ...grpc.CallOption) (*MsgUpdateRegistryClassRoleAuthorizationResponse, error)
+	// UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be
+	// the current maintainer.
+	UpdateRegistryClassMaintainer(ctx context.Context, in *MsgUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgUpdateRegistryClassMaintainerResponse, error)
+	// GovUpdateRegistryClassMaintainer is a governance proposal endpoint for transferring a registry
+	// class to a new maintainer, e.g. when the current maintainer's key is lost or compromised. The
+	// authority must be the governance module account address.
+	GovUpdateRegistryClassMaintainer(ctx context.Context, in *MsgGovUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgGovUpdateRegistryClassMaintainerResponse, error)
 	// CancelRoleChange cancels an open pending role change.
-	// Only the original proposer may cancel.
+	// The original proposer or the maintainer of the entry's registry class may cancel.
 	CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
-	// without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-	// data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// without modifying any roles. Replacing an entry's existing registry class requires that class's
+	// maintainer. Otherwise, the signer must be the scope's value owner or any of its required data
+	// owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(ctx context.Context, in *MsgAssociateRegistryClass, opts ...grpc.CallOption) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module
@@ -1697,6 +1952,24 @@ func (c *msgClient) UpdateRegistryClassRoleAuthorization(ctx context.Context, in
 	return out, nil
 }
 
+func (c *msgClient) UpdateRegistryClassMaintainer(ctx context.Context, in *MsgUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgUpdateRegistryClassMaintainerResponse, error) {
+	out := new(MsgUpdateRegistryClassMaintainerResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/UpdateRegistryClassMaintainer", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) GovUpdateRegistryClassMaintainer(ctx context.Context, in *MsgGovUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgGovUpdateRegistryClassMaintainerResponse, error) {
+	out := new(MsgGovUpdateRegistryClassMaintainerResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/GovUpdateRegistryClassMaintainer", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *msgClient) CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error) {
 	out := new(MsgCancelRoleChangeResponse)
 	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/CancelRoleChange", in, out, opts...)
@@ -1728,6 +2001,8 @@ func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts 
 type MsgServer interface {
 	// RegisterNFT registers a new NFT in the registry.
 	// This creates a new registry entry with the specified roles and addresses.
+	// For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	RegisterNFT(context.Context, *MsgRegisterNFT) (*MsgRegisterNFTResponse, error)
 	// GrantRole grants a role to one or more addresses.
 	// This adds the specified addresses to the role for the given registry key.
@@ -1741,9 +2016,15 @@ type MsgServer interface {
 	RevokeRole(context.Context, *MsgRevokeRole) (*MsgRevokeRoleResponse, error)
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
+	// If the entry is associated with a registry class, only the registry class maintainer may sign.
+	// Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+	// its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+	// own the NFT.
 	UnregisterNFT(context.Context, *MsgUnregisterNFT) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
+	// A new entry may be created by any signer that may register it with RegisterNFT. Updating an
+	// existing entry requires the NFT owner.
 	// Each registry in this will cost one MsgRegisterNFT.
 	RegistryBulkUpdate(context.Context, *MsgRegistryBulkUpdate) (*MsgRegistryBulkUpdateResponse, error)
 	// SetRoles atomically sets the desired state for one or more roles on a registry entry.
@@ -1751,10 +2032,14 @@ type MsgServer interface {
 	// role changes are made through ProposeRoleChange / ApproveRoleChange.
 	SetRoles(context.Context, *MsgSetRoles) (*MsgSetRolesResponse, error)
 	// ProposeRoleChange opens a pending role change that accumulates single-signer approvals.
-	// The change auto-applies once the role's authorization policy is satisfied.
+	// The change auto-applies once the role's authorization policy is satisfied. Proposing the same
+	// role updates as an expired pending change replaces it with a new pending change; approvals on
+	// the expired change are discarded.
 	ProposeRoleChange(context.Context, *MsgProposeRoleChange) (*MsgProposeRoleChangeResponse, error)
 	// ApproveRoleChange records a single-signer approval for an open pending role change.
 	// When the accumulated approvals satisfy the role's policy, the change is applied automatically.
+	// Approving an expired pending change does not record the approval; it removes the expired change
+	// and reports it as expired in the response.
 	ApproveRoleChange(context.Context, *MsgApproveRoleChange) (*MsgApproveRoleChangeResponse, error)
 	// CreateRegistryClass creates a new registry class that defines asset class-level authorization
 	// rules for role updates. The signer must match the maintainer address.
@@ -1762,12 +2047,20 @@ type MsgServer interface {
 	// UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
 	// class. Only the current maintainer may update the rules.
 	UpdateRegistryClassRoleAuthorization(context.Context, *MsgUpdateRegistryClassRoleAuthorization) (*MsgUpdateRegistryClassRoleAuthorizationResponse, error)
+	// UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be
+	// the current maintainer.
+	UpdateRegistryClassMaintainer(context.Context, *MsgUpdateRegistryClassMaintainer) (*MsgUpdateRegistryClassMaintainerResponse, error)
+	// GovUpdateRegistryClassMaintainer is a governance proposal endpoint for transferring a registry
+	// class to a new maintainer, e.g. when the current maintainer's key is lost or compromised. The
+	// authority must be the governance module account address.
+	GovUpdateRegistryClassMaintainer(context.Context, *MsgGovUpdateRegistryClassMaintainer) (*MsgGovUpdateRegistryClassMaintainerResponse, error)
 	// CancelRoleChange cancels an open pending role change.
-	// Only the original proposer may cancel.
+	// The original proposer or the maintainer of the entry's registry class may cancel.
 	CancelRoleChange(context.Context, *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
-	// without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-	// data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// without modifying any roles. Replacing an entry's existing registry class requires that class's
+	// maintainer. Otherwise, the signer must be the scope's value owner or any of its required data
+	// owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(context.Context, *MsgAssociateRegistryClass) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module
@@ -1808,6 +2101,12 @@ func (*UnimplementedMsgServer) CreateRegistryClass(ctx context.Context, req *Msg
 }
 func (*UnimplementedMsgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, req *MsgUpdateRegistryClassRoleAuthorization) (*MsgUpdateRegistryClassRoleAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateRegistryClassRoleAuthorization not implemented")
+}
+func (*UnimplementedMsgServer) UpdateRegistryClassMaintainer(ctx context.Context, req *MsgUpdateRegistryClassMaintainer) (*MsgUpdateRegistryClassMaintainerResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateRegistryClassMaintainer not implemented")
+}
+func (*UnimplementedMsgServer) GovUpdateRegistryClassMaintainer(ctx context.Context, req *MsgGovUpdateRegistryClassMaintainer) (*MsgGovUpdateRegistryClassMaintainerResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GovUpdateRegistryClassMaintainer not implemented")
 }
 func (*UnimplementedMsgServer) CancelRoleChange(ctx context.Context, req *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CancelRoleChange not implemented")
@@ -2003,6 +2302,42 @@ func _Msg_UpdateRegistryClassRoleAuthorization_Handler(srv interface{}, ctx cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_UpdateRegistryClassMaintainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgUpdateRegistryClassMaintainer)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).UpdateRegistryClassMaintainer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/UpdateRegistryClassMaintainer",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).UpdateRegistryClassMaintainer(ctx, req.(*MsgUpdateRegistryClassMaintainer))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_GovUpdateRegistryClassMaintainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgGovUpdateRegistryClassMaintainer)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).GovUpdateRegistryClassMaintainer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/GovUpdateRegistryClassMaintainer",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).GovUpdateRegistryClassMaintainer(ctx, req.(*MsgGovUpdateRegistryClassMaintainer))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Msg_CancelRoleChange_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MsgCancelRoleChange)
 	if err := dec(in); err != nil {
@@ -2101,6 +2436,14 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateRegistryClassRoleAuthorization",
 			Handler:    _Msg_UpdateRegistryClassRoleAuthorization_Handler,
+		},
+		{
+			MethodName: "UpdateRegistryClassMaintainer",
+			Handler:    _Msg_UpdateRegistryClassMaintainer_Handler,
+		},
+		{
+			MethodName: "GovUpdateRegistryClassMaintainer",
+			Handler:    _Msg_GovUpdateRegistryClassMaintainer_Handler,
 		},
 		{
 			MethodName: "CancelRoleChange",
@@ -2727,6 +3070,16 @@ func (m *MsgApproveRoleChangeResponse) MarshalToSizedBuffer(dAtA []byte) (int, e
 	_ = i
 	var l int
 	_ = l
+	if m.Expired {
+		i--
+		if m.Expired {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x10
+	}
 	if m.Applied {
 		i--
 		if m.Applied {
@@ -3027,6 +3380,140 @@ func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) MarshalTo(dAtA []byte)
 }
 
 func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.NewMaintainer) > 0 {
+		i -= len(m.NewMaintainer)
+		copy(dAtA[i:], m.NewMaintainer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.NewMaintainer)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.RegistryClassId) > 0 {
+		i -= len(m.RegistryClassId)
+		copy(dAtA[i:], m.RegistryClassId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.NewMaintainer) > 0 {
+		i -= len(m.NewMaintainer)
+		copy(dAtA[i:], m.NewMaintainer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.NewMaintainer)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.RegistryClassId) > 0 {
+		i -= len(m.RegistryClassId)
+		copy(dAtA[i:], m.RegistryClassId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Authority) > 0 {
+		i -= len(m.Authority)
+		copy(dAtA[i:], m.Authority)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Authority)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	i := len(dAtA)
 	_ = i
 	var l int
@@ -3365,6 +3852,9 @@ func (m *MsgApproveRoleChangeResponse) Size() (n int) {
 	if m.Applied {
 		n += 2
 	}
+	if m.Expired {
+		n += 2
+	}
 	return n
 }
 
@@ -3488,6 +3978,66 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) Size() (n int) {
 }
 
 func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.NewMaintainer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Authority)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.NewMaintainer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Size() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -5151,6 +5701,26 @@ func (m *MsgApproveRoleChangeResponse) Unmarshal(dAtA []byte) error {
 				}
 			}
 			m.Applied = bool(v != 0)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Expired", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Expired = bool(v != 0)
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5973,6 +6543,398 @@ func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) Unmarshal(dAtA []byte)
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: MsgUpdateRegistryClassRoleAuthorizationResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgUpdateRegistryClassMaintainer) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainer: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainer: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewMaintainer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainerResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainerResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainer: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainer: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Authority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Authority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewMaintainer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainerResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainerResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:
