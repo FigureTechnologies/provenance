@@ -10,7 +10,11 @@ import (
 
 // MaxExpiredPendingRoleChangesPerBlock is the maximum number of expired pending role changes pruned
 // in a single BeginBlock. Any remaining expired changes are pruned in later blocks.
-const MaxExpiredPendingRoleChangesPerBlock = 10_000
+//
+// BeginBlock is not gas-metered, so this cap is the only limit on the work. Pruning takes about 6µs
+// per change against an in-memory store, so a full batch leaves a wide margin under the block
+// interval even if disk reads make it much slower on a node.
+const MaxExpiredPendingRoleChangesPerBlock = 1_000
 
 // BeginBlocker prunes expired pending role changes.
 func (k Keeper) BeginBlocker(ctx context.Context) error {

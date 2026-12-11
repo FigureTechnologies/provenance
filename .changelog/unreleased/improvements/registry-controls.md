@@ -57,3 +57,6 @@
   to `register-nft`.
 * Report every failed signature requirement of a registry authorization path in its error, rather than only
   the first.
+* Emit `EventRoleUpdated` from `MsgRegistryBulkUpdate` for each role it changes or removes on an existing registry
+  entry.
+* Prune at most 1,000 expired registry pending role changes per block; any remaining are pruned in later blocks.

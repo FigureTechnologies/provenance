@@ -92,8 +92,10 @@ Event type: `provenance.registry.v1.EventRegistryBulkUpdated`
 
 ## EventRoleUpdated
 
-Any time a role change is authorized and applied by `MsgGrantRole`, `MsgRevokeRole`, `MsgSetRoles`, or an applied
-pending role change, an `EventRoleUpdated` is emitted for each changed role.
+Any time a role change is applied by `MsgGrantRole`, `MsgRevokeRole`, `MsgSetRoles`, an applied pending role change,
+or a `MsgRegistryBulkUpdate` of an existing entry, an `EventRoleUpdated` is emitted for each changed role. Creating
+an entry, with `MsgRegisterNFT` or a bulk update, does not emit it. For a bulk update by an authority address, which
+bypasses the authorization policies, `signers` may be empty.
 
 Event type: `provenance.registry.v1.EventRoleUpdated`
 

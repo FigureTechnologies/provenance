@@ -7,6 +7,8 @@ import (
 
 	"cosmossdk.io/collections"
 
+	abci "github.com/cometbft/cometbft/abci/types"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/x/registry/keeper"
@@ -338,4 +340,56 @@ func (s *KeeperTestSuite) TestUpdateRegistryClassMaintainer_RejectsSameMaintaine
 	err := s.app.RegistryKeeper.UpdateRegistryClassMaintainer(s.ctx, "", "case-maintainer-class", strings.ToUpper(maintainer))
 	s.Require().ErrorIs(err, types.ErrInvalidField)
 	s.Require().ErrorContains(err, "is already the maintainer")
+}
+
+// roleUpdatedEvents returns the EventRoleUpdated events in events.
+func (s *KeeperTestSuite) roleUpdatedEvents(events sdk.Events) []*types.EventRoleUpdated {
+	var out []*types.EventRoleUpdated
+	for _, e := range events {
+		if e.Type != "provenance.registry.v1.EventRoleUpdated" {
+			continue
+		}
+		msg, err := sdk.ParseTypedEvent(abci.Event(e))
+		s.Require().NoError(err)
+		out = append(out, msg.(*types.EventRoleUpdated))
+	}
+	return out
+}
+
+// TestRegistryBulkUpdate_EmitsRoleUpdated verifies that a bulk update emits EventRoleUpdated for each
+// role it changes or removes on an existing entry, and none for a new entry.
+func (s *KeeperTestSuite) TestRegistryBulkUpdate_EmitsRoleUpdated() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	controller, servicer, newServicer, originator := genAddr(), genAddr(), genAddr(), genAddr()
+
+	bulkUpdate := func(roles ...types.RolesEntry) []*types.EventRoleUpdated {
+		ctx := s.ctx.WithEventManager(sdk.NewEventManager())
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer:  s.user1,
+			Entries: []types.RegistryEntry{{Key: key, Roles: roles}},
+		})
+		require.NoError(err)
+		return s.roleUpdatedEvents(ctx.EventManager().Events())
+	}
+
+	require.Empty(bulkUpdate(
+		types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{servicer}},
+		types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{originator}},
+	), "creating an entry emits no EventRoleUpdated, like MsgRegisterNFT")
+
+	// Keep CONTROLLER, replace SERVICER, and remove ORIGINATOR.
+	events := bulkUpdate(
+		types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{newServicer}},
+	)
+	ownerSigner := []types.RoleSigner{types.NewNFTOwnerSigner(s.user1)}
+	require.Equal([]*types.EventRoleUpdated{
+		types.NewEventRoleUpdated(key, "", types.RegistryRole_REGISTRY_ROLE_SERVICER,
+			[]string{servicer}, []string{newServicer}, ownerSigner, s.user1),
+		types.NewEventRoleUpdated(key, "", types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
+			[]string{originator}, []string{}, ownerSigner, s.user1),
+	}, events)
 }

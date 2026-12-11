@@ -404,6 +404,42 @@ func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.Re
 	return k.validateNFTOwnerOrScopeDataOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, signer)
 }
 
+// bulkRoleUpdatedEvents returns an EventRoleUpdated for each role that a bulk update changes on an
+// existing entry, in the order the roles appear in the updated entry followed by the roles it removes.
+// Signers are resolved against the entry before the update, like the other role-change paths, so a
+// change made by an authority address, which bypasses the policies, reports no signers. The event's
+// registry class is the entry's class after the update.
+func (k msgServer) bulkRoleUpdatedEvents(ctx context.Context, orig, updated *types.RegistryEntry, signer string) ([]proto.Message, error) {
+	var events []proto.Message
+	addEvent := func(role types.RegistryRole, previous, current []string) error {
+		signers, err := k.roleChangeSigners(ctx, orig, role, additions(previous, current), []string{signer})
+		if err != nil {
+			return err
+		}
+		events = append(events, types.NewEventRoleUpdated(updated.Key, updated.RegistryClassId, role, previous, current, signers, signer))
+		return nil
+	}
+
+	for _, re := range updated.Roles {
+		previous := orig.GetRoleAddrs(re.Role)
+		if sameAddressSet(previous, re.Addresses) {
+			continue
+		}
+		if err := addEvent(re.Role, previous, re.Addresses); err != nil {
+			return nil, err
+		}
+	}
+	for _, re := range orig.Roles {
+		if len(updated.GetRoleAddrs(re.Role)) > 0 {
+			continue
+		}
+		if err := addEvent(re.Role, re.Addresses, nil); err != nil {
+			return nil, err
+		}
+	}
+	return events, nil
+}
+
 // These are addresses with special access to the RegistryBulkUpdate endpoint.
 var (
 	authority1 = "pb1q3xhmqrjukjuhmccy4p6xza6q0uxwclled4wrf"
@@ -564,6 +600,13 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		// Add all the revoke events.
 		for _, tev := range revokeEvents {
 			allEvents = append(allEvents, tev)
+		}
+		if orig != nil {
+			roleEvents, err := k.bulkRoleUpdatedEvents(ctx, orig, &entry, msg.Signer)
+			if err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+			allEvents = append(allEvents, roleEvents...)
 		}
 		k.EmitEvents(ctx, allEvents...)
 
