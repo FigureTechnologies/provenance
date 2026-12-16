@@ -1,21 +1,51 @@
 # Registry State
 
-The `x/registry` module uses key/value pairs to store registry data in state.
+The `x/registry` module uses `cosmossdk.io/collections` key/value prefixes to store registry data in state.
 
+## Registry Entry (`0x01`)
 
-## Registry Entry
-
-Each registry entry is recorded by asset class id and NFT id.
+Each registry entry is stored by `(asset_class_id, nft_id)`.
 
 ```
-0x01 | <asset class id> | 0x00 | <nft id> -> protobuf(RegistryEntry)
+0x01 | <asset_class_id> | 0x00 | <nft_id> -> protobuf(RegistryEntry)
 ```
 
-Where:
-* `0x01` is the type byte, and has a value of `1` for these records.
-* `<asset class id>` is a string containing the asset class identifier.
-* `0x00` is a null byte separator.
-* `<nft id>` is a string containing the NFT identifier.
-* `protobuf(RegistryEntry)` is a protobuf-encoded [RegistryEntry](01_concepts.md#registryentry) object.
+## Pending Role Change (`0x02`)
 
-Records are created, updated, and deleted as needed.
+Open multi-party role-change proposals are keyed by their deterministic SHA-256 `change_id`.
+
+```
+0x02 | <change_id> -> protobuf(PendingRoleChange)
+```
+
+## Registry Class (`0x03`)
+
+Registry classes are keyed by their unique `registry_class_id`.
+
+```
+0x03 | <registry_class_id> -> protobuf(RegistryClass)
+```
+
+## Module Params (`0x04`)
+
+Governance-managed module parameters (default role authorizations for classless entries and `pending_change_expiry`, defaulting to 30 days / `720h`) are stored as a singleton item.
+
+```
+0x04 -> protobuf(Params)
+```
+
+## Pending Role Change Expiration Index (`0x05`)
+
+Pending changes with a non-zero `expires_at` are indexed by clamped Unix-nanosecond expiration timestamp and `change_id` so `BeginBlock` prunes expired changes in O(expired) time (capped at 1,000 per block).
+
+```
+0x05 | <int64(expires_at_unix_nano)> | <change_id> -> empty
+```
+
+## Pending Role Changes By Entry Index (`0x06`)
+
+Pending changes are secondarily indexed by `((asset_class_id, nft_id), change_id)` so per-entry lookups during `ProposeRoleChange`, `DeleteRegistry`, and filtered `PendingRoleChanges` queries run in O(pending-for-entry) time.
+
+```
+0x06 | <asset_class_id> | 0x00 | <nft_id> | <change_id> -> empty
+```

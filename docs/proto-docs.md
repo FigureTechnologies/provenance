@@ -499,10 +499,19 @@
     - [GenesisState](#provenance-flatfees-v1-GenesisState)
   
 - [provenance/registry/v1/tx.proto](#provenance_registry_v1_tx-proto)
+    - [BatchApproveRoleChangeResult](#provenance-registry-v1-BatchApproveRoleChangeResult)
+    - [BatchProposeRoleChangeResult](#provenance-registry-v1-BatchProposeRoleChangeResult)
+    - [BatchRoleUpdateItem](#provenance-registry-v1-BatchRoleUpdateItem)
     - [MsgApproveRoleChange](#provenance-registry-v1-MsgApproveRoleChange)
     - [MsgApproveRoleChangeResponse](#provenance-registry-v1-MsgApproveRoleChangeResponse)
     - [MsgAssociateRegistryClass](#provenance-registry-v1-MsgAssociateRegistryClass)
     - [MsgAssociateRegistryClassResponse](#provenance-registry-v1-MsgAssociateRegistryClassResponse)
+    - [MsgBatchApproveRoleChange](#provenance-registry-v1-MsgBatchApproveRoleChange)
+    - [MsgBatchApproveRoleChangeResponse](#provenance-registry-v1-MsgBatchApproveRoleChangeResponse)
+    - [MsgBatchProposeRoleChange](#provenance-registry-v1-MsgBatchProposeRoleChange)
+    - [MsgBatchProposeRoleChangeResponse](#provenance-registry-v1-MsgBatchProposeRoleChangeResponse)
+    - [MsgBatchSetRoles](#provenance-registry-v1-MsgBatchSetRoles)
+    - [MsgBatchSetRolesResponse](#provenance-registry-v1-MsgBatchSetRolesResponse)
     - [MsgCancelRoleChange](#provenance-registry-v1-MsgCancelRoleChange)
     - [MsgCancelRoleChangeResponse](#provenance-registry-v1-MsgCancelRoleChangeResponse)
     - [MsgCreateRegistryClass](#provenance-registry-v1-MsgCreateRegistryClass)
@@ -7977,6 +7986,56 @@ GenesisState contains a set of the flat fees module data, persisted from the sto
 
 
 
+<a name="provenance-registry-v1-BatchApproveRoleChangeResult"></a>
+
+### BatchApproveRoleChangeResult
+BatchApproveRoleChangeResult reports the outcome for a single change id in MsgBatchApproveRoleChange.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `change_id` | [string](#string) |  | change_id is the identifier of the pending change. |
+| `applied` | [bool](#bool) |  | applied is true if this approval satisfied the policy and the change was applied. |
+| `expired` | [bool](#bool) |  | expired is true if the pending change had expired and was removed without applying. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-BatchProposeRoleChangeResult"></a>
+
+### BatchProposeRoleChangeResult
+BatchProposeRoleChangeResult reports the outcome for a single item in MsgBatchProposeRoleChange.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key identifies the registry entry for this result. |
+| `change_id` | [string](#string) |  | change_id is the deterministic identifier of the pending change. |
+| `applied` | [bool](#bool) |  | applied is true if the proposal alone satisfied the policy and the change was applied. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-BatchRoleUpdateItem"></a>
+
+### BatchRoleUpdateItem
+BatchRoleUpdateItem pairs a registry entry key with the desired-state role updates for that entry.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key identifies the registry entry to update. |
+| `role_updates` | [RoleUpdate](#provenance-registry-v1-RoleUpdate) | repeated | role_updates contains the desired state for each role to update on this entry. |
+
+
+
+
+
+
 <a name="provenance-registry-v1-MsgApproveRoleChange"></a>
 
 ### MsgApproveRoleChange
@@ -7987,6 +8046,8 @@ MsgApproveRoleChange records a single-signer approval for an open pending role c
 | ----- | ---- | ----- | ----------- |
 | `signer` | [string](#string) |  | signer is the approving party. Single-signer, so it can be delegated via authz. |
 | `change_id` | [string](#string) |  | change_id is the identifier of the pending change to approve. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when the approval authorizes a change via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8028,6 +8089,8 @@ class's maintainer. Otherwise:
 | `signer` | [string](#string) |  | signer is the address authorizing this association. |
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key identifies the existing registry entry to update. |
 | `registry_class_id` | [string](#string) |  | registry_class_id is the ID of the registry class to associate. Must be non-empty; the referenced class must exist and its asset_class_id must match the entry's asset_class_id. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when the maintainer replaces an entry's existing registry class; optional for initial association. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8038,6 +8101,103 @@ class's maintainer. Otherwise:
 
 ### MsgAssociateRegistryClassResponse
 MsgAssociateRegistryClassResponse defines the response for AssociateRegistryClass.
+
+
+
+
+
+
+<a name="provenance-registry-v1-MsgBatchApproveRoleChange"></a>
+
+### MsgBatchApproveRoleChange
+MsgBatchApproveRoleChange atomically records single-signer approvals across multiple pending
+role changes in a single message. All items succeed or the entire message fails.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `signer` | [string](#string) |  | signer is the approving party for every pending change in the batch. |
+| `change_ids` | [string](#string) | repeated | change_ids lists the identifiers of the pending changes to approve. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when any approval authorizes a change via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-MsgBatchApproveRoleChangeResponse"></a>
+
+### MsgBatchApproveRoleChangeResponse
+MsgBatchApproveRoleChangeResponse defines the response for BatchApproveRoleChange.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `results` | [BatchApproveRoleChangeResult](#provenance-registry-v1-BatchApproveRoleChangeResult) | repeated | results contains one entry per input change_id, in the same order. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-MsgBatchProposeRoleChange"></a>
+
+### MsgBatchProposeRoleChange
+MsgBatchProposeRoleChange atomically opens (or co-approves) pending role changes across multiple
+registry entries in a single message. All items succeed or the entire message fails.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `signer` | [string](#string) |  | signer is the address proposing every change in the batch. |
+| `items` | [BatchRoleUpdateItem](#provenance-registry-v1-BatchRoleUpdateItem) | repeated | items lists the registry entries and desired role updates to propose. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when any item is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-MsgBatchProposeRoleChangeResponse"></a>
+
+### MsgBatchProposeRoleChangeResponse
+MsgBatchProposeRoleChangeResponse defines the response for BatchProposeRoleChange.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `results` | [BatchProposeRoleChangeResult](#provenance-registry-v1-BatchProposeRoleChangeResult) | repeated | results contains one entry per input item, in the same order. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-MsgBatchSetRoles"></a>
+
+### MsgBatchSetRoles
+MsgBatchSetRoles atomically sets roles across multiple registry entries in a single message.
+All items succeed or the entire message fails.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `signer` | [string](#string) |  | signer is the address authorizing every role update in the batch. |
+| `items` | [BatchRoleUpdateItem](#provenance-registry-v1-BatchRoleUpdateItem) | repeated | items lists the registry entries and desired role updates to apply. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when any item is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
+
+
+
+
+
+
+<a name="provenance-registry-v1-MsgBatchSetRolesResponse"></a>
+
+### MsgBatchSetRolesResponse
+MsgBatchSetRolesResponse defines the response for BatchSetRoles.
 
 
 
@@ -8055,6 +8215,8 @@ The original proposer or the maintainer of the entry's registry class may cancel
 | ----- | ---- | ----- | ----------- |
 | `signer` | [string](#string) |  | signer must be the original proposer of the pending change, or the maintainer of the registry class associated with the change's registry entry. |
 | `change_id` | [string](#string) |  | change_id is the identifier of the pending change to cancel. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when the registry class maintainer cancels another proposer's pending change; optional for self-cancel. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8085,6 +8247,8 @@ rules for role updates within an NFT collection.
 | `asset_class_id` | [string](#string) |  | asset_class_id is the Scope Specification ID or NFT Class ID this registry class governs. |
 | `maintainer` | [string](#string) |  | maintainer is the address authorized to manage this registry class. It can only be changed with MsgUpdateRegistryClassMaintainer or MsgGovUpdateRegistryClassMaintainer. |
 | `role_authorizations` | [RoleAuthorization](#provenance-registry-v1-RoleAuthorization) | repeated | role_authorizations are the initial authorization rules for this asset class. |
+| `reason` | [string](#string) |  | reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8113,6 +8277,8 @@ class to a new maintainer without the current maintainer's signature.
 | `authority` | [string](#string) |  | authority should be the governance module account address. |
 | `registry_class_id` | [string](#string) |  | registry_class_id identifies the registry class to update. |
 | `new_maintainer` | [string](#string) |  | new_maintainer is the address that becomes the maintainer. It must differ from the current maintainer. |
+| `reason` | [string](#string) |  | reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8143,6 +8309,8 @@ This message adds the specified addresses to an existing role for the given regi
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key is the registry key to grant the role to. This identifies the specific registry entry to modify. |
 | `role` | [RegistryRole](#provenance-registry-v1-RegistryRole) |  | role is the role to grant. This specifies which role type is being assigned to the addresses. |
 | `addresses` | [string](#string) | repeated | addresses is the list of addresses to grant the role to. These addresses will be added to the specified role for the registry key. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when the change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
 
 
 
@@ -8174,6 +8342,8 @@ messages (rather than one multi-signer message) keeps every step compatible with
 | `signer` | [string](#string) |  | signer is the address proposing the change. It is recorded as the first approval; it only counts toward a policy if the signer is itself a required party. |
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key identifies the registry entry to change. |
 | `role_updates` | [RoleUpdate](#provenance-registry-v1-RoleUpdate) | repeated | role_updates contains the desired state for each role to set when the change is applied. At least one entry is required. Roles not listed here are unchanged. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when the change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
 
 
 
@@ -8209,6 +8379,8 @@ This message creates a new registry entry with the specified roles and addresses
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key is the registry key to register. This contains the NFT ID and asset class ID that uniquely identify the registry entry. |
 | `roles` | [RolesEntry](#provenance-registry-v1-RolesEntry) | repeated | roles is a list of roles and addresses that can perform that role. Each role entry defines a role type and the addresses authorized for that role. |
 | `registry_class_id` | [string](#string) |  | registry_class_id optionally associates the new registry entry with a registry class whose authorization rules govern subsequent role updates. If set, the referenced class must exist. |
+| `reason` | [string](#string) |  | reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
 
 
 
@@ -8237,6 +8409,8 @@ This allows for efficient batch processing of registry modifications.
 | ----- | ---- | ----- | ----------- |
 | `signer` | [string](#string) |  | signer is the address that is authorized to register NFTs. This address must have the appropriate permissions to create registry entries. |
 | `entries` | [RegistryEntry](#provenance-registry-v1-RegistryEntry) | repeated | entries is the list of bulk update entries to be processed. Each entry contains the registry entry to be updated. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when any entry performs a maintainer-privileged operation; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8267,6 +8441,8 @@ This message removes the specified addresses from an existing role for the given
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key is the registry key to revoke the role from. This identifies the specific registry entry to modify. |
 | `role` | [RegistryRole](#provenance-registry-v1-RegistryRole) |  | role is the role to revoke. This specifies which role type is being removed from the addresses. |
 | `addresses` | [string](#string) | repeated | addresses is the list of addresses to revoke the role from. These addresses will be removed from the specified role for the registry key. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when the change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
 
 
 
@@ -8298,6 +8474,8 @@ All updates succeed or all fail (atomic).
 | `signer` | [string](#string) |  | signer is the address authorizing the role updates. The signer must satisfy each affected role's authorization policy on its own. Multi-party role changes are made through ProposeRoleChange / ApproveRoleChange instead. |
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key identifies the registry entry to update. |
 | `role_updates` | [RoleUpdate](#provenance-registry-v1-RoleUpdate) | repeated | role_updates contains the desired state for each role to update. At least one entry is required. Roles not listed here are unchanged. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when any role update is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events. |
 
 
 
@@ -8325,6 +8503,8 @@ This message removes the entire registry entry for the specified key.
 | ----- | ---- | ----- | ----------- |
 | `signer` | [string](#string) |  | signer is the address that is authorized to unregister NFTs. If the entry has a registry class, the signer must be that class's maintainer. Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT. |
 | `key` | [RegistryKey](#provenance-registry-v1-RegistryKey) |  | key is the registry key to remove. This identifies the specific registry entry to delete. |
+| `reason` | [string](#string) |  | reason is an audit reason (plain reference or hash/checksum). Required non-blank when unregistering a class-governed entry (maintainer action); optional for classless entries. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8352,6 +8532,8 @@ MsgUpdateParams is a request to update the registry module's params.
 | ----- | ---- | ----- | ----------- |
 | `authority` | [string](#string) |  | authority should be the governance module account address. |
 | `params` | [Params](#provenance-registry-v1-Params) |  | params are the new registry module params to set. |
+| `reason` | [string](#string) |  | reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8379,6 +8561,8 @@ MsgUpdateRegistryClassMaintainer transfers a registry class to a new maintainer.
 | `signer` | [string](#string) |  | signer must be the current maintainer address. |
 | `registry_class_id` | [string](#string) |  | registry_class_id identifies the registry class to update. |
 | `new_maintainer` | [string](#string) |  | new_maintainer is the address that becomes the maintainer. It must differ from the current maintainer. |
+| `reason` | [string](#string) |  | reason is a required non-blank audit reason (plain reference or hash/checksum) for rotating the maintainer. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8407,6 +8591,8 @@ registry class. The new rules completely replace the existing rules (not a merge
 | `signer` | [string](#string) |  | signer must be the current maintainer address. |
 | `registry_class_id` | [string](#string) |  | registry_class_id identifies the registry class to update. |
 | `role_authorizations` | [RoleAuthorization](#provenance-registry-v1-RoleAuthorization) | repeated | role_authorizations are the updated authorization rules (replaces existing rules). |
+| `reason` | [string](#string) |  | reason is a required non-blank audit reason (plain reference or hash/checksum) for the policy update. |
+| `memo` | [string](#string) |  | memo is an optional cross-reference memo recorded on emitted events. |
 
 
 
@@ -8453,6 +8639,9 @@ This service provides transaction functionality for managing registry entries an
 | `CancelRoleChange` | [MsgCancelRoleChange](#provenance-registry-v1-MsgCancelRoleChange) | [MsgCancelRoleChangeResponse](#provenance-registry-v1-MsgCancelRoleChangeResponse) | CancelRoleChange cancels an open pending role change. The original proposer or the maintainer of the entry's registry class may cancel. |
 | `AssociateRegistryClass` | [MsgAssociateRegistryClass](#provenance-registry-v1-MsgAssociateRegistryClass) | [MsgAssociateRegistryClassResponse](#provenance-registry-v1-MsgAssociateRegistryClassResponse) | AssociateRegistryClass associates or updates the registry class for an existing registry entry without modifying any roles. Replacing an entry's existing registry class requires that class's maintainer. Otherwise, the signer must be the scope's value owner or any of its required data owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise. |
 | `UpdateParams` | [MsgUpdateParams](#provenance-registry-v1-MsgUpdateParams) | [MsgUpdateParamsResponse](#provenance-registry-v1-MsgUpdateParamsResponse) | UpdateParams is a governance proposal endpoint for updating the registry module's params, including the default role authorization policies. The authority must be the governance module account address. |
+| `BatchSetRoles` | [MsgBatchSetRoles](#provenance-registry-v1-MsgBatchSetRoles) | [MsgBatchSetRolesResponse](#provenance-registry-v1-MsgBatchSetRolesResponse) | BatchSetRoles atomically sets roles across multiple registry entries in one message. |
+| `BatchProposeRoleChange` | [MsgBatchProposeRoleChange](#provenance-registry-v1-MsgBatchProposeRoleChange) | [MsgBatchProposeRoleChangeResponse](#provenance-registry-v1-MsgBatchProposeRoleChangeResponse) | BatchProposeRoleChange atomically proposes role changes across multiple registry entries in one message. |
+| `BatchApproveRoleChange` | [MsgBatchApproveRoleChange](#provenance-registry-v1-MsgBatchApproveRoleChange) | [MsgBatchApproveRoleChangeResponse](#provenance-registry-v1-MsgBatchApproveRoleChangeResponse) | BatchApproveRoleChange atomically approves multiple pending role changes in one message. |
 
  <!-- end services -->
 
@@ -8475,6 +8664,8 @@ EventNFTRegistered is the event emitted when a registry is created for an NFT.
 | ----- | ---- | ----- | ----------- |
 | `nft_id` | [string](#string) |  |  |
 | `asset_class_id` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8491,6 +8682,8 @@ EventNFTUnregistered is the event emitted when a registry is deleted from an NFT
 | ----- | ---- | ----- | ----------- |
 | `nft_id` | [string](#string) |  |  |
 | `asset_class_id` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8501,6 +8694,12 @@ EventNFTUnregistered is the event emitted when a registry is deleted from an NFT
 
 ### EventParamsUpdated
 EventParamsUpdated is emitted when the registry module's params are updated via governance.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8517,6 +8716,8 @@ EventRegistryBulkUpdated is the event emitted to indicate that a registry has be
 | ----- | ---- | ----- | ----------- |
 | `nft_id` | [string](#string) |  |  |
 | `asset_class_id` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8536,6 +8737,8 @@ an existing registry entry.
 | `asset_class_id` | [string](#string) |  |  |
 | `registry_class_id` | [string](#string) |  |  |
 | `previous_registry_class_id` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8553,6 +8756,8 @@ EventRegistryClassCreated is emitted when a registry class is created.
 | `registry_class_id` | [string](#string) |  |  |
 | `asset_class_id` | [string](#string) |  |  |
 | `maintainer` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8571,6 +8776,8 @@ maintainer.
 | `registry_class_id` | [string](#string) |  |  |
 | `previous_maintainer` | [string](#string) |  |  |
 | `new_maintainer` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8587,6 +8794,8 @@ EventRegistryClassUpdated is emitted when a registry class's authorization rules
 | ----- | ---- | ----- | ----------- |
 | `registry_class_id` | [string](#string) |  |  |
 | `maintainer` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8604,6 +8813,8 @@ EventRoleChangeApplied is emitted when a pending role change accumulates enough 
 | `nft_id` | [string](#string) |  |  |
 | `asset_class_id` | [string](#string) |  |  |
 | `change_id` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8620,6 +8831,8 @@ EventRoleChangeApproved is emitted when a party records an approval for a pendin
 | ----- | ---- | ----- | ----------- |
 | `change_id` | [string](#string) |  |  |
 | `approver` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8637,6 +8850,8 @@ the maintainer of the entry's registry class.
 | ----- | ---- | ----- | ----------- |
 | `change_id` | [string](#string) |  |  |
 | `cancelled_by` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8670,6 +8885,8 @@ EventRoleChangeProposed is emitted when a pending role change is opened.
 | `asset_class_id` | [string](#string) |  |  |
 | `change_id` | [string](#string) |  |  |
 | `proposer` | [string](#string) |  |  |
+| `reason` | [string](#string) |  |  |
+| `memo` | [string](#string) |  |  |
 
 
 
@@ -8730,6 +8947,8 @@ for MsgSetRoles (including changes applied via the propose/approve accumulation 
 | `previous_addresses` | [string](#string) | repeated | previous_addresses are the addresses assigned to the role before this operation. |
 | `signers` | [RoleSigner](#provenance-registry-v1-RoleSigner) | repeated | signers describes the roles/addresses that authorized this change. |
 | `proposer` | [string](#string) |  | proposer is the address that initiated the role change. For a change applied via the propose/approve flow, it is the signer of the MsgProposeRoleChange that opened the pending change; for MsgGrantRole, MsgRevokeRole, and MsgSetRoles, it is the message signer. When the message is executed via authz, this is the granter (the account the change was made on behalf of), not the grantee that submitted the transaction. |
+| `reason` | [string](#string) |  | reason is the audit reason (plain reference or hash/checksum) associated with this role change. |
+| `memo` | [string](#string) |  | memo is the optional cross-reference memo (e.g. settlement tx reference) associated with this role change. |
 
 
 
@@ -9338,6 +9557,8 @@ and this record is removed.
 | `proposer` | [string](#string) |  | proposer is the address that opened the pending change. |
 | `approvals` | [string](#string) | repeated | approvals is the accumulated set of addresses that have approved this change. |
 | `expires_at` | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | expires_at is the block time after which this pending change is no longer valid. Zero value means no expiry. |
+| `reason` | [string](#string) |  | reason is the audit reason (plain reference or hash/checksum) attached to this pending change. |
+| `memo` | [string](#string) |  | memo is the optional cross-reference memo (e.g. settlement tx reference) attached to this pending change. |
 
 
 

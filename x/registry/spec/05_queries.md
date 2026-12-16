@@ -1,59 +1,53 @@
 # Registry Queries
 
-There are several queries for getting information about things in the registry module.
+There are several queries for inspecting registry entries, classes, pending role changes, module params, and dry-run role authorizations.
 
 ---
 <!-- TOC 2 2 -->
   - [GetRegistry](#getregistry)
   - [GetRegistries](#getregistries)
   - [HasRole](#hasrole)
+  - [PendingRoleChange](#pendingrolechange)
+  - [PendingRoleChanges](#pendingrolechanges)
+  - [RegistryClass](#registryclass)
+  - [RegistryClasses](#registryclasses)
+  - [Params](#params)
+  - [ValidateRoleChange](#validaterolechange)
 
 
 ## GetRegistry
 
-All roles and addresses associated with an NFT can be looked up using the `GetRegistry` query.
-
-### QueryGetRegistryRequest
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/query.proto#L35-L41
-
-See also: [RegistryKey](01_concepts.md#registrykey).
-
-### QueryGetRegistryResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/query.proto#L43-L49
-
-See also: [RegistryEntry](01_concepts.md#registryentry).
-
+Returns the `RegistryEntry` (roles and optional `registry_class_id`) for a single `(asset_class_id, nft_id)` key.
 
 ## GetRegistries
 
-All registries can be looked up using the `GetRegistries`.
-This query can be optionally restricted to only those with a given asset class id.
-
-This query is paginated.
-
-### QueryGetRegistriesRequest
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/query.proto#L51-L59
-
-### QueryGetRegistriesResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/query.proto#L61-L70
-
-See also: [RegistryEntry](01_concepts.md#registryentry).
-
+Returns all `RegistryEntry` records paginated, optionally filtered by `asset_class_id`.
 
 ## HasRole
 
-To check if a specific address has a certain role for an NFT, use the `HasRole` query.
+Checks whether a specific Bech32 `address` holds a given `RegistryRole` on a `(asset_class_id, nft_id)` key.
 
-### QueryHasRoleRequest
+## PendingRoleChange
 
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/query.proto#L72-L86
+Returns a single open `PendingRoleChange` by its deterministic SHA-256 `id`.
 
-See also: [RegistryKey](01_concepts.md#registrykey), [RegistryRole](01_concepts.md#registryrole).
+## PendingRoleChanges
 
-### QueryHasRoleResponse
+Returns open `PendingRoleChange` records paginated, optionally filtered to a single `RegistryKey` (using the `PendingRoleChangesByEntry` secondary index).
 
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/query.proto#L88-L94
+## RegistryClass
+
+Returns a single `RegistryClass` (its `asset_class_id`, `maintainer`, and `role_authorizations`) by `registry_class_id`.
+
+## RegistryClasses
+
+Returns all `RegistryClass` records paginated.
+
+## Params
+
+Returns the registry module's governance-managed `Params` (default role authorizations for classless entries and `pending_change_expiry`).
+
+## ValidateRoleChange
+
+Performs a read-only dry-run authorization evaluation of a desired-state `role_updates` batch against the supplied `approvers` without writing state.
+Returns `authorized: true` if every affected role's policy (and single-address invariant) is satisfied, or `authorized: false` with a detailed `error` listing every failed authorization path and signature requirement.

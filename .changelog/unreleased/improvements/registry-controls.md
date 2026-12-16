@@ -60,3 +60,20 @@
 * Emit `EventRoleUpdated` from `MsgRegistryBulkUpdate` for each role it changes or removes on an existing registry
   entry.
 * Prune at most 1,000 expired registry pending role changes per block; any remaining are pruned in later blocks.
+* Restrict the legacy `authority1`/`authority2` bypass in `MsgRegistryBulkUpdate` to entries without a registry class;
+  class-governed entries always enforce signer, class-change, and role-policy checks.
+* Deny roles omitted from a registry class's `role_authorizations` (fail closed instead of falling back to NFT-owner
+  authorization) across all mutation paths and initial seeding on `MsgRegisterNFT` and new-entry `MsgRegistryBulkUpdate`.
+* Set the default `pending_change_expiry` to 30 days (`720h`) and replace the one-per-NFT pending change limit with
+  per-role conflict checking so disjoint roles can have concurrent pending changes on the same NFT.
+* Add `reason` (max 512 bytes; plain reference or hash/checksum) and `memo` (max 256 bytes) to every `x/registry`
+  message, `PendingRoleChange`, and emitted event, enforcing a non-blank `reason` on all maintainer-privileged
+  operations.
+* Add on-chain batch role-update messages (`MsgBatchSetRoles`, `MsgBatchProposeRoleChange`, `MsgBatchApproveRoleChange`)
+  and CLI commands (`batch-set-roles`, `batch-propose-role-change`, `batch-approve-role-change`), plus `--reason` and
+  `--memo` flags across all registry tx commands.
+* Update the example participant registry class (`example_registry_class.json`) with co-signed foreclosure, co-signed
+  servicer/sub-servicer recovery, co-signed controller/lien-owner/secured-party recovery, and the
+  `[Controller, Lien Owner, NFT_ROLE_NFT_OWNER]` waterfall for `Servicer`, `Sub-servicer`, and `Pledgee`.
+* Add `types.DefaultMsgFees()` providing a temporary low `musd` flat-fee schedule for the new registry messages during
+  migration and backfill, and refresh the `x/registry` specification documentation.

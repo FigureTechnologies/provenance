@@ -37138,6 +37138,16 @@ paths:
                       change is no longer valid.
 
                       Zero value means no expiry.
+                  reason:
+                    type: string
+                    description: >-
+                      reason is the audit reason (plain reference or
+                      hash/checksum) attached to this pending change.
+                  memo:
+                    type: string
+                    description: >-
+                      memo is the optional cross-reference memo (e.g. settlement
+                      tx reference) attached to this pending change.
             description: >-
               QueryPendingRoleChangeResponse is the response type for the
               Query/PendingRoleChange RPC method.
@@ -37281,6 +37291,17 @@ paths:
                         change is no longer valid.
 
                         Zero value means no expiry.
+                    reason:
+                      type: string
+                      description: >-
+                        reason is the audit reason (plain reference or
+                        hash/checksum) attached to this pending change.
+                    memo:
+                      type: string
+                      description: >-
+                        memo is the optional cross-reference memo (e.g.
+                        settlement tx reference) attached to this pending
+                        change.
                   description: >-
                     PendingRoleChange is a role change awaiting the approvals
                     required by the affected roles'
@@ -99744,6 +99765,16 @@ definitions:
           longer valid.
 
           Zero value means no expiry.
+      reason:
+        type: string
+        description: >-
+          reason is the audit reason (plain reference or hash/checksum) attached
+          to this pending change.
+      memo:
+        type: string
+        description: >-
+          memo is the optional cross-reference memo (e.g. settlement tx
+          reference) attached to this pending change.
     description: >-
       PendingRoleChange is a role change awaiting the approvals required by the
       affected roles'
@@ -100329,6 +100360,16 @@ definitions:
               longer valid.
 
               Zero value means no expiry.
+          reason:
+            type: string
+            description: >-
+              reason is the audit reason (plain reference or hash/checksum)
+              attached to this pending change.
+          memo:
+            type: string
+            description: >-
+              memo is the optional cross-reference memo (e.g. settlement tx
+              reference) attached to this pending change.
     description: >-
       QueryPendingRoleChangeResponse is the response type for the
       Query/PendingRoleChange RPC method.
@@ -100426,6 +100467,16 @@ definitions:
                 no longer valid.
 
                 Zero value means no expiry.
+            reason:
+              type: string
+              description: >-
+                reason is the audit reason (plain reference or hash/checksum)
+                attached to this pending change.
+            memo:
+              type: string
+              description: >-
+                memo is the optional cross-reference memo (e.g. settlement tx
+                reference) attached to this pending change.
           description: >-
             PendingRoleChange is a role change awaiting the approvals required
             by the affected roles'
@@ -102075,6 +102126,127 @@ definitions:
        - SIGNATURE_TYPE_REQUIRED_ANY_IF_SET: SIGNATURE_TYPE_REQUIRED_ANY_IF_SET requires a signature from AT LEAST ONE of the listed roles,
       but only if any of them exist. Skips the entire requirement if none of the
       roles are set.
+  provenance.registry.v1.BatchApproveRoleChangeResult:
+    type: object
+    properties:
+      change_id:
+        type: string
+        description: change_id is the identifier of the pending change.
+      applied:
+        type: boolean
+        description: >-
+          applied is true if this approval satisfied the policy and the change
+          was applied.
+      expired:
+        type: boolean
+        description: >-
+          expired is true if the pending change had expired and was removed
+          without applying.
+    description: >-
+      BatchApproveRoleChangeResult reports the outcome for a single change id in
+      MsgBatchApproveRoleChange.
+  provenance.registry.v1.BatchProposeRoleChangeResult:
+    type: object
+    properties:
+      key:
+        description: key identifies the registry entry for this result.
+        type: object
+        properties:
+          nft_id:
+            type: string
+            description: >-
+              Identifier for the nft that this ledger is linked to.
+
+              This could be a `x/metadata` scope id or an `x/nft` nft id.
+
+              In order to create a ledger for an NFT, the NFT class must be
+              registered in the ledger module as a LedgerClass.
+          asset_class_id:
+            type: string
+            description: >-
+              asset_class_id is the Scope Specification ID or NFT Class ID.
+
+              This identifies the class or specification that the NFT belongs
+              to.
+
+              If it is a Scope Specification, the address is used,
+              e.g."scopespec1qnwg86nsatx5pl56muw0v9ytlz3qu3jx6m".
+
+              Otherwise, it is the NFT Class ID, e.g. "heloc-loan-class".
+      change_id:
+        type: string
+        description: change_id is the deterministic identifier of the pending change.
+      applied:
+        type: boolean
+        description: >-
+          applied is true if the proposal alone satisfied the policy and the
+          change was applied.
+    description: >-
+      BatchProposeRoleChangeResult reports the outcome for a single item in
+      MsgBatchProposeRoleChange.
+  provenance.registry.v1.BatchRoleUpdateItem:
+    type: object
+    properties:
+      key:
+        description: key identifies the registry entry to update.
+        type: object
+        properties:
+          nft_id:
+            type: string
+            description: >-
+              Identifier for the nft that this ledger is linked to.
+
+              This could be a `x/metadata` scope id or an `x/nft` nft id.
+
+              In order to create a ledger for an NFT, the NFT class must be
+              registered in the ledger module as a LedgerClass.
+          asset_class_id:
+            type: string
+            description: >-
+              asset_class_id is the Scope Specification ID or NFT Class ID.
+
+              This identifies the class or specification that the NFT belongs
+              to.
+
+              If it is a Scope Specification, the address is used,
+              e.g."scopespec1qnwg86nsatx5pl56muw0v9ytlz3qu3jx6m".
+
+              Otherwise, it is the NFT Class ID, e.g. "heloc-loan-class".
+      role_updates:
+        type: array
+        items:
+          type: object
+          properties:
+            role:
+              description: role is the role to update.
+              type: string
+              enum:
+                - REGISTRY_ROLE_UNSPECIFIED
+                - REGISTRY_ROLE_SERVICER
+                - REGISTRY_ROLE_SUBSERVICER
+                - REGISTRY_ROLE_CONTROLLER
+                - REGISTRY_ROLE_CUSTODIAN
+                - REGISTRY_ROLE_BORROWER
+                - REGISTRY_ROLE_ORIGINATOR
+                - REGISTRY_ROLE_LIEN_OWNER
+                - REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN
+                - REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE
+                - REGISTRY_ROLE_PLEDGEE
+              default: REGISTRY_ROLE_UNSPECIFIED
+            addresses:
+              type: array
+              items:
+                type: string
+              description: |-
+                addresses is the desired set of addresses for this role.
+                An empty list means the role should be cleared entirely.
+          description: RoleUpdate specifies the desired set of addresses for a single role.
+        description: >-
+          role_updates contains the desired state for each role to update on
+          this entry.
+    description: >-
+      BatchRoleUpdateItem pairs a registry entry key with the desired-state role
+      updates for that entry.
   provenance.registry.v1.MsgApproveRoleChangeResponse:
     type: object
     properties:
@@ -102096,6 +102268,86 @@ definitions:
     description: >-
       MsgAssociateRegistryClassResponse defines the response for
       AssociateRegistryClass.
+  provenance.registry.v1.MsgBatchApproveRoleChangeResponse:
+    type: object
+    properties:
+      results:
+        type: array
+        items:
+          type: object
+          properties:
+            change_id:
+              type: string
+              description: change_id is the identifier of the pending change.
+            applied:
+              type: boolean
+              description: >-
+                applied is true if this approval satisfied the policy and the
+                change was applied.
+            expired:
+              type: boolean
+              description: >-
+                expired is true if the pending change had expired and was
+                removed without applying.
+          description: >-
+            BatchApproveRoleChangeResult reports the outcome for a single change
+            id in MsgBatchApproveRoleChange.
+        description: results contains one entry per input change_id, in the same order.
+    description: >-
+      MsgBatchApproveRoleChangeResponse defines the response for
+      BatchApproveRoleChange.
+  provenance.registry.v1.MsgBatchProposeRoleChangeResponse:
+    type: object
+    properties:
+      results:
+        type: array
+        items:
+          type: object
+          properties:
+            key:
+              description: key identifies the registry entry for this result.
+              type: object
+              properties:
+                nft_id:
+                  type: string
+                  description: >-
+                    Identifier for the nft that this ledger is linked to.
+
+                    This could be a `x/metadata` scope id or an `x/nft` nft id.
+
+                    In order to create a ledger for an NFT, the NFT class must
+                    be registered in the ledger module as a LedgerClass.
+                asset_class_id:
+                  type: string
+                  description: >-
+                    asset_class_id is the Scope Specification ID or NFT Class
+                    ID.
+
+                    This identifies the class or specification that the NFT
+                    belongs to.
+
+                    If it is a Scope Specification, the address is used,
+                    e.g."scopespec1qnwg86nsatx5pl56muw0v9ytlz3qu3jx6m".
+
+                    Otherwise, it is the NFT Class ID, e.g. "heloc-loan-class".
+            change_id:
+              type: string
+              description: change_id is the deterministic identifier of the pending change.
+            applied:
+              type: boolean
+              description: >-
+                applied is true if the proposal alone satisfied the policy and
+                the change was applied.
+          description: >-
+            BatchProposeRoleChangeResult reports the outcome for a single item
+            in MsgBatchProposeRoleChange.
+        description: results contains one entry per input item, in the same order.
+    description: >-
+      MsgBatchProposeRoleChangeResponse defines the response for
+      BatchProposeRoleChange.
+  provenance.registry.v1.MsgBatchSetRolesResponse:
+    type: object
+    description: MsgBatchSetRolesResponse defines the response for BatchSetRoles.
   provenance.registry.v1.MsgCancelRoleChangeResponse:
     type: object
     description: MsgCancelRoleChangeResponse defines the response for CancelRoleChange.

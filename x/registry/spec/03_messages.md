@@ -1,10 +1,13 @@
 # Registry Messages
 
-The `x/registry` module has several `Msg` endpoints.
+The `x/registry` module provides `Msg` endpoints for creating, managing, and governing registry entries, registry classes, pending multi-party role changes, and batch role updates.
+Every message accepts an audit `reason` (max 512 bytes; plain reference or hash/checksum) and an optional cross-reference `memo` (max 256 bytes, e.g., to link async updates to a settlement transaction).
+A non-blank `reason` is required on every maintainer-privileged operation.
 
 ---
 <!-- TOC 2 2 -->
   - [RegisterNFT](#registernft)
+  - [Role authorization](#role-authorization)
   - [GrantRole](#grantrole)
   - [RevokeRole](#revokerole)
   - [UnregisterNFT](#unregisternft)
@@ -13,6 +16,9 @@ The `x/registry` module has several `Msg` endpoints.
   - [ProposeRoleChange](#proposerolechange)
   - [ApproveRoleChange](#approverolechange)
   - [CancelRoleChange](#cancelrolechange)
+  - [BatchSetRoles](#batchsetroles)
+  - [BatchProposeRoleChange](#batchproposerolechange)
+  - [BatchApproveRoleChange](#batchapproverolechange)
   - [CreateRegistryClass](#createregistryclass)
   - [UpdateRegistryClassRoleAuthorization](#updateregistryclassroleauthorization)
   - [AssociateRegistryClass](#associateregistryclass)
@@ -29,266 +35,144 @@ It is expected to fail if:
 * The NFT does not exist.
 * The NFT is a Provenance Metadata Scope, and the `asset_class_id` is not the scope's specification id.
 * The NFT already has a registry.
-* The NFT is a Provenance Metadata Scope, and the `signer` is neither the scope's value owner nor one of its
-  required (non-optional) data owners. Any party role is accepted.
+* The NFT is a Provenance Metadata Scope, and the `signer` is neither the scope's value owner nor one of its required (non-optional) data owners.
 * The NFT is not a Provenance Metadata Scope, and the `signer` is not the owner of the NFT.
+* A `registry_class_id` is specified and any seeded role is omitted from that class's `role_authorizations`.
 * A role would have more than one address while the entry's authorization policies read it with `ASSIGNMENT_CURRENT` (see [Single-address roles](#single-address-roles)).
 * The msg is invalid.
 
 ### Single-address roles
 
-`ASSIGNMENT_CURRENT` resolves exactly one address, so a policy that reads a role with it fails if the role
-has more than one address. Any change that would leave a role with more than one address, while the policies
-that apply to the entry (its registry class's, or the module params' if it has none) read that role with
-`ASSIGNMENT_CURRENT`, is rejected. This applies to `MsgRegisterNFT`, `MsgGrantRole`, `MsgSetRoles`,
-`MsgProposeRoleChange`, `MsgApproveRoleChange`, `MsgAssociateRegistryClass`, and `MsgRegistryBulkUpdate`,
-including bulk updates by the authority addresses.
-
-Changing a registry class's policies or the module params does not check existing entries. That is how an entry
-already holding several addresses in such a role can be recovered.
-
-### MsgRegisterNFT
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L39-L55
-
-See also: [RegistryKey](01_concepts.md#registrykey), [RolesEntry](01_concepts.md#rolesentry).
-
-### MsgRegisterNFTResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L57-L59
+`ASSIGNMENT_CURRENT` resolves exactly one address, so a policy that reads a role with it fails if the role has more than one address.
+Any change that would leave a role with more than one address, while the policies that apply to the entry read that role with `ASSIGNMENT_CURRENT`, is rejected across all write paths.
+Changing a registry class's policies or module params does not check existing entries, allowing recovery of entries already holding multiple addresses.
 
 
 ## Role authorization
 
-A role change on a registry entry is authorized by the policy for that role.
-The policy comes from the entry's registry class if it has one, or from the module params otherwise.
-A role with no policy falls back to requiring the NFT owner.
+A role change on a registry entry is authorized by the policy for that role:
+* If `entry.registry_class_id` is set, the policy comes from that `RegistryClass`.
+  Roles omitted from the class's `role_authorizations` are **denied** (fail closed; no NFT-owner fallback).
+* If `entry.registry_class_id` is empty, the policy comes from governance-managed module `Params`, falling back to the NFT owner for any role with no policy in `Params`.
 
-`MsgGrantRole`, `MsgRevokeRole`, and `MsgSetRoles` must be authorized by their `signer` alone.
-Changes that need several parties to approve go through `MsgProposeRoleChange` and `MsgApproveRoleChange`.
+`MsgGrantRole`, `MsgRevokeRole`, `MsgSetRoles`, and `MsgBatchSetRoles` must be authorized by their `signer` alone.
+Multi-party changes use `MsgProposeRoleChange` / `MsgApproveRoleChange` (or `MsgBatchProposeRoleChange` / `MsgBatchApproveRoleChange`).
+Whenever a role change is authorized through a path containing `REGISTRY_CLASS_ROLE_MAINTAINER`, a non-blank `reason` is required.
 
 
 ## GrantRole
 
-After the registry has been created for an NFT, roles can be added using a `MsgGrantRole`.
-
-It is expected to fail if:
-* The NFT does not yet have a registry.
-* The `signer` alone does not satisfy the role's authorization (see [Role authorization](#role-authorization)).
-* A provided address already has the provided role.
-* The role would have more than one address while it must have only one (see [Single-address roles](#single-address-roles)).
-* The msg is invalid.
-
-### MsgGrantRole
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L61-L81
-
-See also: [RegistryKey](01_concepts.md#registrykey), [RegistryRole](01_concepts.md#registryrole).
-
-### MsgGrantRoleResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L83-L85
+Adds addresses to an existing role on a registered NFT.
+Fails if the entry does not exist, the `signer` alone does not satisfy the role's authorization, a `REGISTRY_CLASS_ROLE_MAINTAINER` path is used with a blank `reason`, an address already holds the role, or a single-address invariant is violated.
 
 
 ## RevokeRole
 
-After the registry has been created for an NFT, roles can be removed using a `MsgRevokeRole`.
-
-It is expected to fail if:
-* The NFT does not yet have a registry.
-* The `signer` alone does not satisfy the role's authorization (see [Role authorization](#role-authorization)).
-* A provided address does not have the provided role.
-* The msg is invalid.
-
-### MsgRevokeRole
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L87-L107
-
-See also: [RegistryKey](01_concepts.md#registrykey), [RegistryRole](01_concepts.md#registryrole).
-
-### MsgRevokeRoleResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L109-L111
+Removes addresses from an existing role on a registered NFT.
+Fails if the entry does not exist, the `signer` alone does not satisfy the role's authorization, a `REGISTRY_CLASS_ROLE_MAINTAINER` path is used with a blank `reason`, or an address does not hold the role.
 
 
 ## UnregisterNFT
 
-A registry can be deleted using a `MsgUnregisterNFT`.
+Deletes the entire registry entry (and any open pending role changes) for a key.
 
 It is expected to fail if:
 * The NFT does not yet have a registry.
-* The registry entry has a registry class, and the `signer` is not that class's maintainer.
-* The registry entry has no registry class, and the `signer` could not register the NFT (see
-  [RegisterNFT](#registernft)). A `CONTROLLER` on the entry does not matter.
+* The entry has a registry class, and the `signer` is not that class's maintainer or `reason` is blank.
+* The entry has no registry class, and the `signer` could not register the NFT (see [RegisterNFT](#registernft)).
 * The msg is invalid.
-
-### MsgUnregisterNFT
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L113-L125
-
-See also: [RegistryKey](01_concepts.md#registrykey).
-
-### MsgUnregisterNFTResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L127-L129
 
 
 ## RegistryBulkUpdate
 
-Multiple registries can be created or updated at once using a `MsgRegistryBulkUpdate`.
-This action will overwrite any existing registry entry to the one provided.
+Creates or overwrites multiple registry entries in one message.
 
 It is expected to fail if:
-* An entry is new, and the `signer` could not register it with a `MsgRegisterNFT` (see [RegisterNFT](#registernft)).
+* An entry is new, and the `signer` could not register it with `MsgRegisterNFT` (or seeds a role omitted from the entry's registry class).
 * An entry already exists, and the `signer` is not the owner of the NFT.
-* An entry already exists, and the `signer` alone does not satisfy the authorization for a role it changes or removes (see [Role authorization](#role-authorization)). Roles whose addresses are unchanged need no authorization. This doesn't apply to the authority addresses.
-* An entry is for a Provenance Metadata Scope whose specification id is not its `asset_class_id`, and the entry
-  is new or is being given a registry class it doesn't already have.
-* An existing entry's registry class would be changed or removed, and the `signer` is not that class's maintainer.
-  This doesn't apply to the authority addresses.
-* An entry would have more than one address in a role that must have only one (see [Single-address roles](#single-address-roles)).
-* The msg is invalid.
-
-### MsgRegistryBulkUpdate
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L131-L143
-
-See also: [RegistryEntry](01_concepts.md#registryentry).
-
-### MsgRegistryBulkUpdateResponse
-
-+++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/tx.proto#L145-L147
+* An entry already exists, and the `signer` alone does not satisfy the authorization for a role it changes or removes (unchanged roles need no authorization; roles omitted from a registry class are denied; maintainer-authorized changes require a non-blank `reason`).
+* An existing entry's registry class would be changed or removed, and the `signer` is not that class's maintainer or `reason` is blank.
+* An entry is for a Provenance Metadata Scope whose specification id does not match `asset_class_id` (when new or when assigning a registry class).
+* The legacy hardcoded authority addresses (`authority1` / `authority2`) bypass authorization **only** when neither the existing entry nor the incoming entry has a `registry_class_id`.
+* An entry violates a single-address role invariant or the msg is invalid.
 
 
 ## SetRoles
 
-The complete address lists of one or more roles can be set at once using a `MsgSetRoles`. An empty address list
-clears the role.
-
-It is expected to fail if:
-* The NFT does not yet have a registry.
-* The `signer` alone does not satisfy the authorization for every role in the msg (see
-  [Role authorization](#role-authorization)).
-* A role would have more than one address while it must have only one (see [Single-address roles](#single-address-roles)).
-* The msg is invalid, including a role that appears more than once.
+Atomically sets the desired address list for one or more roles on a registry entry (empty list clears the role).
+Fails if the entry does not exist, the `signer` alone does not satisfy every affected role's policy, a maintainer path is used with a blank `reason`, or a single-address invariant is violated.
 
 
 ## ProposeRoleChange
 
-A change to one or more roles that needs several parties to approve is opened with a `MsgProposeRoleChange`. The
-proposal is the `signer`'s approval. The change is applied as soon as the approvals satisfy the authorization for
-every role in it, and otherwise stays pending until it is approved, cancelled, or expires. An entry can have at most
-one pending change.
-
-It is expected to fail if:
-* The NFT does not yet have a registry.
-* The entry already has a different pending change.
-* The `signer` is not a party whose approval any affected role's authorization could use.
-* No set of approvals could ever authorize the change, or it would leave more than one address in a role that must
-  have only one (see [Single-address roles](#single-address-roles)).
-* The msg is invalid.
+Opens (or co-approves) a `PendingRoleChange` for one or more roles.
+Applies immediately if the accumulated approvals satisfy every affected role's policy; otherwise persists with `expires_at = block_time + params.pending_change_expiry` (default 30 days / `720h`).
+Concurrent pending changes on the same NFT are allowed when their affected roles are disjoint; any overlapping target role is rejected.
+If the signer is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER`, a non-blank `reason` is required upfront.
 
 
 ## ApproveRoleChange
 
-A pending role change is approved with a `MsgApproveRoleChange`, which applies it once the approvals satisfy every
-affected role's authorization. An approval from a party whose approval no affected role could use is ignored. If the
-change has expired, it is removed instead, and the response reports that it expired.
-
-It is expected to fail if:
-* The pending change does not exist.
-* The entry has changed since the proposal so that the change can no longer be applied. Cancel it and propose a new
-  one.
-* The msg is invalid.
+Records a single-signer approval on an existing `PendingRoleChange` and applies it atomically once every affected role's policy is satisfied.
+If the change has expired, removes it and reports `expired: true` without error.
+If the approver is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER` (or the change applies through a maintainer path), a non-blank `reason` is required.
 
 
 ## CancelRoleChange
 
-A pending role change is cancelled with a `MsgCancelRoleChange`.
+Cancels an open `PendingRoleChange`.
+Allowed for the original proposer (optional `reason`) or the entry's registry class maintainer (requires non-blank `reason`).
 
-It is expected to fail if:
-* The pending change does not exist.
-* The `signer` is neither the change's proposer nor the maintainer of the entry's registry class.
-* The msg is invalid.
+
+## BatchSetRoles
+
+Atomically executes up to 100 `BatchRoleUpdateItem` entries using the exact authorization, `reason`, `memo`, and event semantics of `MsgSetRoles`.
+All items succeed or the entire message fails.
+Charges one `MsgBatchSetRoles` flat fee plus one `MsgSetRoles` fee per additional item.
+
+
+## BatchProposeRoleChange
+
+Atomically proposes up to 100 `BatchRoleUpdateItem` entries using the exact semantics of `MsgProposeRoleChange`, returning a `BatchProposeRoleChangeResult` (`key`, `change_id`, `applied`) per item.
+Charges one `MsgBatchProposeRoleChange` flat fee plus one `MsgProposeRoleChange` fee per additional item.
+
+
+## BatchApproveRoleChange
+
+Atomically approves up to 100 unique `change_ids` using the exact semantics of `MsgApproveRoleChange`, returning a `BatchApproveRoleChangeResult` (`change_id`, `applied`, `expired`) per item.
+Charges one `MsgBatchApproveRoleChange` flat fee plus one `MsgApproveRoleChange` fee per additional item.
 
 
 ## CreateRegistryClass
 
-A registry class, which defines the role authorization policies for the entries that use it, is created with a
-`MsgCreateRegistryClass`. Anyone can create a class for any asset class; it only governs the entries that are
-registered under it or associated with it.
-
-It is expected to fail if:
-* A registry class with the same id already exists.
-* The `signer` is not the `maintainer`.
-* The role authorization policies are invalid, for example a `registry_role` used with a `NEW*` assignment in the
-  policy for a different role, or a policy that is too large.
-* The msg is invalid.
+Creates a new `RegistryClass` defining asset-class-level `role_authorizations`.
+The `signer` must match `maintainer`, `registry_class_id` must be unique, and policies must satisfy all structural and size limits (max 25 policies, 10 paths, 10 requirements, 10 selectors, 10 priority entries, 256-char descriptions, 8192 encoded bytes).
 
 
 ## UpdateRegistryClassRoleAuthorization
 
-A registry class's role authorization policies are replaced with a `MsgUpdateRegistryClassRoleAuthorization`.
-Existing entries are not checked against the new policies.
-
-It is expected to fail if:
-* The registry class does not exist.
-* The `signer` is not the class's maintainer.
-* The role authorization policies are invalid.
-* The msg is invalid.
+Replaces an existing registry class's `role_authorizations`.
+Only the current `maintainer` may sign, and a non-blank `reason` is required.
 
 
 ## AssociateRegistryClass
 
-A registry class is associated with an existing registry entry, without changing its roles, using a
-`MsgAssociateRegistryClass`. An entry without a registry class can be associated by the same parties that can
-register it with a `MsgRegisterNFT`, so the value owner or any required data owner of a scope can move a legacy
-entry onto a class that they maintain. Associating a class replaces the module params as the source of the entry's
-policies, and makes the class maintainer the only party that can unregister the entry.
-
-It is expected to fail if:
-* The NFT does not yet have a registry.
-* The entry has a different registry class, and the `signer` is not that class's maintainer.
-* The entry has no registry class, and the `signer` could not register the NFT (see [RegisterNFT](#registernft)).
-* The registry class does not exist or is for a different asset class.
-* The NFT is a Provenance Metadata Scope, and the entry's `asset_class_id` is not the scope's specification id.
-* The entry has more than one address in a role that the class's policies require to have only one (see
-  [Single-address roles](#single-address-roles)).
-* The msg is invalid.
+Associates a `RegistryClass` with an existing registry entry without changing its roles.
+Replacing an entry's existing registry class requires that class's maintainer and a non-blank `reason`.
+Associating a class with a classless entry requires a signer eligible to register the NFT (optional `reason`).
 
 
 ## UpdateRegistryClassMaintainer
 
-A registry class can be transferred to a new maintainer using a `MsgUpdateRegistryClassMaintainer`.
-The `signer` must be the current maintainer. The `new_maintainer` does not sign, so make sure it is an address
-that can sign for the class.
-
-It is expected to fail if:
-* The registry class does not exist.
-* The `signer` is not the class's maintainer.
-* The `new_maintainer` is the current maintainer.
-* The msg is invalid.
+Transfers a registry class to a new maintainer.
+Only the current maintainer may sign, `new_maintainer` must differ from the current maintainer, and a non-blank `reason` is required.
 
 
 ## GovUpdateRegistryClassMaintainer
 
-A registry class can be transferred to a new maintainer by governance using a
-`MsgGovUpdateRegistryClassMaintainer`, without the current maintainer's signature. This allows a class to be
-recovered when its maintainer's key is lost or compromised.
-
-It is expected to fail if:
-* The `authority` is not the governance module account address.
-* The registry class does not exist.
-* The `new_maintainer` is the current maintainer.
-* The msg is invalid.
+Governance proposal endpoint to rotate a registry class's maintainer without the current maintainer's signature.
 
 
 ## UpdateParams
 
-The module params, including the default role authorization policies for entries without a registry class, are
-updated by governance with a `MsgUpdateParams`. Existing entries are not checked against the new policies.
-
-It is expected to fail if:
-* The `authority` is not the governance module account address.
-* The params are invalid.
-* The msg is invalid.
+Governance proposal endpoint to update the module's `Params` (default role authorizations for classless entries and `pending_change_expiry`).
