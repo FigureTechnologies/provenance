@@ -2,14 +2,21 @@ package types
 
 import (
 	"errors"
+	"time"
 )
+
+// DefaultPendingChangeExpiry is the default lifetime for pending role changes (30 days / 1 month).
+const DefaultPendingChangeExpiry = 30 * 24 * time.Hour
 
 // DefaultParams returns the default registry module parameters. By default the module defines no
 // role authorization policies, which preserves the original chain behavior: every role change
-// falls back to legacy NFT-owner authorization. Governance can install policies via
+// falls back to legacy NFT-owner authorization, and pending role changes expire after
+// DefaultPendingChangeExpiry (30 days). Governance can install policies or adjust the expiry via
 // MsgUpdateParams, and registry-class maintainers can define per-asset-class policies.
 func DefaultParams() Params {
-	return Params{}
+	return Params{
+		PendingChangeExpiry: DefaultPendingChangeExpiry,
+	}
 }
 
 // Validate validates the Params.

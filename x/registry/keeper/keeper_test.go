@@ -1076,12 +1076,12 @@ func (s *KeeperTestSuite) TestProposeRoleChange_LimitOnePerNFT() {
 	require.NoError(err)
 	require.False(applied)
 
-	// Second proposal with different role updates must be rejected while the first is pending.
+	// Second proposal targeting the same role must be rejected while the first is pending.
 	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
 	})
 	require.Error(err, "second conflicting proposal should be rejected")
-	require.Contains(err.Error(), "pending role change already exists")
+	require.Contains(err.Error(), "already targets role CONTROLLER for this NFT")
 
 	// Re-proposing the same role updates (same ID) is allowed — it acts as a co-approval.
 	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user2, key, []types.RoleUpdate{

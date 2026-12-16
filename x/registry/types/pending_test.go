@@ -109,6 +109,12 @@ func TestGenesisState_Validate_PendingRoleChanges(t *testing.T) {
 		change.Id = types.NewPendingRoleChangeID(key, change.RoleUpdates)
 		return change
 	}
+	overlappingChange := func(key *types.RegistryKey) types.PendingRoleChange {
+		change := validPendingRoleChange(key)
+		change.RoleUpdates = []types.RoleUpdate{{Role: change.RoleUpdates[0].Role, Addresses: []string{entryAddr}}}
+		change.Id = types.NewPendingRoleChangeID(key, change.RoleUpdates)
+		return change
+	}
 
 	tests := []struct {
 		name    string
@@ -151,12 +157,19 @@ func TestGenesisState_Validate_PendingRoleChanges(t *testing.T) {
 			expErr: "references unknown registry entry",
 		},
 		{
-			name: "two pending changes for one entry",
+			name: "two pending changes for one entry targeting disjoint roles are valid",
 			genesis: types.GenesisState{
 				Entries:            []types.RegistryEntry{entry(key1)},
 				PendingRoleChanges: []types.PendingRoleChange{validPendingRoleChange(key1), secondChange(key1)},
 			},
-			expErr: "at most one is allowed",
+		},
+		{
+			name: "two pending changes for one entry targeting the same role",
+			genesis: types.GenesisState{
+				Entries:            []types.RegistryEntry{entry(key1)},
+				PendingRoleChanges: []types.PendingRoleChange{validPendingRoleChange(key1), overlappingChange(key1)},
+			},
+			expErr: "at most one per role is allowed",
 		},
 	}
 

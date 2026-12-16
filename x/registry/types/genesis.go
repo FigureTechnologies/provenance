@@ -59,8 +59,9 @@ func (m *GenesisState) Validate() error {
 }
 
 // validatePendingRoleChanges validates the genesis pending role changes. Each change must be valid,
-// change ids must be unique, each change must target a registry entry in this genesis, and there may
-// be at most one pending change per registry entry (matching the limit enforced at runtime).
+// change ids must be unique, each change must target a registry entry in this genesis, and no two
+// pending changes for the same registry entry may target the same role (matching the per-role
+// conflict check enforced at runtime).
 func (m *GenesisState) validatePendingRoleChanges() error {
 	entryKeys := make(map[string]bool, len(m.Entries))
 	for _, entry := range m.Entries {
@@ -68,7 +69,7 @@ func (m *GenesisState) validatePendingRoleChanges() error {
 	}
 
 	seenIDs := make(map[string]bool, len(m.PendingRoleChanges))
-	keysWithChange := make(map[string]string, len(m.PendingRoleChanges))
+	entryRoleOwner := make(map[string]map[RegistryRole]string, len(m.PendingRoleChanges))
 	for _, change := range m.PendingRoleChanges {
 		if err := change.Validate(); err != nil {
 			return fmt.Errorf("pending role change %q: %w", change.Id, err)
@@ -82,10 +83,18 @@ func (m *GenesisState) validatePendingRoleChanges() error {
 		if !entryKeys[key] {
 			return fmt.Errorf("pending role change %q references unknown registry entry %q", change.Id, key)
 		}
-		if otherID, ok := keysWithChange[key]; ok {
-			return fmt.Errorf("pending role changes %q and %q both target registry entry %q; at most one is allowed", otherID, change.Id, key)
+		rolesForEntry := entryRoleOwner[key]
+		if rolesForEntry == nil {
+			rolesForEntry = make(map[RegistryRole]string, len(change.RoleUpdates))
+			entryRoleOwner[key] = rolesForEntry
 		}
-		keysWithChange[key] = change.Id
+		for _, u := range change.RoleUpdates {
+			if otherID, ok := rolesForEntry[u.Role]; ok {
+				return fmt.Errorf("pending role changes %q and %q both target role %s on registry entry %q; at most one per role is allowed",
+					otherID, change.Id, u.Role.ShortString(), key)
+			}
+			rolesForEntry[u.Role] = change.Id
+		}
 	}
 	return nil
 }

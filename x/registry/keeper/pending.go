@@ -257,13 +257,17 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 	}
 
 	if change == nil {
-		// Reject if there's already a different pending change for this key. Limiting to one
-		// pending change per NFT prevents conflicting proposals from accumulating; the existing
-		// change must be cancelled or applied first. Expired changes that have not been pruned yet
-		// are removed here so they don't block new proposals.
+		// Reject if there's already an unexpired pending change for this key targeting any of the
+		// same roles. Disjoint roles may have concurrent pending changes on the same NFT so, for
+		// example, an open servicer proposal cannot block a controller transfer. Expired changes
+		// that have not been pruned yet are removed here so they don't block new proposals.
 		existing, _, err := k.GetPendingRoleChanges(ctx, nil, key)
 		if err != nil {
 			return "", false, err
+		}
+		targetRoles := make(map[types.RegistryRole]bool, len(roleUpdates))
+		for _, u := range roleUpdates {
+			targetRoles[u.Role] = true
 		}
 		for _, ex := range existing {
 			if ex.IsExpired(blockTime) {
@@ -272,8 +276,13 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 				}
 				continue
 			}
-			return "", false, types.NewErrCodeInvalidField("role_updates",
-				"a pending role change already exists for this NFT; cancel or apply the existing change first")
+			for _, eu := range ex.RoleUpdates {
+				if targetRoles[eu.Role] {
+					return "", false, types.NewErrCodeInvalidField("role_updates",
+						"a pending role change (%s) already targets role %s for this NFT; cancel or apply the existing change first",
+						ex.Id, eu.Role.ShortString())
+				}
+			}
 		}
 
 		newChange := &types.PendingRoleChange{

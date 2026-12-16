@@ -262,3 +262,96 @@ func (s *KeeperTestSuite) TestClassOmittedRolesDeniedAcrossAllPaths() {
 		return err
 	}))
 }
+
+// TestPendingRoleChange_DefaultExpiryAndPerRoleConflict verifies that:
+//  1. DefaultParams sets a 30-day (720h) pending-change expiry, and new pending changes inherit it.
+//  2. Concurrent pending changes on the same NFT are allowed when they target disjoint roles, and
+//     rejected when any target role overlaps.
+func (s *KeeperTestSuite) TestPendingRoleChange_DefaultExpiryAndPerRoleConflict() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	// Default params must configure the 30-day (720h) pending change expiry.
+	params := s.app.RegistryKeeper.GetParams(s.ctx)
+	require.Equal(types.DefaultPendingChangeExpiry, params.PendingChangeExpiry)
+
+	controllerAuth := types.ControllerRoleAuthorizations()[0]
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "concurrent-class",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      genAddr(),
+		RoleAuthorizations: []types.RoleAuthorization{
+			controllerAuth,
+			servicerTransferPolicy(),
+		},
+	}))
+
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	controller, servicer, newController, newServicer := s.user1, s.user2, genAddr(), genAddr()
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{servicer}},
+	}, "concurrent-class"))
+
+	// Open proposal #1 for SERVICER (requires controller + current servicer + new servicer).
+	resp1, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer:      servicer,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{newServicer}}},
+	})
+	require.NoError(err)
+	require.False(resp1.Applied)
+
+	// Verify 30-day expiry was assigned from DefaultParams.
+	stored1, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, resp1.ChangeId)
+	require.NoError(err)
+	require.NotNil(stored1)
+	require.Equal(s.ctx.BlockTime().Add(types.DefaultPendingChangeExpiry), stored1.ExpiresAt)
+
+	// Open proposal #2 for CONTROLLER (disjoint role) on the same NFT: MUST SUCCEED.
+	resp2, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer:      controller,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{newController}}},
+	})
+	require.NoError(err, "disjoint-role pending change on the same NFT must succeed")
+	require.False(resp2.Applied)
+
+	// A third proposal overlapping CONTROLLER (even in a multi-role batch) MUST FAIL.
+	_, err = msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer: controller,
+		Key:    key,
+		RoleUpdates: []types.RoleUpdate{
+			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{genAddr()}},
+		},
+	})
+	require.ErrorContains(err, "already targets role CONTROLLER for this NFT")
+
+	// Completing proposal #2 (CONTROLLER) applies independently while proposal #1 remains pending.
+	appResp, err := msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   newController,
+		ChangeId: resp2.ChangeId,
+	})
+	require.NoError(err)
+	require.True(appResp.Applied)
+
+	// Proposal #1 now requires the NEW controller (evaluated against live state) + newServicer.
+	appResp, err = msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   newServicer,
+		ChangeId: resp1.ChangeId,
+	})
+	require.NoError(err)
+	require.False(appResp.Applied, "old controller did not approve and new controller is now required")
+
+	appResp, err = msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   newController,
+		ChangeId: resp1.ChangeId,
+	})
+	require.NoError(err)
+	require.True(appResp.Applied, "new controller completes the concurrent servicer proposal")
+
+	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
+	require.NoError(err)
+	require.Equal([]string{newController}, entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
+	require.Equal([]string{newServicer}, entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_SERVICER))
+}
