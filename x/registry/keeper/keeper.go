@@ -148,6 +148,10 @@ func (k Keeper) CreateDefaultRegistry(ctx context.Context, ownerAddrStr string, 
 // CreateRegistry stores a new registry entry in state.
 // Returns an error if the registry already exists, or if there's a problem.
 func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, roles []types.RolesEntry, registryClassID string) error {
+	return k.createRegistry(ctx, key, roles, registryClassID, "", "")
+}
+
+func (k Keeper) createRegistry(ctx context.Context, key *types.RegistryKey, roles []types.RolesEntry, registryClassID, reason, memo string) error {
 	if key == nil {
 		return fmt.Errorf("registry key must not be nil")
 	}
@@ -189,7 +193,7 @@ func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, role
 		return fmt.Errorf("could not set registry entry: %w", err)
 	}
 
-	k.EmitEvent(ctx, types.NewEventNFTRegistered(key))
+	k.EmitEvent(ctx, types.NewEventNFTRegistered(key, reason, memo))
 	for _, entry := range roles {
 		k.EmitEvent(ctx, types.NewEventRoleGranted(key, entry.Role, entry.Addresses))
 	}
@@ -197,6 +201,10 @@ func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, role
 }
 
 func (k Keeper) DeleteRegistry(ctx context.Context, key *types.RegistryKey) error {
+	return k.deleteRegistry(ctx, key, "", "")
+}
+
+func (k Keeper) deleteRegistry(ctx context.Context, key *types.RegistryKey, reason, memo string) error {
 	reg, err := k.GetRegistry(ctx, key)
 	if err != nil {
 		return fmt.Errorf("could not get registry: %w", err)
@@ -221,7 +229,7 @@ func (k Keeper) DeleteRegistry(ctx context.Context, key *types.RegistryKey) erro
 		}
 	}
 
-	k.EmitEvent(ctx, types.NewEventNFTUnregistered(key))
+	k.EmitEvent(ctx, types.NewEventNFTUnregistered(key, reason, memo))
 	for _, entry := range reg.Roles {
 		k.EmitEvent(ctx, types.NewEventRoleRevoked(key, entry.Role, entry.Addresses))
 	}
@@ -364,12 +372,23 @@ func (k Keeper) roleChangeSigners(ctx context.Context, before *types.RegistryEnt
 	return nil, nil
 }
 
+// signersUseMaintainer reports whether any satisfying signer acted under REGISTRY_CLASS_ROLE_MAINTAINER.
+func signersUseMaintainer(signers []types.RoleSigner) bool {
+	maintainerRole := types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER.String()
+	for _, s := range signers {
+		if s.Role == maintainerRole {
+			return true
+		}
+	}
+	return false
+}
+
 // emitRoleUpdated emits the comprehensive EventRoleUpdated for a single role, reading the
 // post-mutation addresses from state. before is the pre-mutation entry (source of previous
 // addresses and registry class id), signers is the authorizing signer set, and proposer is the
 // address that initiated the change. It returns a deterministic error (rather than panicking) if
 // the post-mutation read-back fails, so an inconsistent store cannot halt block processing.
-func (k Keeper) emitRoleUpdated(ctx context.Context, before *types.RegistryEntry, role types.RegistryRole, signers []types.RoleSigner, proposer string) error {
+func (k Keeper) emitRoleUpdated(ctx context.Context, before *types.RegistryEntry, role types.RegistryRole, signers []types.RoleSigner, proposer, reason, memo string) error {
 	previous := before.GetRoleAddrs(role)
 	var current []string
 	after, err := k.GetRegistry(ctx, before.Key)
@@ -384,7 +403,7 @@ func (k Keeper) emitRoleUpdated(ctx context.Context, before *types.RegistryEntry
 	if after != nil {
 		current = after.GetRoleAddrs(role)
 	}
-	k.EmitEvent(ctx, types.NewEventRoleUpdated(before.Key, before.RegistryClassId, role, previous, current, signers, proposer))
+	k.EmitEvent(ctx, types.NewEventRoleUpdated(before.Key, before.RegistryClassId, role, previous, current, signers, proposer, reason, memo))
 	return nil
 }
 

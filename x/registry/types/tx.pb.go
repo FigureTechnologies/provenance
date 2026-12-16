@@ -45,6 +45,10 @@ type MsgRegisterNFT struct {
 	// registry_class_id optionally associates the new registry entry with a registry class whose
 	// authorization rules govern subsequent role updates. If set, the referenced class must exist.
 	RegistryClassId string `protobuf:"bytes,4,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,6,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgRegisterNFT) Reset()         { *m = MsgRegisterNFT{} }
@@ -108,6 +112,20 @@ func (m *MsgRegisterNFT) GetRegistryClassId() string {
 	return ""
 }
 
+func (m *MsgRegisterNFT) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgRegisterNFT) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgRegisterNFTResponse defines the response for RegisterNFT.
 // This is an empty response indicating successful registration.
 type MsgRegisterNFTResponse struct {
@@ -162,6 +180,11 @@ type MsgGrantRole struct {
 	// addresses is the list of addresses to grant the role to.
 	// These addresses will be added to the specified role for the registry key.
 	Addresses []string `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,6,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgGrantRole) Reset()         { *m = MsgGrantRole{} }
@@ -225,6 +248,20 @@ func (m *MsgGrantRole) GetAddresses() []string {
 	return nil
 }
 
+func (m *MsgGrantRole) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgGrantRole) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgGrantRoleResponse defines the response for GrantRole.
 // This is an empty response indicating successful role grant.
 type MsgGrantRoleResponse struct {
@@ -279,6 +316,11 @@ type MsgRevokeRole struct {
 	// addresses is the list of addresses to revoke the role from.
 	// These addresses will be removed from the specified role for the registry key.
 	Addresses []string `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,6,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgRevokeRole) Reset()         { *m = MsgRevokeRole{} }
@@ -342,6 +384,20 @@ func (m *MsgRevokeRole) GetAddresses() []string {
 	return nil
 }
 
+func (m *MsgRevokeRole) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgRevokeRole) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgRevokeRoleResponse defines the response for RevokeRole.
 // This is an empty response indicating successful role revocation.
 type MsgRevokeRoleResponse struct {
@@ -391,6 +447,11 @@ type MsgUnregisterNFT struct {
 	// key is the registry key to remove.
 	// This identifies the specific registry entry to delete.
 	Key *RegistryKey `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when
+	// unregistering a class-governed entry (maintainer action); optional for classless entries.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUnregisterNFT) Reset()         { *m = MsgUnregisterNFT{} }
@@ -440,6 +501,20 @@ func (m *MsgUnregisterNFT) GetKey() *RegistryKey {
 	return nil
 }
 
+func (m *MsgUnregisterNFT) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUnregisterNFT) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgUnregisterNFTResponse defines the response for UnregisterNFT.
 // This is an empty response indicating successful unregistration.
 type MsgUnregisterNFTResponse struct {
@@ -487,6 +562,11 @@ type MsgRegistryBulkUpdate struct {
 	// entries is the list of bulk update entries to be processed.
 	// Each entry contains the registry entry to be updated.
 	Entries []RegistryEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// entry performs a maintainer-privileged operation; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgRegistryBulkUpdate) Reset()         { *m = MsgRegistryBulkUpdate{} }
@@ -534,6 +614,20 @@ func (m *MsgRegistryBulkUpdate) GetEntries() []RegistryEntry {
 		return m.Entries
 	}
 	return nil
+}
+
+func (m *MsgRegistryBulkUpdate) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgRegistryBulkUpdate) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
 }
 
 // MsgRegistryBulkUpdateResponse defines the response for RegistryBulkUpdate.
@@ -588,6 +682,11 @@ type MsgSetRoles struct {
 	// role_updates contains the desired state for each role to update.
 	// At least one entry is required. Roles not listed here are unchanged.
 	RoleUpdates []RoleUpdate `protobuf:"bytes,3,rep,name=role_updates,json=roleUpdates,proto3" json:"role_updates"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// role update is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgSetRoles) Reset()         { *m = MsgSetRoles{} }
@@ -644,6 +743,20 @@ func (m *MsgSetRoles) GetRoleUpdates() []RoleUpdate {
 	return nil
 }
 
+func (m *MsgSetRoles) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgSetRoles) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgSetRolesResponse defines the response for SetRoles.
 type MsgSetRolesResponse struct {
 }
@@ -694,6 +807,11 @@ type MsgProposeRoleChange struct {
 	// role_updates contains the desired state for each role to set when the change is applied.
 	// At least one entry is required. Roles not listed here are unchanged.
 	RoleUpdates []RoleUpdate `protobuf:"bytes,3,rep,name=role_updates,json=roleUpdates,proto3" json:"role_updates"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgProposeRoleChange) Reset()         { *m = MsgProposeRoleChange{} }
@@ -748,6 +866,20 @@ func (m *MsgProposeRoleChange) GetRoleUpdates() []RoleUpdate {
 		return m.RoleUpdates
 	}
 	return nil
+}
+
+func (m *MsgProposeRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgProposeRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
 }
 
 // MsgProposeRoleChangeResponse defines the response for ProposeRoleChange.
@@ -812,6 +944,11 @@ type MsgApproveRoleChange struct {
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// change_id is the identifier of the pending change to approve.
 	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// approval authorizes a change via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgApproveRoleChange) Reset()         { *m = MsgApproveRoleChange{} }
@@ -857,6 +994,20 @@ func (m *MsgApproveRoleChange) GetSigner() string {
 func (m *MsgApproveRoleChange) GetChangeId() string {
 	if m != nil {
 		return m.ChangeId
+	}
+	return ""
+}
+
+func (m *MsgApproveRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgApproveRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
 	}
 	return ""
 }
@@ -925,6 +1076,11 @@ type MsgCancelRoleChange struct {
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// change_id is the identifier of the pending change to cancel.
 	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// registry class maintainer cancels another proposer's pending change; optional for self-cancel.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgCancelRoleChange) Reset()         { *m = MsgCancelRoleChange{} }
@@ -970,6 +1126,20 @@ func (m *MsgCancelRoleChange) GetSigner() string {
 func (m *MsgCancelRoleChange) GetChangeId() string {
 	if m != nil {
 		return m.ChangeId
+	}
+	return ""
+}
+
+func (m *MsgCancelRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgCancelRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
 	}
 	return ""
 }
@@ -1028,6 +1198,11 @@ type MsgAssociateRegistryClass struct {
 	// registry_class_id is the ID of the registry class to associate. Must be non-empty; the
 	// referenced class must exist and its asset_class_id must match the entry's asset_class_id.
 	RegistryClassId string `protobuf:"bytes,3,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// maintainer replaces an entry's existing registry class; optional for initial association.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgAssociateRegistryClass) Reset()         { *m = MsgAssociateRegistryClass{} }
@@ -1084,6 +1259,20 @@ func (m *MsgAssociateRegistryClass) GetRegistryClassId() string {
 	return ""
 }
 
+func (m *MsgAssociateRegistryClass) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgAssociateRegistryClass) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgAssociateRegistryClassResponse defines the response for AssociateRegistryClass.
 type MsgAssociateRegistryClassResponse struct {
 }
@@ -1136,6 +1325,10 @@ type MsgCreateRegistryClass struct {
 	Maintainer string `protobuf:"bytes,4,opt,name=maintainer,proto3" json:"maintainer,omitempty"`
 	// role_authorizations are the initial authorization rules for this asset class.
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,5,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,7,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgCreateRegistryClass) Reset()         { *m = MsgCreateRegistryClass{} }
@@ -1206,6 +1399,20 @@ func (m *MsgCreateRegistryClass) GetRoleAuthorizations() []RoleAuthorization {
 	return nil
 }
 
+func (m *MsgCreateRegistryClass) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgCreateRegistryClass) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgCreateRegistryClassResponse defines the response for CreateRegistryClass.
 type MsgCreateRegistryClassResponse struct {
 }
@@ -1252,6 +1459,10 @@ type MsgUpdateRegistryClassRoleAuthorization struct {
 	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
 	// role_authorizations are the updated authorization rules (replaces existing rules).
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,3,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
+	// reason is a required non-blank audit reason (plain reference or hash/checksum) for the policy update.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUpdateRegistryClassRoleAuthorization) Reset() {
@@ -1310,6 +1521,20 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) GetRoleAuthorizations() []Role
 	return nil
 }
 
+func (m *MsgUpdateRegistryClassRoleAuthorization) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassRoleAuthorization) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgUpdateRegistryClassRoleAuthorizationResponse defines the response for
 // UpdateRegistryClassRoleAuthorization.
 type MsgUpdateRegistryClassRoleAuthorizationResponse struct {
@@ -1361,6 +1586,10 @@ type MsgUpdateRegistryClassMaintainer struct {
 	// new_maintainer is the address that becomes the maintainer. It must differ from the current
 	// maintainer.
 	NewMaintainer string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+	// reason is a required non-blank audit reason (plain reference or hash/checksum) for rotating the maintainer.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUpdateRegistryClassMaintainer) Reset()         { *m = MsgUpdateRegistryClassMaintainer{} }
@@ -1417,6 +1646,20 @@ func (m *MsgUpdateRegistryClassMaintainer) GetNewMaintainer() string {
 	return ""
 }
 
+func (m *MsgUpdateRegistryClassMaintainer) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgUpdateRegistryClassMaintainerResponse defines the response for UpdateRegistryClassMaintainer.
 type MsgUpdateRegistryClassMaintainerResponse struct {
 }
@@ -1466,6 +1709,10 @@ type MsgGovUpdateRegistryClassMaintainer struct {
 	// new_maintainer is the address that becomes the maintainer. It must differ from the current
 	// maintainer.
 	NewMaintainer string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgGovUpdateRegistryClassMaintainer) Reset()         { *m = MsgGovUpdateRegistryClassMaintainer{} }
@@ -1522,6 +1769,20 @@ func (m *MsgGovUpdateRegistryClassMaintainer) GetNewMaintainer() string {
 	return ""
 }
 
+func (m *MsgGovUpdateRegistryClassMaintainer) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgGovUpdateRegistryClassMaintainerResponse defines the response for
 // GovUpdateRegistryClassMaintainer.
 type MsgGovUpdateRegistryClassMaintainerResponse struct {
@@ -1570,6 +1831,10 @@ type MsgUpdateParams struct {
 	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
 	// params are the new registry module params to set.
 	Params Params `protobuf:"bytes,2,opt,name=params,proto3" json:"params"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUpdateParams) Reset()         { *m = MsgUpdateParams{} }
@@ -1617,6 +1882,20 @@ func (m *MsgUpdateParams) GetParams() Params {
 		return m.Params
 	}
 	return Params{}
+}
+
+func (m *MsgUpdateParams) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUpdateParams) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
 }
 
 // MsgUpdateParamsResponse defines the response for UpdateParams.
@@ -1692,85 +1971,89 @@ func init() {
 func init() { proto.RegisterFile("provenance/registry/v1/tx.proto", fileDescriptor_afab3f18b6d8353c) }
 
 var fileDescriptor_afab3f18b6d8353c = []byte{
-	// 1240 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xe4, 0x58, 0x4b, 0x6f, 0xe3, 0x54,
-	0x14, 0xee, 0x6d, 0xda, 0x4e, 0x7b, 0xd2, 0x66, 0x66, 0xdc, 0x4e, 0xeb, 0x7a, 0x68, 0x1a, 0xd2,
-	0x96, 0x09, 0x9d, 0x69, 0x32, 0xed, 0x3c, 0x54, 0x1e, 0x62, 0x68, 0xab, 0x61, 0x54, 0x8d, 0x82,
-	0x2a, 0x0f, 0xdd, 0x20, 0xa4, 0xe0, 0x26, 0x57, 0xae, 0xd5, 0xc6, 0x36, 0xbe, 0xee, 0x23, 0x23,
-	0x21, 0x21, 0x16, 0x88, 0x25, 0xac, 0x58, 0x20, 0x76, 0xfc, 0x80, 0x2e, 0xf8, 0x0b, 0x48, 0xb3,
-	0x42, 0x85, 0x15, 0x20, 0x34, 0x42, 0xed, 0x62, 0x24, 0x7e, 0x00, 0x6c, 0x91, 0xaf, 0xed, 0x6b,
-	0x3b, 0xb1, 0x1d, 0xa7, 0xa5, 0x41, 0x82, 0x5d, 0xec, 0xfb, 0x9d, 0x7b, 0xbe, 0xef, 0xf3, 0x39,
-	0xf7, 0x11, 0x98, 0xd6, 0x0d, 0x6d, 0x1f, 0xab, 0x92, 0x5a, 0xc5, 0x25, 0x03, 0xcb, 0x0a, 0x31,
-	0x8d, 0x46, 0x69, 0x7f, 0xb1, 0x64, 0x1e, 0x16, 0x75, 0x43, 0x33, 0x35, 0x6e, 0xdc, 0x03, 0x14,
-	0x5d, 0x40, 0x71, 0x7f, 0x51, 0x18, 0x93, 0x35, 0x59, 0xa3, 0x90, 0x92, 0xf5, 0xcb, 0x46, 0x0b,
-	0x93, 0x55, 0x8d, 0xd4, 0x35, 0x52, 0xb1, 0x07, 0xec, 0x07, 0x67, 0x68, 0xc2, 0x7e, 0x2a, 0xd5,
-	0x89, 0x6c, 0x25, 0xa8, 0x13, 0xd9, 0x19, 0x98, 0x8b, 0xa0, 0xc0, 0xb2, 0xd9, 0xb0, 0xf9, 0x08,
-	0x98, 0xb4, 0x67, 0x6e, 0x6b, 0x86, 0xf2, 0x54, 0x32, 0x15, 0x4d, 0x75, 0xb0, 0x33, 0x11, 0x58,
-	0x5d, 0x32, 0xa4, 0xba, 0x43, 0x28, 0xff, 0x65, 0x2f, 0x64, 0xca, 0x44, 0x16, 0xe9, 0x38, 0x36,
-	0xde, 0x7d, 0xe7, 0x3d, 0xee, 0x36, 0x0c, 0x10, 0x45, 0x56, 0xb1, 0xc1, 0xa3, 0x1c, 0x2a, 0x0c,
-	0xad, 0xf2, 0x3f, 0x7d, 0xb7, 0x30, 0xe6, 0xa8, 0x58, 0xa9, 0xd5, 0x0c, 0x4c, 0xc8, 0x13, 0xd3,
-	0x50, 0x54, 0x59, 0x74, 0x70, 0xdc, 0x3d, 0x48, 0xed, 0xe0, 0x06, 0xdf, 0x9b, 0x43, 0x85, 0xf4,
-	0xd2, 0x4c, 0x31, 0xdc, 0xac, 0xa2, 0xe8, 0xfc, 0x7e, 0x8c, 0x1b, 0xa2, 0x85, 0xe7, 0xde, 0x82,
-	0x7e, 0x43, 0xdb, 0xc5, 0x84, 0x4f, 0xe5, 0x52, 0x85, 0xf4, 0x52, 0x3e, 0x32, 0xd0, 0x02, 0x3d,
-	0x54, 0x4d, 0xa3, 0xb1, 0xda, 0xf7, 0xec, 0xf9, 0x74, 0x8f, 0x68, 0x87, 0x71, 0xeb, 0x70, 0xd5,
-	0x85, 0x55, 0xaa, 0xbb, 0x12, 0x21, 0x15, 0xa5, 0xc6, 0xf7, 0x51, 0xce, 0x53, 0x7f, 0x3c, 0x9f,
-	0x9e, 0x74, 0x07, 0xd7, 0xac, 0xb1, 0xf5, 0xda, 0x2d, 0xad, 0xae, 0x98, 0xb8, 0xae, 0x9b, 0x0d,
-	0xf1, 0x72, 0xd3, 0xd0, 0xeb, 0xe9, 0x4f, 0x5f, 0x1c, 0xcd, 0x3b, 0x72, 0xf2, 0x3c, 0x8c, 0x07,
-	0x2d, 0x11, 0x31, 0xd1, 0x35, 0x95, 0xe0, 0xfc, 0x9f, 0x08, 0x86, 0xcb, 0x44, 0x7e, 0x64, 0x48,
-	0xaa, 0x69, 0xb1, 0xea, 0x9e, 0x57, 0xcb, 0xd0, 0x67, 0x89, 0xe6, 0x53, 0x39, 0x54, 0xc8, 0x2c,
-	0xcd, 0xb6, 0x8b, 0xb3, 0xc8, 0x89, 0x34, 0x82, 0xbb, 0x0f, 0x43, 0x92, 0xcd, 0x04, 0x13, 0xbe,
-	0x2f, 0x97, 0x8a, 0x65, 0xe9, 0x41, 0x83, 0x96, 0x8c, 0xc3, 0x98, 0x5f, 0x37, 0x33, 0xe4, 0x2f,
-	0x04, 0x23, 0xd4, 0xab, 0x7d, 0x6d, 0x07, 0xff, 0xaf, 0x1c, 0x99, 0x80, 0x6b, 0x01, 0xe1, 0xcc,
-	0x92, 0xcf, 0x11, 0x5c, 0x29, 0x13, 0x79, 0x53, 0x35, 0xfe, 0x85, 0x9e, 0x0a, 0x72, 0x14, 0x80,
-	0x6f, 0x66, 0xc2, 0x68, 0x7e, 0x83, 0x1c, 0x01, 0xf6, 0x04, 0xab, 0x7b, 0xbb, 0x3b, 0x9b, 0x7a,
-	0x4d, 0x32, 0xcf, 0xf2, 0x05, 0x1f, 0xc2, 0x25, 0xac, 0x9a, 0x86, 0x82, 0x09, 0xdf, 0x4b, 0x5b,
-	0x79, 0xae, 0x1d, 0x5f, 0x7f, 0x37, 0xbb, 0xb1, 0x41, 0xee, 0xd3, 0x30, 0x15, 0x4a, 0x8f, 0x09,
-	0x38, 0x46, 0x90, 0x2e, 0x13, 0xf9, 0x09, 0xa6, 0x15, 0x49, 0xba, 0x57, 0x78, 0x8f, 0x61, 0xd8,
-	0x2a, 0xa3, 0xca, 0x1e, 0xe5, 0x93, 0x68, 0xf5, 0xb2, 0xa9, 0x3b, 0x7a, 0xd3, 0x06, 0x7b, 0xd3,
-	0xa4, 0xf9, 0x1a, 0x8c, 0xfa, 0x14, 0x31, 0xa5, 0xbf, 0x20, 0xda, 0x7d, 0x1b, 0x86, 0xa6, 0x6b,
-	0x84, 0x16, 0xdb, 0xda, 0xb6, 0xa4, 0xca, 0xf8, 0xbf, 0x20, 0x79, 0x13, 0x5e, 0x0a, 0x93, 0xe6,
-	0x6a, 0xe7, 0xae, 0xc3, 0x50, 0x95, 0xbe, 0xb1, 0xd6, 0x76, 0xaa, 0x52, 0x1c, 0xb4, 0x5f, 0xac,
-	0xd7, 0x38, 0x1e, 0x2e, 0x49, 0xba, 0xbe, 0xab, 0xe0, 0x1a, 0x55, 0x34, 0x28, 0xba, 0x8f, 0x79,
-	0x83, 0x3a, 0xb6, 0xa2, 0x53, 0x82, 0xe7, 0x72, 0x2c, 0x40, 0xa0, 0x37, 0x48, 0x20, 0x28, 0x45,
-	0xa4, 0x52, 0x5a, 0x72, 0x32, 0x29, 0x3e, 0xb6, 0x28, 0xc0, 0xd6, 0x1a, 0xc1, 0x87, 0xba, 0x62,
-	0x78, 0x3a, 0x9c, 0xc7, 0xfc, 0x47, 0xb4, 0x22, 0xd6, 0x2c, 0x87, 0x77, 0xbb, 0x24, 0x63, 0x0a,
-	0xae, 0x87, 0xa4, 0x64, 0xc5, 0xf8, 0x1b, 0x82, 0x49, 0x4b, 0x26, 0x21, 0x5a, 0x55, 0xa1, 0xfd,
-	0xe8, 0xdb, 0x49, 0xbb, 0x57, 0x91, 0xa1, 0x7b, 0x7f, 0xea, 0xfc, 0x7b, 0xff, 0x0c, 0xbc, 0x1c,
-	0xa9, 0x8e, 0x79, 0xf0, 0x7d, 0x2f, 0x3d, 0x21, 0xac, 0x19, 0xf8, 0x1f, 0x30, 0x60, 0x3e, 0x4c,
-	0x89, 0xfd, 0x85, 0x9a, 0xa9, 0x72, 0xb3, 0x90, 0x91, 0x08, 0xc1, 0x66, 0x93, 0x64, 0x71, 0x98,
-	0xbe, 0x75, 0x51, 0xcb, 0x00, 0x75, 0x49, 0x51, 0x4d, 0x49, 0xb1, 0x78, 0xf4, 0xb5, 0xe1, 0xe1,
-	0xc3, 0x72, 0x1f, 0xc2, 0x28, 0xed, 0xf3, 0xc0, 0x71, 0x92, 0xf0, 0xfd, 0xb4, 0xdd, 0x5f, 0x8d,
-	0x6b, 0xf7, 0x15, 0x7f, 0x84, 0xd3, 0xf5, 0x9c, 0xd1, 0x3c, 0xd0, 0xd4, 0xfc, 0x39, 0xc8, 0x86,
-	0xdb, 0xe8, 0x3f, 0x70, 0xdd, 0xb0, 0xb6, 0x30, 0x67, 0xe9, 0xf7, 0x43, 0x9a, 0xe7, 0xbe, 0x60,
-	0xeb, 0x23, 0xac, 0x49, 0x5d, 0x90, 0x35, 0x8b, 0x50, 0x4a, 0xa8, 0x9b, 0x79, 0xf5, 0x03, 0x82,
-	0x5c, 0x78, 0x4c, 0xd9, 0xfb, 0xc2, 0x17, 0x6b, 0xd2, 0x03, 0xc8, 0xa8, 0xf8, 0xa0, 0xe2, 0xab,
-	0xbe, 0x54, 0x9b, 0x2c, 0x23, 0x2a, 0x3e, 0xf0, 0xe8, 0x05, 0x3d, 0x98, 0x87, 0x42, 0x3b, 0x3d,
-	0x4c, 0xfc, 0xaf, 0x08, 0x66, 0xac, 0x13, 0xaa, 0xb6, 0x1f, 0xaf, 0xdf, 0x3a, 0xfb, 0xd9, 0xee,
-	0x99, 0x8d, 0xb6, 0x16, 0x78, 0xd0, 0xee, 0xba, 0x90, 0xb1, 0x5c, 0xf0, 0x92, 0xe7, 0x17, 0xe0,
-	0x66, 0x02, 0x6d, 0xcc, 0x8b, 0xaf, 0x10, 0x5c, 0x66, 0xc6, 0x6d, 0xd0, 0xdb, 0xde, 0x99, 0x75,
-	0xbf, 0x09, 0x03, 0xf6, 0x7d, 0xd1, 0x59, 0xa1, 0xb3, 0x51, 0x95, 0x6e, 0xe7, 0x71, 0xca, 0xdb,
-	0x89, 0x69, 0x11, 0x32, 0x09, 0x13, 0x4d, 0xc4, 0x5c, 0xd2, 0x4b, 0x3f, 0x66, 0x20, 0x55, 0x26,
-	0x32, 0x87, 0x21, 0xed, 0xbf, 0x8c, 0xbe, 0x12, 0x95, 0x2f, 0x78, 0x43, 0x13, 0x8a, 0xc9, 0x70,
-	0x6c, 0x33, 0xae, 0xc0, 0x90, 0x77, 0x8b, 0x9b, 0x8d, 0x09, 0x66, 0x28, 0xe1, 0x56, 0x12, 0x14,
-	0x4b, 0xb0, 0x05, 0xe0, 0xbb, 0x15, 0xcd, 0xc5, 0xd2, 0x73, 0x61, 0xc2, 0x42, 0x22, 0x18, 0xcb,
-	0xb1, 0x03, 0x23, 0xc1, 0x6b, 0x46, 0x21, 0x26, 0x3e, 0x80, 0x14, 0x6e, 0x27, 0x45, 0xb2, 0x64,
-	0x4f, 0x81, 0x0b, 0xb9, 0x2c, 0x2c, 0xb4, 0xf5, 0xdd, 0x0f, 0x17, 0xee, 0x75, 0x04, 0x67, 0xb9,
-	0x3f, 0x80, 0x41, 0x76, 0xce, 0x9f, 0x89, 0x99, 0xc2, 0x05, 0x09, 0x37, 0x13, 0x80, 0xd8, 0xec,
-	0x07, 0x70, 0xb5, 0xf5, 0x6c, 0x1d, 0xf7, 0xb5, 0x5b, 0xd0, 0xc2, 0xdd, 0x4e, 0xd0, 0xfe, 0xc4,
-	0xad, 0x47, 0xd4, 0xb8, 0xc4, 0x2d, 0xe8, 0xd8, 0xc4, 0xd1, 0x47, 0xd1, 0x8f, 0x61, 0x34, 0xec,
-	0xf0, 0x12, 0xd7, 0x44, 0x21, 0x78, 0xe1, 0x7e, 0x67, 0x78, 0x96, 0xfe, 0x08, 0xc1, 0x6c, 0xa2,
-	0x2d, 0xfd, 0x41, 0x5c, 0x95, 0x26, 0x98, 0x40, 0x78, 0x74, 0xce, 0x09, 0x18, 0xe5, 0xaf, 0x11,
-	0x4c, 0xc5, 0xef, 0x2c, 0xcb, 0x9d, 0xa5, 0xf2, 0x22, 0x85, 0xb7, 0xcf, 0x1a, 0xc9, 0xd8, 0x7d,
-	0x8b, 0x20, 0xd7, 0x76, 0xeb, 0x7b, 0x23, 0x6e, 0xfd, 0x6a, 0x13, 0x2c, 0xac, 0x9d, 0x23, 0x98,
-	0xd1, 0x34, 0xe1, 0x4a, 0xcb, 0x55, 0x26, 0xae, 0x53, 0x9b, 0xc1, 0xc2, 0x9d, 0x0e, 0xc0, 0x2c,
-	0xeb, 0x67, 0x08, 0xc6, 0x23, 0xae, 0x2b, 0x8b, 0x71, 0xdd, 0x13, 0x1a, 0x22, 0xbc, 0xd6, 0x71,
-	0x08, 0x23, 0xb2, 0x0d, 0xc3, 0x81, 0x3d, 0xf9, 0x46, 0xdb, 0xef, 0x6e, 0x03, 0x85, 0x52, 0x42,
-	0xa0, 0x9b, 0x49, 0xe8, 0xff, 0xe4, 0xc5, 0xd1, 0x3c, 0x5a, 0xdd, 0x79, 0x76, 0x92, 0x45, 0xc7,
-	0x27, 0x59, 0xf4, 0xfb, 0x49, 0x16, 0x7d, 0x71, 0x9a, 0xed, 0x39, 0x3e, 0xcd, 0xf6, 0xfc, 0x7c,
-	0x9a, 0xed, 0x81, 0x49, 0x45, 0x8b, 0x98, 0x73, 0x03, 0xbd, 0x7f, 0x57, 0x56, 0xcc, 0xed, 0xbd,
-	0xad, 0x62, 0x55, 0xab, 0x97, 0x3c, 0xd0, 0x82, 0xa2, 0xf9, 0x9e, 0x4a, 0x87, 0xde, 0x7f, 0xca,
-	0x66, 0x43, 0xc7, 0x64, 0x6b, 0x80, 0xfe, 0xa1, 0x7c, 0xe7, 0xef, 0x00, 0x00, 0x00, 0xff, 0xff,
-	0x38, 0x2a, 0x60, 0xc5, 0x4d, 0x17, 0x00, 0x00,
+	// 1307 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xec, 0x59, 0xcf, 0x6f, 0xe3, 0x44,
+	0x14, 0xae, 0x93, 0x34, 0x6d, 0x5f, 0xda, 0xec, 0xae, 0xdb, 0x6d, 0x5d, 0x2f, 0x4d, 0x43, 0xda,
+	0xb2, 0xa1, 0xbb, 0x4d, 0xb6, 0xdd, 0x1f, 0x2a, 0x3f, 0xc4, 0xd2, 0x56, 0xcb, 0xaa, 0x5a, 0x05,
+	0x55, 0x5e, 0x7a, 0x41, 0x48, 0xc1, 0x4d, 0x46, 0xae, 0xd5, 0xc6, 0x63, 0x79, 0xdc, 0x1f, 0x59,
+	0x09, 0x09, 0x21, 0xb1, 0xe2, 0xc8, 0x1d, 0xc1, 0x01, 0xf8, 0x03, 0x7a, 0xd8, 0x2b, 0x27, 0x2e,
+	0xcb, 0x6d, 0xe1, 0xc4, 0x69, 0x85, 0xda, 0xc3, 0x4a, 0xdc, 0xb8, 0x22, 0x0e, 0xc8, 0x63, 0x67,
+	0xec, 0x24, 0xb6, 0xe3, 0xa4, 0xb4, 0xac, 0x04, 0xb7, 0x8c, 0xe7, 0x7b, 0x7e, 0xdf, 0xf7, 0xcd,
+	0xcc, 0x9b, 0x19, 0x07, 0xa6, 0x75, 0x03, 0xef, 0x23, 0x4d, 0xd6, 0x2a, 0xa8, 0x68, 0x20, 0x45,
+	0x25, 0xa6, 0x51, 0x2f, 0xee, 0x2f, 0x16, 0xcd, 0xc3, 0x82, 0x6e, 0x60, 0x13, 0xf3, 0xe3, 0x2e,
+	0xa0, 0xd0, 0x00, 0x14, 0xf6, 0x17, 0xc5, 0x31, 0x05, 0x2b, 0x98, 0x42, 0x8a, 0xd6, 0x2f, 0x1b,
+	0x2d, 0x4e, 0x56, 0x30, 0xa9, 0x61, 0x52, 0xb6, 0x3b, 0xec, 0x86, 0xd3, 0x35, 0x61, 0xb7, 0x8a,
+	0x35, 0xa2, 0x58, 0x09, 0x6a, 0x44, 0x71, 0x3a, 0xe6, 0x02, 0x28, 0xb0, 0x6c, 0x36, 0x6c, 0x3e,
+	0x00, 0x26, 0xef, 0x99, 0xdb, 0xd8, 0x50, 0x1f, 0xc9, 0xa6, 0x8a, 0x35, 0x07, 0x3b, 0x13, 0x80,
+	0xd5, 0x65, 0x43, 0xae, 0x39, 0x84, 0x72, 0x3f, 0xc4, 0x20, 0x5d, 0x22, 0x8a, 0x44, 0xfb, 0x91,
+	0xf1, 0xfe, 0x7b, 0x1f, 0xf0, 0x37, 0x20, 0x49, 0x54, 0x45, 0x43, 0x86, 0xc0, 0x65, 0xb9, 0xfc,
+	0xd0, 0xaa, 0xf0, 0xcb, 0x93, 0x85, 0x31, 0x47, 0xc5, 0x4a, 0xb5, 0x6a, 0x20, 0x42, 0x1e, 0x9a,
+	0x86, 0xaa, 0x29, 0x92, 0x83, 0xe3, 0x6f, 0x43, 0x7c, 0x07, 0xd5, 0x85, 0x58, 0x96, 0xcb, 0xa7,
+	0x96, 0x66, 0x0a, 0xfe, 0x66, 0x15, 0x24, 0xe7, 0xf7, 0x03, 0x54, 0x97, 0x2c, 0x3c, 0xff, 0x0e,
+	0xf4, 0x1b, 0x78, 0x17, 0x11, 0x21, 0x9e, 0x8d, 0xe7, 0x53, 0x4b, 0xb9, 0xc0, 0x40, 0x0b, 0x74,
+	0x4f, 0x33, 0x8d, 0xfa, 0x6a, 0xe2, 0xe9, 0xf3, 0xe9, 0x3e, 0xc9, 0x0e, 0xe3, 0xd7, 0xe1, 0x52,
+	0x03, 0x56, 0xae, 0xec, 0xca, 0x84, 0x94, 0xd5, 0xaa, 0x90, 0xa0, 0x9c, 0xa7, 0x7e, 0x7f, 0x3e,
+	0x3d, 0xd9, 0xe8, 0x5c, 0xb3, 0xfa, 0xd6, 0xab, 0xd7, 0x71, 0x4d, 0x35, 0x51, 0x4d, 0x37, 0xeb,
+	0xd2, 0x85, 0x96, 0x2e, 0x7e, 0x1c, 0x92, 0x06, 0x92, 0x09, 0xd6, 0x84, 0x7e, 0x2b, 0x5e, 0x72,
+	0x5a, 0x3c, 0x0f, 0x89, 0x1a, 0xaa, 0x61, 0x21, 0x49, 0x9f, 0xd2, 0xdf, 0x6f, 0xa6, 0x3e, 0x7b,
+	0x71, 0x34, 0xef, 0x48, 0xcf, 0x09, 0x30, 0xde, 0x6c, 0x9f, 0x84, 0x88, 0x8e, 0x35, 0x82, 0x72,
+	0xdf, 0xc6, 0x60, 0xb8, 0x44, 0x94, 0xfb, 0x86, 0xac, 0x99, 0x96, 0x82, 0xf3, 0xf3, 0x75, 0x19,
+	0x12, 0x96, 0x41, 0x42, 0x3c, 0xcb, 0xe5, 0xd3, 0x4b, 0xb3, 0x9d, 0xe2, 0x2c, 0x72, 0x12, 0x8d,
+	0xe0, 0xef, 0xc0, 0x90, 0x6c, 0x33, 0x41, 0x44, 0x48, 0x64, 0xe3, 0xa1, 0x2c, 0x5d, 0x68, 0xef,
+	0xf6, 0x8d, 0xc3, 0x98, 0xd7, 0x23, 0x66, 0xde, 0x77, 0x31, 0x18, 0xa1, 0xbe, 0xee, 0xe3, 0x1d,
+	0xf4, 0xbf, 0x7b, 0x01, 0xee, 0x4d, 0xc0, 0xe5, 0x26, 0x93, 0x98, 0x7d, 0x4f, 0x38, 0xb8, 0x58,
+	0x22, 0xca, 0xa6, 0x66, 0xfc, 0x1b, 0xeb, 0xda, 0xd5, 0x13, 0xf7, 0xd5, 0x93, 0x08, 0xd2, 0x23,
+	0x82, 0xd0, 0xca, 0x9a, 0x49, 0xfa, 0x89, 0x73, 0xc4, 0xda, 0xc9, 0x56, 0xf7, 0x76, 0x77, 0x36,
+	0xf5, 0xaa, 0x6c, 0xf6, 0x32, 0x33, 0xee, 0xc1, 0x00, 0xd2, 0x4c, 0x43, 0x45, 0x44, 0x88, 0xd1,
+	0xd2, 0x33, 0xd7, 0x49, 0x9b, 0xb7, 0xfa, 0x34, 0x62, 0x7b, 0xd7, 0x39, 0x0d, 0x53, 0xbe, 0x52,
+	0x98, 0xd8, 0xbf, 0x38, 0x48, 0x95, 0x88, 0xf2, 0x10, 0xd1, 0x55, 0x41, 0xce, 0x6f, 0xe8, 0x1e,
+	0xc0, 0xb0, 0x35, 0x95, 0xcb, 0x7b, 0x94, 0x4f, 0xa4, 0xca, 0x6c, 0x53, 0x77, 0xbc, 0x49, 0x19,
+	0xec, 0x89, 0xd7, 0x9f, 0x84, 0xaf, 0x3f, 0xfd, 0x41, 0xfe, 0x5c, 0x86, 0x51, 0x8f, 0x7a, 0xe6,
+	0xca, 0xe7, 0x31, 0x5a, 0x2d, 0x36, 0x0c, 0xac, 0x63, 0x42, 0x27, 0xfc, 0xda, 0xb6, 0xac, 0x29,
+	0xe8, 0xbf, 0x66, 0xcf, 0x26, 0xbc, 0xe2, 0x67, 0x43, 0xc3, 0x27, 0xfe, 0x0a, 0x0c, 0x55, 0xe8,
+	0x13, 0x6b, 0x3f, 0xa4, 0x8e, 0x48, 0x83, 0xf6, 0x83, 0xf5, 0x2a, 0x2f, 0xc0, 0x80, 0xac, 0xeb,
+	0xbb, 0x2a, 0xaa, 0x52, 0xf5, 0x83, 0x52, 0xa3, 0x99, 0xfb, 0x86, 0xa3, 0xf6, 0xae, 0xe8, 0x54,
+	0xcd, 0xa9, 0xec, 0x6d, 0x62, 0x10, 0x6b, 0x61, 0xd0, 0xf3, 0xb2, 0x91, 0xa8, 0xee, 0x36, 0x7e,
+	0x4c, 0xb7, 0x47, 0x1a, 0xd7, 0x24, 0xcd, 0xea, 0x41, 0x87, 0xba, 0x6a, 0xb8, 0xa2, 0x9d, 0x66,
+	0xee, 0x6b, 0x8e, 0xce, 0xb5, 0x35, 0x6b, 0xec, 0x76, 0x5f, 0x42, 0xcd, 0x53, 0x70, 0xc5, 0x87,
+	0x1e, 0x5b, 0x12, 0x5f, 0xc4, 0x60, 0xd2, 0xf2, 0x84, 0x10, 0x5c, 0x51, 0x69, 0x05, 0xf1, 0x9c,
+	0x6b, 0xce, 0x6f, 0x5d, 0xf8, 0x9e, 0xc4, 0xe2, 0xa7, 0x3c, 0x89, 0x75, 0xb9, 0x2a, 0x66, 0xe0,
+	0xd5, 0x40, 0x27, 0x98, 0x5f, 0x7f, 0xc4, 0xe8, 0x79, 0x6d, 0xcd, 0x40, 0xff, 0x80, 0x59, 0xf3,
+	0x7e, 0xaa, 0xed, 0x91, 0x6f, 0x93, 0x35, 0x0b, 0x69, 0x99, 0x10, 0x64, 0xb6, 0xd8, 0x23, 0x0d,
+	0xd3, 0xa7, 0x0d, 0xd4, 0x32, 0x40, 0x4d, 0x56, 0x35, 0x53, 0x56, 0x2d, 0x1e, 0x89, 0x0e, 0x3c,
+	0x3c, 0x58, 0xfe, 0x63, 0x18, 0xa5, 0x95, 0xa9, 0xe9, 0x22, 0x40, 0x84, 0x7e, 0x5a, 0xa0, 0x5e,
+	0x0f, 0x2b, 0x50, 0x2b, 0xde, 0x08, 0xa7, 0x4e, 0xf1, 0x46, 0x6b, 0x87, 0xb7, 0x5c, 0x25, 0x7d,
+	0x07, 0x66, 0x20, 0x68, 0x60, 0xb2, 0x90, 0xf1, 0xb7, 0xdc, 0x7b, 0x54, 0xbe, 0x6a, 0x6d, 0xfc,
+	0xce, 0x26, 0xe8, 0x85, 0xb4, 0xf2, 0x38, 0xe3, 0x61, 0x0a, 0xb0, 0x31, 0x7e, 0x16, 0x36, 0x76,
+	0x39, 0xbf, 0x17, 0xa1, 0x18, 0xd1, 0x23, 0xe6, 0xeb, 0x9f, 0x1c, 0x64, 0xfd, 0x63, 0x4a, 0xee,
+	0xcc, 0x39, 0x5b, 0x43, 0xef, 0x42, 0x5a, 0x43, 0x07, 0x65, 0xcf, 0xac, 0x8e, 0x77, 0xc8, 0x32,
+	0xa2, 0xa1, 0x03, 0x0f, 0xbd, 0x9e, 0xfd, 0x9a, 0x87, 0x7c, 0x27, 0xed, 0xcc, 0xa8, 0xc7, 0x31,
+	0x98, 0xb1, 0xee, 0x21, 0x78, 0x3f, 0xdc, 0x2b, 0xeb, 0x84, 0x6f, 0x3b, 0x6d, 0xd6, 0x3b, 0xda,
+	0xe5, 0x42, 0x5f, 0x5e, 0xc7, 0xd2, 0x96, 0x63, 0x2e, 0xd1, 0xdc, 0x02, 0x5c, 0x8b, 0xe0, 0x03,
+	0xf3, 0xed, 0x47, 0x0e, 0x2e, 0x30, 0x93, 0x37, 0xe8, 0x77, 0x85, 0x9e, 0x3d, 0x7a, 0x1b, 0x92,
+	0xf6, 0x97, 0x09, 0x67, 0xf7, 0xc9, 0x04, 0xad, 0x36, 0x3b, 0x8f, 0xb3, 0xc4, 0x9c, 0x98, 0xae,
+	0x36, 0xd8, 0x56, 0xd1, 0x93, 0x30, 0xd1, 0x22, 0xa2, 0x21, 0x70, 0xe9, 0xe7, 0x34, 0xc4, 0x4b,
+	0x44, 0xe1, 0x11, 0xa4, 0xbc, 0x9f, 0x48, 0x5e, 0x0b, 0xe2, 0xd6, 0xfc, 0x2d, 0x40, 0x2c, 0x44,
+	0xc3, 0xb1, 0x13, 0x4c, 0x19, 0x86, 0xdc, 0xef, 0x05, 0xb3, 0x21, 0xc1, 0x0c, 0x25, 0x5e, 0x8f,
+	0x82, 0x62, 0x09, 0xb6, 0x00, 0x3c, 0x77, 0xea, 0xb9, 0x50, 0x7a, 0x0d, 0x98, 0xb8, 0x10, 0x09,
+	0xc6, 0x72, 0xec, 0xc0, 0x48, 0xf3, 0xc5, 0x33, 0x1f, 0x12, 0xdf, 0x84, 0x14, 0x6f, 0x44, 0x45,
+	0xb2, 0x64, 0x8f, 0x80, 0xf7, 0xb9, 0x12, 0x2e, 0x74, 0xf4, 0xdd, 0x0b, 0x17, 0x6f, 0x77, 0x05,
+	0x67, 0xb9, 0x3f, 0x82, 0x41, 0x76, 0x43, 0x9b, 0x09, 0x79, 0x45, 0x03, 0x24, 0x5e, 0x8b, 0x00,
+	0x62, 0x6f, 0x3f, 0x80, 0x4b, 0xed, 0x37, 0x9d, 0xb0, 0xd1, 0x6e, 0x43, 0x8b, 0xb7, 0xba, 0x41,
+	0x7b, 0x13, 0xb7, 0xdf, 0x01, 0xc2, 0x12, 0xb7, 0xa1, 0x43, 0x13, 0x07, 0x9f, 0xdf, 0x3f, 0x81,
+	0x51, 0xbf, 0x83, 0x59, 0xd8, 0x22, 0xf2, 0xc1, 0x8b, 0x77, 0xba, 0xc3, 0xb3, 0xf4, 0x47, 0x1c,
+	0xcc, 0x46, 0x3a, 0x82, 0xdc, 0x0d, 0x9b, 0xa5, 0x11, 0x5e, 0x20, 0xde, 0x3f, 0xe5, 0x0b, 0x18,
+	0xe5, 0xaf, 0x38, 0x98, 0x0a, 0xdf, 0xb1, 0x96, 0xbb, 0x4b, 0xe5, 0x46, 0x8a, 0xef, 0xf6, 0x1a,
+	0xc9, 0xd8, 0x7d, 0xcf, 0x41, 0xb6, 0xe3, 0x96, 0xfa, 0x56, 0x58, 0xfd, 0xea, 0x10, 0x2c, 0xae,
+	0x9d, 0x22, 0x98, 0xd1, 0x34, 0xe1, 0x62, 0xdb, 0xf5, 0x2f, 0x6c, 0xa5, 0xb6, 0x82, 0xc5, 0x9b,
+	0x5d, 0x80, 0x59, 0xd6, 0xc7, 0x1c, 0x8c, 0x07, 0x5c, 0xdb, 0x16, 0xc3, 0x56, 0x8f, 0x6f, 0x88,
+	0xf8, 0x46, 0xd7, 0x21, 0x8c, 0xc8, 0x36, 0x0c, 0x37, 0xed, 0xdf, 0x57, 0x3b, 0x8e, 0xbb, 0x0d,
+	0x14, 0x8b, 0x11, 0x81, 0x8d, 0x4c, 0x62, 0xff, 0xa7, 0x2f, 0x8e, 0xe6, 0xb9, 0xd5, 0x9d, 0xa7,
+	0xc7, 0x19, 0xee, 0xd9, 0x71, 0x86, 0xfb, 0xed, 0x38, 0xc3, 0x7d, 0x79, 0x92, 0xe9, 0x7b, 0x76,
+	0x92, 0xe9, 0xfb, 0xf5, 0x24, 0xd3, 0x07, 0x93, 0x2a, 0x0e, 0x78, 0xe7, 0x06, 0xf7, 0xe1, 0x2d,
+	0x45, 0x35, 0xb7, 0xf7, 0xb6, 0x0a, 0x15, 0x5c, 0x2b, 0xba, 0xa0, 0x05, 0x15, 0x7b, 0x5a, 0xc5,
+	0x43, 0xf7, 0x9f, 0x0e, 0xb3, 0xae, 0x23, 0xb2, 0x95, 0xa4, 0x7f, 0x73, 0xdc, 0xfc, 0x3b, 0x00,
+	0x00, 0xff, 0xff, 0xdb, 0x46, 0xdd, 0xc4, 0xe3, 0x19, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -2482,6 +2765,20 @@ func (m *MsgRegisterNFT) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.RegistryClassId) > 0 {
 		i -= len(m.RegistryClassId)
 		copy(dAtA[i:], m.RegistryClassId)
@@ -2568,6 +2865,20 @@ func (m *MsgGrantRole) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.Addresses) > 0 {
 		for iNdEx := len(m.Addresses) - 1; iNdEx >= 0; iNdEx-- {
 			i -= len(m.Addresses[iNdEx])
@@ -2647,6 +2958,20 @@ func (m *MsgRevokeRole) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.Addresses) > 0 {
 		for iNdEx := len(m.Addresses) - 1; iNdEx >= 0; iNdEx-- {
 			i -= len(m.Addresses[iNdEx])
@@ -2726,6 +3051,20 @@ func (m *MsgUnregisterNFT) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.Key != nil {
 		{
 			size, err := m.Key.MarshalToSizedBuffer(dAtA[:i])
@@ -2791,6 +3130,20 @@ func (m *MsgRegistryBulkUpdate) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.Entries) > 0 {
 		for iNdEx := len(m.Entries) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -2858,6 +3211,20 @@ func (m *MsgSetRoles) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RoleUpdates) > 0 {
 		for iNdEx := len(m.RoleUpdates) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -2937,6 +3304,20 @@ func (m *MsgProposeRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RoleUpdates) > 0 {
 		for iNdEx := len(m.RoleUpdates) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -3033,6 +3414,20 @@ func (m *MsgApproveRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.ChangeId) > 0 {
 		i -= len(m.ChangeId)
 		copy(dAtA[i:], m.ChangeId)
@@ -3113,6 +3508,20 @@ func (m *MsgCancelRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.ChangeId) > 0 {
 		i -= len(m.ChangeId)
 		copy(dAtA[i:], m.ChangeId)
@@ -3173,6 +3582,20 @@ func (m *MsgAssociateRegistryClass) MarshalToSizedBuffer(dAtA []byte) (int, erro
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RegistryClassId) > 0 {
 		i -= len(m.RegistryClassId)
 		copy(dAtA[i:], m.RegistryClassId)
@@ -3245,6 +3668,20 @@ func (m *MsgCreateRegistryClass) MarshalToSizedBuffer(dAtA []byte) (int, error) 
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x32
+	}
 	if len(m.RoleAuthorizations) > 0 {
 		for iNdEx := len(m.RoleAuthorizations) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -3333,6 +3770,20 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) MarshalToSizedBuffer(dAtA []by
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RoleAuthorizations) > 0 {
 		for iNdEx := len(m.RoleAuthorizations) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -3407,6 +3858,20 @@ func (m *MsgUpdateRegistryClassMaintainer) MarshalToSizedBuffer(dAtA []byte) (in
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.NewMaintainer) > 0 {
 		i -= len(m.NewMaintainer)
 		copy(dAtA[i:], m.NewMaintainer)
@@ -3474,6 +3939,20 @@ func (m *MsgGovUpdateRegistryClassMaintainer) MarshalToSizedBuffer(dAtA []byte) 
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.NewMaintainer) > 0 {
 		i -= len(m.NewMaintainer)
 		copy(dAtA[i:], m.NewMaintainer)
@@ -3541,6 +4020,20 @@ func (m *MsgUpdateParams) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	{
 		size, err := m.Params.MarshalToSizedBuffer(dAtA[:i])
 		if err != nil {
@@ -3619,6 +4112,14 @@ func (m *MsgRegisterNFT) Size() (n int) {
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3653,6 +4154,14 @@ func (m *MsgGrantRole) Size() (n int) {
 			l = len(s)
 			n += 1 + l + sovTx(uint64(l))
 		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
 	}
 	return n
 }
@@ -3689,6 +4198,14 @@ func (m *MsgRevokeRole) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3713,6 +4230,14 @@ func (m *MsgUnregisterNFT) Size() (n int) {
 	}
 	if m.Key != nil {
 		l = m.Key.Size()
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	return n
@@ -3742,6 +4267,14 @@ func (m *MsgRegistryBulkUpdate) Size() (n int) {
 			l = e.Size()
 			n += 1 + l + sovTx(uint64(l))
 		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
 	}
 	return n
 }
@@ -3775,6 +4308,14 @@ func (m *MsgSetRoles) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3807,6 +4348,14 @@ func (m *MsgProposeRoleChange) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3837,6 +4386,14 @@ func (m *MsgApproveRoleChange) Size() (n int) {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	l = len(m.ChangeId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
@@ -3872,6 +4429,14 @@ func (m *MsgCancelRoleChange) Size() (n int) {
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3899,6 +4464,14 @@ func (m *MsgAssociateRegistryClass) Size() (n int) {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
@@ -3942,6 +4515,14 @@ func (m *MsgCreateRegistryClass) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3974,6 +4555,14 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -4001,6 +4590,14 @@ func (m *MsgUpdateRegistryClassMaintainer) Size() (n int) {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	l = len(m.NewMaintainer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
@@ -4034,6 +4631,14 @@ func (m *MsgGovUpdateRegistryClassMaintainer) Size() (n int) {
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -4058,6 +4663,14 @@ func (m *MsgUpdateParams) Size() (n int) {
 	}
 	l = m.Params.Size()
 	n += 1 + l + sovTx(uint64(l))
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -4238,6 +4851,70 @@ func (m *MsgRegisterNFT) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -4458,6 +5135,70 @@ func (m *MsgGrantRole) Unmarshal(dAtA []byte) error {
 			}
 			m.Addresses = append(m.Addresses, string(dAtA[iNdEx:postIndex]))
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -4677,6 +5418,70 @@ func (m *MsgRevokeRole) Unmarshal(dAtA []byte) error {
 			}
 			m.Addresses = append(m.Addresses, string(dAtA[iNdEx:postIndex]))
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -4845,6 +5650,70 @@ func (m *MsgUnregisterNFT) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5010,6 +5879,70 @@ func (m *MsgRegistryBulkUpdate) Unmarshal(dAtA []byte) error {
 			if err := m.Entries[len(m.Entries)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -5213,6 +6146,70 @@ func (m *MsgSetRoles) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5414,6 +6411,70 @@ func (m *MsgProposeRoleChange) Unmarshal(dAtA []byte) error {
 			if err := m.RoleUpdates[len(m.RoleUpdates)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -5631,6 +6692,70 @@ func (m *MsgApproveRoleChange) Unmarshal(dAtA []byte) error {
 			}
 			m.ChangeId = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5835,6 +6960,70 @@ func (m *MsgCancelRoleChange) Unmarshal(dAtA []byte) error {
 			}
 			m.ChangeId = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -6034,6 +7223,70 @@ func (m *MsgAssociateRegistryClass) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -6297,6 +7550,70 @@ func (m *MsgCreateRegistryClass) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -6495,6 +7812,70 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -6690,6 +8071,70 @@ func (m *MsgUpdateRegistryClassMaintainer) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -6887,6 +8332,70 @@ func (m *MsgGovUpdateRegistryClassMaintainer) Unmarshal(dAtA []byte) error {
 			}
 			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -7051,6 +8560,70 @@ func (m *MsgUpdateParams) Unmarshal(dAtA []byte) error {
 			if err := m.Params.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

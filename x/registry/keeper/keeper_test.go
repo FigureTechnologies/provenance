@@ -893,7 +893,7 @@ func (s *KeeperTestSuite) TestUnregisterNFT_RequiresRegistryClassMaintainer() {
 	require.ErrorContains(err, `signer "`+s.user1+`" is not the maintainer of registry class "maintained-class"`,
 		"the NFT owner and controller must be rejected")
 
-	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key})
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.user2, Key: key, Reason: "decommission"})
 	require.NoError(err, "the registry class maintainer must be able to unregister")
 
 	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)

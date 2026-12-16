@@ -40,7 +40,7 @@ func (k msgServer) RegisterNFT(ctx context.Context, msg *types.MsgRegisterNFT) (
 	}
 
 	// Store the registry in state.
-	err := k.CreateRegistry(ctx, msg.Key, msg.Roles, msg.RegistryClassId)
+	err := k.createRegistry(ctx, msg.Key, msg.Roles, msg.RegistryClassId, msg.Reason, msg.Memo)
 	if err != nil {
 		return nil, err
 	}
@@ -67,6 +67,15 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 	if err := k.authorizeRoleChange(ctx, roleAuths, entry, msg.Role, msg.Addresses, []string{msg.Signer}); err != nil {
 		return nil, err
 	}
+	signers, err := k.roleChangeSigners(ctx, entry, msg.Role, msg.Addresses, []string{msg.Signer})
+	if err != nil {
+		return nil, err
+	}
+	if signersUseMaintainer(signers) {
+		if err := types.ValidateRequiredReason(msg.Reason); err != nil {
+			return nil, err
+		}
+	}
 
 	// Grant the role to the addresses.
 	err = k.Keeper.GrantRole(ctx, msg.Key, msg.Role, msg.Addresses)
@@ -74,11 +83,7 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 		return nil, err
 	}
 
-	signers, err := k.roleChangeSigners(ctx, entry, msg.Role, msg.Addresses, []string{msg.Signer})
-	if err != nil {
-		return nil, err
-	}
-	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers, msg.Signer); err != nil {
+	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers, msg.Signer, msg.Reason, msg.Memo); err != nil {
 		return nil, err
 	}
 
@@ -104,6 +109,15 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 	if err := k.authorizeRoleChange(ctx, roleAuths, entry, msg.Role, nil, []string{msg.Signer}); err != nil {
 		return nil, err
 	}
+	signers, err := k.roleChangeSigners(ctx, entry, msg.Role, nil, []string{msg.Signer})
+	if err != nil {
+		return nil, err
+	}
+	if signersUseMaintainer(signers) {
+		if err := types.ValidateRequiredReason(msg.Reason); err != nil {
+			return nil, err
+		}
+	}
 
 	// Revoke the role from the addresses.
 	err = k.Keeper.RevokeRole(ctx, msg.Key, msg.Role, msg.Addresses)
@@ -111,11 +125,7 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 		return nil, err
 	}
 
-	signers, err := k.roleChangeSigners(ctx, entry, msg.Role, nil, []string{msg.Signer})
-	if err != nil {
-		return nil, err
-	}
-	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers, msg.Signer); err != nil {
+	if err := k.emitRoleUpdated(ctx, entry, msg.Role, signers, msg.Signer, msg.Reason, msg.Memo); err != nil {
 		return nil, err
 	}
 
@@ -139,7 +149,8 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 	if err != nil {
 		return nil, err
 	}
-	for _, update := range msg.RoleUpdates {
+	roleSigners := make([][]types.RoleSigner, len(msg.RoleUpdates))
+	for i, update := range msg.RoleUpdates {
 		// ASSIGNMENT_NEW resolves only the newly-added addresses, so authorize against the
 		// additions relative to the current state (not the full desired set). A single signer
 		// must satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
@@ -147,19 +158,24 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 		if err := k.authorizeRoleChange(ctx, roleAuths, entry, update.Role, newAddrs, []string{msg.Signer}); err != nil {
 			return nil, err
 		}
+		signers, err := k.roleChangeSigners(ctx, entry, update.Role, newAddrs, []string{msg.Signer})
+		if err != nil {
+			return nil, err
+		}
+		if signersUseMaintainer(signers) {
+			if err := types.ValidateRequiredReason(msg.Reason); err != nil {
+				return nil, err
+			}
+		}
+		roleSigners[i] = signers
 	}
 
 	if err := k.Keeper.SetRoles(ctx, msg.Key, msg.RoleUpdates); err != nil {
 		return nil, err
 	}
 
-	for _, update := range msg.RoleUpdates {
-		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
-		signers, err := k.roleChangeSigners(ctx, entry, update.Role, newAddrs, []string{msg.Signer})
-		if err != nil {
-			return nil, err
-		}
-		if err := k.emitRoleUpdated(ctx, entry, update.Role, signers, msg.Signer); err != nil {
+	for i, update := range msg.RoleUpdates {
+		if err := k.emitRoleUpdated(ctx, entry, update.Role, roleSigners[i], msg.Signer, msg.Reason, msg.Memo); err != nil {
 			return nil, err
 		}
 	}
@@ -170,7 +186,7 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 // ProposeRoleChange opens a pending role change that accumulates single-signer approvals and
 // auto-applies once the role's authorization policy is satisfied.
 func (k msgServer) ProposeRoleChange(ctx context.Context, msg *types.MsgProposeRoleChange) (*types.MsgProposeRoleChangeResponse, error) {
-	id, applied, err := k.Keeper.ProposeRoleChange(ctx, msg.Signer, msg.Key, msg.RoleUpdates)
+	id, applied, err := k.ProposeRoleChangeWithMetadata(ctx, msg.Signer, msg.Key, msg.RoleUpdates, msg.Reason, msg.Memo)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +196,7 @@ func (k msgServer) ProposeRoleChange(ctx context.Context, msg *types.MsgProposeR
 // ApproveRoleChange records a single-signer approval for a pending role change and auto-applies
 // it once the role's authorization policy is satisfied.
 func (k msgServer) ApproveRoleChange(ctx context.Context, msg *types.MsgApproveRoleChange) (*types.MsgApproveRoleChangeResponse, error) {
-	applied, expired, err := k.Keeper.ApproveRoleChange(ctx, msg.Signer, msg.ChangeId)
+	applied, expired, err := k.ApproveRoleChangeWithMetadata(ctx, msg.Signer, msg.ChangeId, msg.Reason, msg.Memo)
 	if err != nil {
 		return nil, err
 	}
@@ -201,11 +217,14 @@ func (k msgServer) CancelRoleChange(ctx context.Context, msg *types.MsgCancelRol
 		if err := k.validatePendingChangeMaintainer(ctx, change, msg.Signer); err != nil {
 			return nil, err
 		}
+		if err := types.ValidateRequiredReason(msg.Reason); err != nil {
+			return nil, err
+		}
 	}
 	if err := k.RemovePendingRoleChange(ctx, msg.ChangeId); err != nil {
 		return nil, err
 	}
-	k.EmitEvent(ctx, types.NewEventRoleChangeCancelled(msg.ChangeId, msg.Signer))
+	k.EmitEvent(ctx, types.NewEventRoleChangeCancelled(msg.ChangeId, msg.Signer, msg.Reason, msg.Memo))
 	return &types.MsgCancelRoleChangeResponse{}, nil
 }
 
@@ -248,6 +267,9 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		if err = k.validateRegistryClassChange(ctx, entry, msg.RegistryClassId, msg.Signer); err != nil {
 			return nil, err
 		}
+		if err = types.ValidateRequiredReason(msg.Reason); err != nil {
+			return nil, err
+		}
 	} else if err = k.validateNFTOwnerOrScopeDataOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
 		return nil, err
 	}
@@ -268,7 +290,7 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		return nil, err
 	}
 
-	k.EmitEvent(ctx, types.NewEventRegistryClassAssociated(entry.Key, entry.RegistryClassId, previousRegistryClassID))
+	k.EmitEvent(ctx, types.NewEventRegistryClassAssociated(entry.Key, entry.RegistryClassId, previousRegistryClassID, msg.Reason, msg.Memo))
 	return &types.MsgAssociateRegistryClassResponse{}, nil
 }
 
@@ -280,7 +302,7 @@ func (k msgServer) CreateRegistryClass(ctx context.Context, msg *types.MsgCreate
 		Maintainer:         msg.Maintainer,
 		RoleAuthorizations: msg.RoleAuthorizations,
 	}
-	if err := k.Keeper.CreateRegistryClass(ctx, class); err != nil {
+	if err := k.createRegistryClass(ctx, class, msg.Reason, msg.Memo); err != nil {
 		return nil, err
 	}
 	return &types.MsgCreateRegistryClassResponse{}, nil
@@ -289,7 +311,7 @@ func (k msgServer) CreateRegistryClass(ctx context.Context, msg *types.MsgCreate
 // UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
 // class. Only the current maintainer may update the rules.
 func (k msgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, msg *types.MsgUpdateRegistryClassRoleAuthorization) (*types.MsgUpdateRegistryClassRoleAuthorizationResponse, error) {
-	if err := k.Keeper.UpdateRegistryClassRoleAuthorization(ctx, msg.Signer, msg.RegistryClassId, msg.RoleAuthorizations); err != nil {
+	if err := k.updateRegistryClassRoleAuthorization(ctx, msg.Signer, msg.RegistryClassId, msg.RoleAuthorizations, msg.Reason, msg.Memo, true); err != nil {
 		return nil, err
 	}
 	return &types.MsgUpdateRegistryClassRoleAuthorizationResponse{}, nil
@@ -298,7 +320,7 @@ func (k msgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, msg
 // UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be the
 // current maintainer.
 func (k msgServer) UpdateRegistryClassMaintainer(ctx context.Context, msg *types.MsgUpdateRegistryClassMaintainer) (*types.MsgUpdateRegistryClassMaintainerResponse, error) {
-	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, msg.Signer, msg.RegistryClassId, msg.NewMaintainer); err != nil {
+	if err := k.updateRegistryClassMaintainer(ctx, msg.Signer, msg.RegistryClassId, msg.NewMaintainer, msg.Reason, msg.Memo, true); err != nil {
 		return nil, err
 	}
 	return &types.MsgUpdateRegistryClassMaintainerResponse{}, nil
@@ -310,7 +332,7 @@ func (k msgServer) GovUpdateRegistryClassMaintainer(ctx context.Context, msg *ty
 	if err := k.ValidateAuthority(msg.Authority); err != nil {
 		return nil, err
 	}
-	if err := k.Keeper.UpdateRegistryClassMaintainer(ctx, "", msg.RegistryClassId, msg.NewMaintainer); err != nil {
+	if err := k.updateRegistryClassMaintainer(ctx, "", msg.RegistryClassId, msg.NewMaintainer, msg.Reason, msg.Memo, false); err != nil {
 		return nil, err
 	}
 	return &types.MsgGovUpdateRegistryClassMaintainerResponse{}, nil
@@ -327,7 +349,7 @@ func (k msgServer) UpdateParams(ctx context.Context, msg *types.MsgUpdateParams)
 		return nil, err
 	}
 
-	k.EmitEvent(ctx, types.NewEventParamsUpdated())
+	k.EmitEvent(ctx, types.NewEventParamsUpdated(msg.Reason, msg.Memo))
 	return &types.MsgUpdateParamsResponse{}, nil
 }
 
@@ -345,8 +367,13 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 	if err = k.validateUnregisterSigner(ctx, entry, msg.Signer); err != nil {
 		return nil, err
 	}
+	if entry.RegistryClassId != "" {
+		if err = types.ValidateRequiredReason(msg.Reason); err != nil {
+			return nil, err
+		}
+	}
 
-	if err := k.DeleteRegistry(ctx, msg.Key); err != nil {
+	if err := k.deleteRegistry(ctx, msg.Key, msg.Reason, msg.Memo); err != nil {
 		return nil, err
 	}
 
@@ -384,14 +411,14 @@ func (k msgServer) validateUnregisterSigner(ctx context.Context, entry *types.Re
 // Signers are resolved against the entry before the update, like the other role-change paths, so a
 // change made by an authority address, which bypasses the policies, reports no signers. The event's
 // registry class is the entry's class after the update.
-func (k msgServer) bulkRoleUpdatedEvents(ctx context.Context, orig, updated *types.RegistryEntry, signer string) ([]proto.Message, error) {
+func (k msgServer) bulkRoleUpdatedEvents(ctx context.Context, orig, updated *types.RegistryEntry, signer, reason, memo string) ([]proto.Message, error) {
 	var events []proto.Message
 	addEvent := func(role types.RegistryRole, previous, current []string) error {
 		signers, err := k.roleChangeSigners(ctx, orig, role, additions(previous, current), []string{signer})
 		if err != nil {
 			return err
 		}
-		events = append(events, types.NewEventRoleUpdated(updated.Key, updated.RegistryClassId, role, previous, current, signers, signer))
+		events = append(events, types.NewEventRoleUpdated(updated.Key, updated.RegistryClassId, role, previous, current, signers, signer, reason, memo))
 		return nil
 	}
 
@@ -500,6 +527,11 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 			if err = k.validateRegistryClassChange(ctx, orig, entry.RegistryClassId, msg.Signer); err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
+			if orig.RegistryClassId != "" && orig.RegistryClassId != entry.RegistryClassId {
+				if err = types.ValidateRequiredReason(msg.Reason); err != nil {
+					return nil, fmt.Errorf("[%d]: %w", i, err)
+				}
+			}
 		}
 
 		// When updating an existing entry, validate each role change through the authorization
@@ -525,6 +557,13 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 				if err := k.authorizeRoleChange(ctx, roleAuths, orig, roleEntry.Role, newAddrs, []string{msg.Signer}); err != nil {
 					return nil, fmt.Errorf("[%d] unauthorized update for role %s: %w", i, roleEntry.Role.ShortString(), err)
 				}
+				if signers, serr := k.roleChangeSigners(ctx, orig, roleEntry.Role, newAddrs, []string{msg.Signer}); serr != nil {
+					return nil, fmt.Errorf("[%d]: %w", i, serr)
+				} else if signersUseMaintainer(signers) {
+					if rerr := types.ValidateRequiredReason(msg.Reason); rerr != nil {
+						return nil, fmt.Errorf("[%d]: %w", i, rerr)
+					}
+				}
 			}
 			// Validate roles being cleared (present in orig but absent from the new entry).
 			for _, origRole := range orig.Roles {
@@ -538,6 +577,13 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 				if !hasInNew {
 					if err := k.authorizeRoleChange(ctx, roleAuths, orig, origRole.Role, nil, []string{msg.Signer}); err != nil {
 						return nil, fmt.Errorf("[%d] unauthorized removal of role %s: %w", i, origRole.Role.ShortString(), err)
+					}
+					if signers, serr := k.roleChangeSigners(ctx, orig, origRole.Role, nil, []string{msg.Signer}); serr != nil {
+						return nil, fmt.Errorf("[%d]: %w", i, serr)
+					} else if signersUseMaintainer(signers) {
+						if rerr := types.ValidateRequiredReason(msg.Reason); rerr != nil {
+							return nil, fmt.Errorf("[%d]: %w", i, rerr)
+						}
 					}
 				}
 			}
@@ -574,10 +620,10 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		allEvents := make([]proto.Message, 0, 1+len(grantEvents)+len(revokeEvents))
 		if orig == nil {
 			// If it didn't exist before, it was just created, so use that event.
-			allEvents = append(allEvents, types.NewEventNFTRegistered(entry.Key))
+			allEvents = append(allEvents, types.NewEventNFTRegistered(entry.Key, msg.Reason, msg.Memo))
 		} else {
 			// Otherwise, it's an update, so we use that event.
-			allEvents = append(allEvents, types.NewEventRegistryBulkUpdated(entry.Key))
+			allEvents = append(allEvents, types.NewEventRegistryBulkUpdated(entry.Key, msg.Reason, msg.Memo))
 		}
 		// Add all the grant events.
 		for _, tev := range grantEvents {
@@ -588,7 +634,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 			allEvents = append(allEvents, tev)
 		}
 		if orig != nil {
-			roleEvents, err := k.bulkRoleUpdatedEvents(ctx, orig, &entry, msg.Signer)
+			roleEvents, err := k.bulkRoleUpdatedEvents(ctx, orig, &entry, msg.Signer, msg.Reason, msg.Memo)
 			if err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}

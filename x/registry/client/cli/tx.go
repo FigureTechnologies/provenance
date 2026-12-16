@@ -19,8 +19,31 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// FlagRegistryClassID is the flag for a registry class id.
-const FlagRegistryClassID = "registry-class-id"
+const (
+	// FlagRegistryClassID is the flag for a registry class id.
+	FlagRegistryClassID = "registry-class-id"
+	// FlagReason is the flag for an audit reason (plain reference or hash/checksum).
+	FlagReason = "reason"
+	// FlagMemo is the flag for an optional cross-reference memo (e.g. settlement tx reference).
+	FlagMemo = "memo"
+)
+
+func addReasonAndMemoFlags(cmd *cobra.Command) {
+	cmd.Flags().String(FlagReason, "", "Audit reason (plain reference or hash/checksum); required for maintainer-privileged operations")
+	cmd.Flags().String(FlagMemo, "", "Optional cross-reference memo (e.g. settlement transaction reference)")
+}
+
+func getReasonAndMemo(cmd *cobra.Command) (string, string, error) {
+	reason, err := cmd.Flags().GetString(FlagReason)
+	if err != nil {
+		return "", "", err
+	}
+	memo, err := cmd.Flags().GetString(FlagMemo)
+	if err != nil {
+		return "", "", err
+	}
+	return reason, memo, nil
+}
 
 // CmdTx returns the transaction commands for the registry module
 func CmdTx() *cobra.Command {
@@ -69,6 +92,10 @@ func CmdRegisterNFT() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgRegisterNFT{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -78,6 +105,8 @@ func CmdRegisterNFT() *cobra.Command {
 				},
 				Roles:           []types.RolesEntry{},
 				RegistryClassId: registryClassID,
+				Reason:          reason,
+				Memo:            memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
@@ -85,6 +114,7 @@ func CmdRegisterNFT() *cobra.Command {
 	}
 
 	cmd.Flags().String(FlagRegistryClassID, "", "The registry class to register the NFT under")
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -106,6 +136,10 @@ func CmdGrantRole() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgGrantRole{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -115,12 +149,15 @@ func CmdGrantRole() *cobra.Command {
 				},
 				Role:      role,
 				Addresses: []string{args[3]},
+				Reason:    reason,
+				Memo:      memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -143,6 +180,10 @@ func CmdRevokeRole() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgRevokeRole{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -152,12 +193,15 @@ func CmdRevokeRole() *cobra.Command {
 				},
 				Role:      role,
 				Addresses: args[3:],
+				Reason:    reason,
+				Memo:      memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -178,6 +222,10 @@ required data owners, and for other NFTs, the NFT owner.`,
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgUnregisterNFT{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -185,12 +233,15 @@ required data owners, and for other NFTs, the NFT owner.`,
 					AssetClassId: args[0],
 					NftId:        args[1],
 				},
+				Reason: reason,
+				Memo:   memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -240,16 +291,23 @@ func CmdRegistryBulkUpdate() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgRegistryBulkUpdate{
 				Signer:  clientCtx.GetFromAddress().String(),
 				Entries: entries,
+				Reason:  reason,
+				Memo:    memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -278,6 +336,10 @@ Example:
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgSetRoles{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -286,12 +348,15 @@ Example:
 					NftId:        args[1],
 				},
 				RoleUpdates: roleUpdates,
+				Reason:      reason,
+				Memo:        memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -335,6 +400,10 @@ Example:
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgProposeRoleChange{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -343,12 +412,15 @@ Example:
 					NftId:        args[1],
 				},
 				RoleUpdates: roleUpdates,
+				Reason:      reason,
+				Memo:        memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -364,16 +436,23 @@ func CmdApproveRoleChange() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgApproveRoleChange{
 				Signer:   clientCtx.GetFromAddress().String(),
 				ChangeId: args[0],
+				Reason:   reason,
+				Memo:     memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -389,16 +468,23 @@ func CmdCancelRoleChange() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgCancelRoleChange{
 				Signer:   clientCtx.GetFromAddress().String(),
 				ChangeId: args[0],
+				Reason:   reason,
+				Memo:     memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -414,6 +500,10 @@ func CmdAssociateRegistryClass() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgAssociateRegistryClass{
 				Signer: clientCtx.GetFromAddress().String(),
@@ -422,12 +512,15 @@ func CmdAssociateRegistryClass() *cobra.Command {
 					NftId:        args[1],
 				},
 				RegistryClassId: args[2],
+				Reason:          reason,
+				Memo:            memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -472,6 +565,10 @@ If "maintainer" is omitted it defaults to the --from signer. The signer must equ
 			if maintainer == "" {
 				maintainer = signer
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgCreateRegistryClass{
 				Signer:             signer,
@@ -479,12 +576,15 @@ If "maintainer" is omitted it defaults to the --from signer. The signer must equ
 				AssetClassId:       class.AssetClassId,
 				Maintainer:         maintainer,
 				RoleAuthorizations: class.RoleAuthorizations,
+				Reason:             reason,
+				Memo:               memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -515,17 +615,24 @@ role_authorizations field is used.`,
 			if err := clientCtx.Codec.UnmarshalJSON(jsonData, &class); err != nil {
 				return fmt.Errorf("failed to unmarshal registry class JSON: %w", err)
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgUpdateRegistryClassRoleAuthorization{
 				Signer:             clientCtx.GetFromAddress().String(),
 				RegistryClassId:    args[0],
 				RoleAuthorizations: class.RoleAuthorizations,
+				Reason:             reason,
+				Memo:               memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -543,17 +650,24 @@ maintainer.`,
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			msg := types.MsgUpdateRegistryClassMaintainer{
 				Signer:          clientCtx.GetFromAddress().String(),
 				RegistryClassId: args[0],
 				NewMaintainer:   args[1],
+				Reason:          reason,
+				Memo:            memo,
 			}
 
 			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
 }
@@ -575,18 +689,25 @@ defaults to the governance module account address; use --authority to override.`
 			if err != nil {
 				return err
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			flagSet := cmd.Flags()
 			msg := types.MsgGovUpdateRegistryClassMaintainer{
 				Authority:       provcli.GetAuthority(flagSet),
 				RegistryClassId: args[0],
 				NewMaintainer:   args[1],
+				Reason:          reason,
+				Memo:            memo,
 			}
 
 			return provcli.GenerateOrBroadcastTxCLIAsGovProp(clientCtx, flagSet, &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	govcli.AddGovPropFlagsToCmd(cmd)
 	provcli.AddAuthorityFlagToCmd(cmd)
 	flags.AddTxFlagsToCmd(cmd)
@@ -623,17 +744,24 @@ defaults to the governance module account address; use --authority to override.`
 			if err := clientCtx.Codec.UnmarshalJSON(jsonData, &params); err != nil {
 				return fmt.Errorf("failed to unmarshal params JSON: %w", err)
 			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
 
 			flagSet := cmd.Flags()
 			msg := types.MsgUpdateParams{
 				Authority: provcli.GetAuthority(flagSet),
 				Params:    params,
+				Reason:    reason,
+				Memo:      memo,
 			}
 
 			return provcli.GenerateOrBroadcastTxCLIAsGovProp(clientCtx, flagSet, &msg)
 		},
 	}
 
+	addReasonAndMemoFlags(cmd)
 	govcli.AddGovPropFlagsToCmd(cmd)
 	provcli.AddAuthorityFlagToCmd(cmd)
 	flags.AddTxFlagsToCmd(cmd)

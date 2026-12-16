@@ -94,6 +94,7 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_MaintainerCanChangeClass() {
 	s.Require().NoError(s.runTx(func(ctx sdk.Context) error {
 		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
 			Signer: s.user1,
+			Reason: "class-migration",
 			Entries: []types.RegistryEntry{{
 				Key:             key,
 				Roles:           []types.RolesEntry{{Role: types.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{s.user2}}},
@@ -117,7 +118,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ReplacingClassRequiresMaint
 	associate := func(signer, registryClassID string) error {
 		return s.runTx(func(ctx sdk.Context) error {
 			_, err := msgServer.AssociateRegistryClass(ctx, &types.MsgAssociateRegistryClass{
-				Signer: signer, Key: key, RegistryClassId: registryClassID,
+				Signer: signer, Key: key, RegistryClassId: registryClassID, Reason: "class-switch",
 			})
 			return err
 		})

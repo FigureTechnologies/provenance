@@ -244,10 +244,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_EventAndNotFound() {
 
 	ctx := s.ctx.WithEventManager(sdk.NewEventManager())
 	_, err := msgServer.AssociateRegistryClass(ctx, &types.MsgAssociateRegistryClass{
-		Signer: maintainer, Key: key, RegistryClassId: "class-b",
+		Signer: maintainer, Key: key, RegistryClassId: "class-b", Reason: "migrate-class", Memo: "deal-123",
 	})
 	require.NoError(err)
-	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassAssociated(key, "class-b", "class-a"))
+	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassAssociated(key, "class-b", "class-a", "migrate-class", "deal-123"))
 	require.NoError(err)
 	require.Equal(sdk.Events{expEvent}, ctx.EventManager().Events())
 
@@ -388,8 +388,8 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_EmitsRoleUpdated() {
 	ownerSigner := []types.RoleSigner{types.NewNFTOwnerSigner(s.user1)}
 	require.Equal([]*types.EventRoleUpdated{
 		types.NewEventRoleUpdated(key, "", types.RegistryRole_REGISTRY_ROLE_SERVICER,
-			[]string{servicer}, []string{newServicer}, ownerSigner, s.user1),
+			[]string{servicer}, []string{newServicer}, ownerSigner, s.user1, "", ""),
 		types.NewEventRoleUpdated(key, "", types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
-			[]string{originator}, []string{}, ownerSigner, s.user1),
+			[]string{originator}, []string{}, ownerSigner, s.user1, "", ""),
 	}, events)
 }

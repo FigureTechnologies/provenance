@@ -224,6 +224,12 @@ func (k Keeper) EvaluateRoleChange(ctx context.Context, key *types.RegistryKey, 
 // affected role's policy, the change is applied immediately. Returns the change id and whether it
 // was applied.
 func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *types.RegistryKey, roleUpdates []types.RoleUpdate) (string, bool, error) {
+	return k.ProposeRoleChangeWithMetadata(ctx, proposer, key, roleUpdates, "", "")
+}
+
+// ProposeRoleChangeWithMetadata is like ProposeRoleChange but also records an audit reason and an
+// optional cross-reference memo on the pending change and emitted events.
+func (k Keeper) ProposeRoleChangeWithMetadata(ctx context.Context, proposer string, key *types.RegistryKey, roleUpdates []types.RoleUpdate, reason, memo string) (string, bool, error) {
 	entry, err := k.GetRegistry(ctx, key)
 	if err != nil {
 		return "", false, err
@@ -254,6 +260,14 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 	// Reject a change that could never be applied, so approvals cannot accumulate on it.
 	if err = k.validateRoleChangeCanApply(ctx, entry, roleUpdates); err != nil {
 		return "", false, err
+	}
+
+	// If the signer is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER, require a non-blank reason
+	// upfront so a maintainer cannot open a reason-less proposal that would later fail to apply.
+	if k.isMaintainerOnlyApprover(ctx, entry, roleUpdates, proposer) {
+		if err = types.ValidateRequiredReason(reason); err != nil {
+			return "", false, err
+		}
 	}
 
 	if change == nil {
@@ -290,6 +304,8 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 			Key:         key,
 			RoleUpdates: roleUpdates,
 			Proposer:    proposer,
+			Reason:      reason,
+			Memo:        memo,
 		}
 		// Set expiry if the module params configure one.
 		if expiry := k.GetParams(ctx).PendingChangeExpiry; expiry > 0 {
@@ -311,7 +327,7 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 		k.EmitEvent(ctx, types.NewEventRoleChangeProposed(change))
 	}
 
-	applied, err := k.recordApprovalAndMaybeApply(ctx, entry, change, proposer)
+	applied, err := k.recordApprovalAndMaybeApply(ctx, entry, change, proposer, reason, memo)
 	if err != nil {
 		return "", false, err
 	}
@@ -325,6 +341,12 @@ func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *typ
 // An expired change is removed without recording the approval, and no error is returned. Returning
 // an error would roll back the removal in a real transaction, leaving the expired record in place.
 func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID string) (applied bool, expired bool, err error) {
+	return k.ApproveRoleChangeWithMetadata(ctx, approver, changeID, "", "")
+}
+
+// ApproveRoleChangeWithMetadata is like ApproveRoleChange but also records an audit reason and an
+// optional cross-reference memo.
+func (k Keeper) ApproveRoleChangeWithMetadata(ctx context.Context, approver, changeID, reason, memo string) (applied bool, expired bool, err error) {
 	change, err := k.GetPendingRoleChange(ctx, changeID)
 	if err != nil {
 		return false, false, err
@@ -358,7 +380,15 @@ func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID
 		return false, false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
 	}
 
-	applied, err = k.recordApprovalAndMaybeApply(ctx, entry, change, approver)
+	// If the approver is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER, require a non-blank
+	// reason on their approval message.
+	if k.isMaintainerOnlyApprover(ctx, entry, change.RoleUpdates, approver) {
+		if err = types.ValidateRequiredReason(reason); err != nil {
+			return false, false, err
+		}
+	}
+
+	applied, err = k.recordApprovalAndMaybeApply(ctx, entry, change, approver, reason, memo)
 	return applied, false, err
 }
 
@@ -399,6 +429,56 @@ func (k Keeper) validateRoleChangeCanApply(ctx context.Context, entry *types.Reg
 	return nil
 }
 
+// isMaintainerOnlyApprover reports whether signer is the maintainer of entry's registry class and
+// is eligible to approve the given role updates ONLY via a REGISTRY_CLASS_ROLE_MAINTAINER selector
+// (i.e. not via any registry role, NFT role, or role_priority selector).
+func (k Keeper) isMaintainerOnlyApprover(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate, signer string) bool {
+	if entry == nil || entry.RegistryClassId == "" {
+		return false
+	}
+	maintainer, err := k.registryClassMaintainer(ctx, entry)
+	if err != nil || signer != maintainer {
+		return false
+	}
+	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+	if err != nil {
+		return false
+	}
+	eligibleViaMaintainer := false
+	for _, update := range roleUpdates {
+		roleAuth, ok := roleAuths[update.Role]
+		if !ok {
+			continue
+		}
+		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
+		for _, auth := range roleAuth.Authorizations {
+			if auth == nil {
+				continue
+			}
+			for _, req := range auth.Signatures {
+				if req == nil {
+					continue
+				}
+				for _, ra := range req.Roles {
+					if ra == nil {
+						continue
+					}
+					addrs, _, rerr := k.resolveRoleAssignmentAddresses(ctx, entry, ra, newAddrs)
+					if rerr != nil || !slices.Contains(addrs, signer) {
+						continue
+					}
+					if _, isClassRole := ra.RoleSelector.(*types.RoleAssignment_RegistryClassRole); isClassRole {
+						eligibleViaMaintainer = true
+					} else {
+						return false
+					}
+				}
+			}
+		}
+	}
+	return eligibleViaMaintainer
+}
+
 // recordApprovalAndMaybeApply adds approver to the change's approval set, evaluates the role's
 // authorization policy against the accumulated approvals, and either applies and removes the
 // change (returns true) or persists the updated change (returns false).
@@ -406,14 +486,20 @@ func (k Keeper) validateRoleChangeCanApply(ctx context.Context, entry *types.Reg
 // Approvals from addresses that are not eligible under any affected role's policy are silently
 // ignored: they can never contribute to satisfying the change, so recording them would only let a
 // third party grow the approval set without bound (state bloat / DoS).
-func (k Keeper) recordApprovalAndMaybeApply(ctx context.Context, entry *types.RegistryEntry, change *types.PendingRoleChange, approver string) (bool, error) {
+func (k Keeper) recordApprovalAndMaybeApply(ctx context.Context, entry *types.RegistryEntry, change *types.PendingRoleChange, approver, reason, memo string) (bool, error) {
 	eligible, err := k.approverEligible(ctx, entry, change, approver)
 	if err != nil {
 		return false, err
 	}
+	if reason != "" {
+		change.Reason = reason
+	}
+	if memo != "" && change.Memo == "" {
+		change.Memo = memo
+	}
 	if eligible && !slices.Contains(change.Approvals, approver) {
 		change.Approvals = append(change.Approvals, approver)
-		k.EmitEvent(ctx, types.NewEventRoleChangeApproved(change.Id, approver))
+		k.EmitEvent(ctx, types.NewEventRoleChangeApproved(change.Id, approver, reason, memo))
 	}
 
 	satisfied, err := k.pendingChangeSatisfied(ctx, entry, change)
@@ -427,7 +513,24 @@ func (k Keeper) recordApprovalAndMaybeApply(ctx context.Context, entry *types.Re
 		return false, nil
 	}
 
-	if err := k.applyPendingChange(ctx, entry, change); err != nil {
+	// Verify that any role change satisfied through REGISTRY_CLASS_ROLE_MAINTAINER carries a
+	// non-blank audit reason before applying mutations.
+	roleSigners := make([][]types.RoleSigner, len(change.RoleUpdates))
+	for i, update := range change.RoleUpdates {
+		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
+		signers, serr := k.roleChangeSigners(ctx, entry, update.Role, newAddrs, change.Approvals)
+		if serr != nil {
+			return false, serr
+		}
+		if signersUseMaintainer(signers) {
+			if rerr := types.ValidateRequiredReason(change.Reason); rerr != nil {
+				return false, rerr
+			}
+		}
+		roleSigners[i] = signers
+	}
+
+	if err := k.applyPendingChange(ctx, entry, change, roleSigners); err != nil {
 		return false, err
 	}
 	if err := k.RemovePendingRoleChange(ctx, change.Id); err != nil {
@@ -536,17 +639,12 @@ func additions(current, desired []string) []string {
 // emits an EventRoleUpdated per role using the accumulated approvals as the authorizing signer set
 // and the change's original proposer as the proposer.
 // before is the pre-mutation entry, captured for previous addresses and signer resolution.
-func (k Keeper) applyPendingChange(ctx context.Context, before *types.RegistryEntry, change *types.PendingRoleChange) error {
+func (k Keeper) applyPendingChange(ctx context.Context, before *types.RegistryEntry, change *types.PendingRoleChange, roleSigners [][]types.RoleSigner) error {
 	if err := k.SetRoles(ctx, change.Key, change.RoleUpdates); err != nil {
 		return err
 	}
-	for _, update := range change.RoleUpdates {
-		newAddrs := additions(before.GetRoleAddrs(update.Role), update.Addresses)
-		signers, err := k.roleChangeSigners(ctx, before, update.Role, newAddrs, change.Approvals)
-		if err != nil {
-			return err
-		}
-		if err := k.emitRoleUpdated(ctx, before, update.Role, signers, change.Proposer); err != nil {
+	for i, update := range change.RoleUpdates {
+		if err := k.emitRoleUpdated(ctx, before, update.Role, roleSigners[i], change.Proposer, change.Reason, change.Memo); err != nil {
 			return err
 		}
 	}

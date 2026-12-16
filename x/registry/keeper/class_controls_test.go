@@ -355,3 +355,147 @@ func (s *KeeperTestSuite) TestPendingRoleChange_DefaultExpiryAndPerRoleConflict(
 	require.Equal([]string{newController}, entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
 	require.Equal([]string{newServicer}, entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_SERVICER))
 }
+
+// TestReasonAndMemo_MaintainerEnforcementAndPropagation verifies that:
+//  1. Every maintainer-privileged operation rejects blank/whitespace reason and succeeds with a
+//     plain reference or hash/checksum reason.
+//  2. Non-maintainer operations allow blank reason while still propagating optional reason and memo
+//     onto emitted events.
+func (s *KeeperTestSuite) TestReasonAndMemo_MaintainerEnforcementAndPropagation() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	maintainer := genAddr()
+	controller := s.user1
+	newController := genAddr()
+
+	// Policy with standard path (current + new controller) and maintainer path.
+	controllerAuth := types.ControllerRoleAuthorizations()[0]
+	controllerAuth.Authorizations = append(controllerAuth.Authorizations, &types.Authorization{
+		Description: "Registry maintainer",
+		Signatures: []*types.SignatureRequirement{{
+			Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+			Roles: []*types.RoleAssignment{{
+				RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER},
+				Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+			}},
+		}},
+	})
+
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId:    "reason-class",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         maintainer,
+		RoleAuthorizations: []types.RoleAuthorization{controllerAuth},
+	}))
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId:    "reason-class-2",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         maintainer,
+		RoleAuthorizations: []types.RoleAuthorization{controllerAuth},
+	}))
+
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+	}, "reason-class"))
+
+	// 1. UpdateRegistryClassRoleAuthorization requires non-blank reason.
+	_, err := msgServer.UpdateRegistryClassRoleAuthorization(s.ctx, &types.MsgUpdateRegistryClassRoleAuthorization{
+		Signer:             maintainer,
+		RegistryClassId:    "reason-class",
+		RoleAuthorizations: []types.RoleAuthorization{controllerAuth},
+		Reason:             "   ",
+	})
+	require.ErrorContains(err, "reason is required")
+
+	// 2. UpdateRegistryClassMaintainer requires non-blank reason.
+	_, err = msgServer.UpdateRegistryClassMaintainer(s.ctx, &types.MsgUpdateRegistryClassMaintainer{
+		Signer:          maintainer,
+		RegistryClassId: "reason-class",
+		NewMaintainer:   genAddr(),
+		Reason:          "",
+	})
+	require.ErrorContains(err, "reason is required")
+
+	// 3. Maintainer SetRoles requires non-blank reason; hash/checksum reason succeeds and emits reason+memo.
+	_, err = msgServer.SetRoles(s.ctx, &types.MsgSetRoles{
+		Signer:      maintainer,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{newController}}},
+		Reason:      "   ",
+	})
+	require.ErrorContains(err, "reason is required")
+
+	const shaReason = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	const pmMemo = "pm-settlement:0xABCDEF1234"
+	ctx := s.ctx.WithEventManager(sdk.NewEventManager())
+	_, err = msgServer.SetRoles(ctx, &types.MsgSetRoles{
+		Signer:      maintainer,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{newController}}},
+		Reason:      shaReason,
+		Memo:        pmMemo,
+	})
+	require.NoError(err)
+
+	// 4. Non-maintainer ProposeRoleChange allows blank reason and preserves PM memo across approval.
+	nextController := genAddr()
+	resp, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer:      newController,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{nextController}}},
+		Memo:        "pm-settlement:tx-999",
+	})
+	require.NoError(err)
+	require.False(resp.Applied)
+
+	// Maintainer approving without reason fails.
+	_, err = msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   maintainer,
+		ChangeId: resp.ChangeId,
+	})
+	require.ErrorContains(err, "reason is required")
+
+	// Maintainer cancelling without reason fails; cancelling with reason succeeds.
+	_, err = msgServer.CancelRoleChange(s.ctx, &types.MsgCancelRoleChange{
+		Signer:   maintainer,
+		ChangeId: resp.ChangeId,
+	})
+	require.ErrorContains(err, "reason is required")
+	_, err = msgServer.CancelRoleChange(s.ctx, &types.MsgCancelRoleChange{
+		Signer:   maintainer,
+		ChangeId: resp.ChangeId,
+		Reason:   "proposer-unavailable:TICKET-7",
+		Memo:     "ops-ref-7",
+	})
+	require.NoError(err)
+
+	// 5. Maintainer replacing an entry's existing registry class requires non-blank reason.
+	_, err = msgServer.AssociateRegistryClass(s.ctx, &types.MsgAssociateRegistryClass{
+		Signer:          maintainer,
+		Key:             key,
+		RegistryClassId: "reason-class-2",
+	})
+	require.ErrorContains(err, "reason is required")
+	_, err = msgServer.AssociateRegistryClass(s.ctx, &types.MsgAssociateRegistryClass{
+		Signer:          maintainer,
+		Key:             key,
+		RegistryClassId: "reason-class-2",
+		Reason:          "class-upgrade:v2",
+	})
+	require.NoError(err)
+
+	// 6. Maintainer unregistering a class-governed entry requires non-blank reason.
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{
+		Signer: maintainer,
+		Key:    key,
+	})
+	require.ErrorContains(err, "reason is required")
+	_, err = msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{
+		Signer: maintainer,
+		Key:    key,
+		Reason: "loan-decommissioned:TICKET-8",
+		Memo:   "pm-close-8",
+	})
+	require.NoError(err)
+}

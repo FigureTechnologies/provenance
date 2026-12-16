@@ -11,6 +11,8 @@ import "gogoproto/gogo.proto";
 message EventNFTRegistered {
   string nft_id         = 1;
   string asset_class_id = 2;
+  string reason         = 3;
+  string memo           = 4;
 }
 
 // EventRoleGranted is the event emitted when an address is granted a role in a registry.
@@ -33,12 +35,16 @@ message EventRoleRevoked {
 message EventNFTUnregistered {
   string nft_id         = 1;
   string asset_class_id = 2;
+  string reason         = 3;
+  string memo           = 4;
 }
 
 // EventRegistryBulkUpdated is the event emitted to indicate that a registry has been updated as part of a bulk process.
 message EventRegistryBulkUpdated {
   string nft_id         = 1;
   string asset_class_id = 2;
+  string reason         = 3;
+  string memo           = 4;
 }
 
 // EventRoleChangeProposed is emitted when a pending role change is opened.
@@ -47,12 +53,16 @@ message EventRoleChangeProposed {
   string asset_class_id = 2;
   string change_id      = 3;
   string proposer       = 4;
+  string reason         = 5;
+  string memo           = 6;
 }
 
 // EventRoleChangeApproved is emitted when a party records an approval for a pending role change.
 message EventRoleChangeApproved {
   string change_id = 1;
   string approver  = 2;
+  string reason    = 3;
+  string memo      = 4;
 }
 
 // EventRoleChangeApplied is emitted when a pending role change accumulates enough approvals and is applied.
@@ -60,6 +70,8 @@ message EventRoleChangeApplied {
   string nft_id         = 1;
   string asset_class_id = 2;
   string change_id      = 3;
+  string reason         = 4;
+  string memo           = 5;
 }
 
 // EventRoleChangeCancelled is emitted when a pending role change is cancelled by its proposer or by
@@ -67,6 +79,8 @@ message EventRoleChangeApplied {
 message EventRoleChangeCancelled {
   string change_id    = 1;
   string cancelled_by = 2;
+  string reason       = 3;
+  string memo         = 4;
 }
 
 // EventRoleChangeExpired is emitted when an expired pending role change is removed from state.
@@ -79,12 +93,16 @@ message EventRegistryClassCreated {
   string registry_class_id = 1;
   string asset_class_id    = 2;
   string maintainer        = 3;
+  string reason            = 4;
+  string memo              = 5;
 }
 
 // EventRegistryClassUpdated is emitted when a registry class's authorization rules are updated.
 message EventRegistryClassUpdated {
   string registry_class_id = 1;
   string maintainer        = 2;
+  string reason            = 3;
+  string memo              = 4;
 }
 
 // EventRegistryClassMaintainerUpdated is emitted when a registry class is transferred to a new
@@ -93,6 +111,8 @@ message EventRegistryClassMaintainerUpdated {
   string registry_class_id   = 1;
   string previous_maintainer = 2;
   string new_maintainer      = 3;
+  string reason              = 4;
+  string memo                = 5;
 }
 
 // EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
@@ -102,10 +122,15 @@ message EventRegistryClassAssociated {
   string asset_class_id             = 2;
   string registry_class_id          = 3;
   string previous_registry_class_id = 4;
+  string reason                     = 5;
+  string memo                       = 6;
 }
 
 // EventParamsUpdated is emitted when the registry module's params are updated via governance.
-message EventParamsUpdated {}
+message EventParamsUpdated {
+  string reason = 1;
+  string memo   = 2;
+}
 
 // RoleSigner describes a role/assignment whose resolved addresses contributed a signature toward
 // authorizing a role change. It is the structured form of an entry in EventRoleUpdated.signers.
@@ -142,4 +167,8 @@ message EventRoleUpdated {
   // message is executed via authz, this is the granter (the account the change was made on behalf
   // of), not the grantee that submitted the transaction.
   string proposer = 8;
+  // reason is the audit reason (plain reference or hash/checksum) associated with this role change.
+  string reason = 9;
+  // memo is the optional cross-reference memo (e.g. settlement tx reference) associated with this role change.
+  string memo = 10;
 }

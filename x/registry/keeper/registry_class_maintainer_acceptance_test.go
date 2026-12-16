@@ -228,6 +228,8 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestSetRoles_MaintainerPath
 		RoleUpdates: []types.RoleUpdate{
 			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.newController}},
 		},
+		Reason: "correction:INC-100",
+		Memo:   "pm-tx-100",
 	})
 	s.Require().NoError(err, "maintainer must satisfy the CONTROLLER policy through the maintainer path")
 	s.Require().Equal([]string{s.newController}, s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
@@ -236,6 +238,8 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestSetRoles_MaintainerPath
 	s.Require().Len(evts, 1)
 	s.Require().Equal([]string{s.controller}, evts[0].PreviousAddresses)
 	s.Require().Equal([]string{s.newController}, evts[0].Addresses)
+	s.Require().Equal("correction:INC-100", evts[0].Reason)
+	s.Require().Equal("pm-tx-100", evts[0].Memo)
 	s.requireMaintainerSigner(evts[0])
 }
 
@@ -249,6 +253,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestGrantAndRevokeRole_Main
 			Key:       key,
 			Role:      types.RegistryRole_REGISTRY_ROLE_CONTROLLER,
 			Addresses: []string{s.controller},
+			Reason:    "correction:revoke-ctrl",
 		})
 		s.Require().NoError(err)
 		s.Require().Empty(s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
@@ -265,6 +270,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestGrantAndRevokeRole_Main
 			Key:       key,
 			Role:      types.RegistryRole_REGISTRY_ROLE_CONTROLLER,
 			Addresses: []string{s.newController},
+			Reason:    "correction:grant-ctrl",
 		})
 		s.Require().NoError(err)
 		s.Require().Equal([]string{s.newController}, s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
@@ -333,9 +339,9 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestMaintainerPathIsOptIn()
 func (s *RegistryClassMaintainerAcceptanceTestSuite) TestProposeRoleChange_MaintainerAppliesImmediately() {
 	key := s.registerClassed("nft-propose")
 
-	_, applied, err := s.registryKeeper.ProposeRoleChange(s.ctx, s.maintainer, key, []types.RoleUpdate{
+	_, applied, err := s.registryKeeper.ProposeRoleChangeWithMetadata(s.ctx, s.maintainer, key, []types.RoleUpdate{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.newController}},
-	})
+	}, "correction:propose-ctrl", "settlement-tx-1")
 	s.Require().NoError(err)
 	s.Require().True(applied, "the maintainer alone satisfies the maintainer path")
 	s.Require().Equal([]string{s.newController}, s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
@@ -345,20 +351,22 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestApproveRoleChange_Maint
 	key := s.registerClassed("nft-approve")
 
 	// The current controller proposes a transfer; the normal path still needs the new controller.
-	changeID, applied, err := s.registryKeeper.ProposeRoleChange(s.ctx, s.controller, key, []types.RoleUpdate{
+	changeID, applied, err := s.registryKeeper.ProposeRoleChangeWithMetadata(s.ctx, s.controller, key, []types.RoleUpdate{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.newController}},
-	})
+	}, "", "pm-settlement-42")
 	s.Require().NoError(err)
 	s.Require().False(applied)
 
 	s.ctx = s.ctx.WithEventManager(sdk.NewEventManager())
-	applied, _, err = s.registryKeeper.ApproveRoleChange(s.ctx, s.maintainer, changeID)
+	applied, _, err = s.registryKeeper.ApproveRoleChangeWithMetadata(s.ctx, s.maintainer, changeID, "foreclosure:NOD-42", "")
 	s.Require().NoError(err)
 	s.Require().True(applied, "the maintainer's approval satisfies the maintainer path")
 	s.Require().Equal([]string{s.newController}, s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
 
 	evts := s.roleUpdatedEvents()
 	s.Require().Len(evts, 1)
+	s.Require().Equal("foreclosure:NOD-42", evts[0].Reason)
+	s.Require().Equal("pm-settlement-42", evts[0].Memo)
 	s.requireMaintainerSigner(evts[0])
 }
 
@@ -426,7 +434,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestUnregisterNFT_ClassEntr
 	s.Require().Error(err, "controller must not unregister a class entry")
 	s.Require().ErrorContains(err, "is not the maintainer of registry class")
 
-	_, err = s.msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.maintainer, Key: key})
+	_, err = s.msgServer.UnregisterNFT(s.ctx, &types.MsgUnregisterNFT{Signer: s.maintainer, Key: key, Reason: "decommission"})
 	s.Require().NoError(err)
 
 	entry, err := s.registryKeeper.GetRegistry(s.ctx, key)
@@ -461,9 +469,12 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestCancelRoleChange_Mainta
 		requireGone(changeID)
 	})
 
-	s.Run("maintainer can cancel", func() {
+	s.Run("maintainer can cancel with reason", func() {
 		changeID := propose()
 		_, err := s.msgServer.CancelRoleChange(s.ctx, &types.MsgCancelRoleChange{Signer: s.maintainer, ChangeId: changeID})
+		s.Require().ErrorContains(err, "reason is required", "maintainer cancel without reason must be rejected")
+
+		_, err = s.msgServer.CancelRoleChange(s.ctx, &types.MsgCancelRoleChange{Signer: s.maintainer, ChangeId: changeID, Reason: "proposer-unavailable:TICKET-99"})
 		s.Require().NoError(err)
 		requireGone(changeID)
 	})

@@ -327,6 +327,7 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestMaintainerBackfillsPart
 		Signer:      s.maintainer,
 		Key:         key,
 		RoleUpdates: updates,
+		Reason:      "migration:backfill-v1",
 	})
 	s.Require().NoError(err)
 	for _, update := range updates {

@@ -442,7 +442,6 @@ type RoleAssignment struct {
 	// priority list.
 	//
 	// Types that are valid to be assigned to RoleSelector:
-	//
 	//	*RoleAssignment_RegistryRole
 	//	*RoleAssignment_NftRole
 	//	*RoleAssignment_RolePriority

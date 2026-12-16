@@ -162,6 +162,7 @@ func (s *RegistryClassAcceptanceTestSuite) TestUpdateRegistryClassRoleAuthorizat
 			Signer:             s.maintainer,
 			RegistryClassId:    "class-update",
 			RoleAuthorizations: []types.RoleAuthorization{servicerRoleAuthorization()},
+			Reason:             "policy-update:v2",
 		})
 		s.Require().NoError(err)
 

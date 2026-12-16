@@ -8,6 +8,57 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
+// MaxLenReason is the maximum length in bytes of the reason field on registry messages.
+const MaxLenReason = 512
+
+// MaxLenMemo is the maximum length in bytes of the memo field on registry messages.
+const MaxLenMemo = 256
+
+// ValidateReason validates an optional reason field (plain reference or hash/checksum).
+func ValidateReason(reason string) error {
+	if len(reason) > MaxLenReason {
+		return NewErrCodeInvalidField("reason", "cannot exceed %d bytes, got %d", MaxLenReason, len(reason))
+	}
+	if strings.Contains(reason, "\x00") {
+		return NewErrCodeInvalidField("reason", "cannot contain a null byte")
+	}
+	return nil
+}
+
+// ValidateRequiredReason validates that reason is non-blank and within bounds.
+func ValidateRequiredReason(reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		return NewErrCodeInvalidField("reason", "reason is required and cannot be blank")
+	}
+	return ValidateReason(reason)
+}
+
+// ValidateMemo validates an optional memo field (e.g. settlement transaction cross-reference).
+func ValidateMemo(memo string) error {
+	if len(memo) > MaxLenMemo {
+		return NewErrCodeInvalidField("memo", "cannot exceed %d bytes, got %d", MaxLenMemo, len(memo))
+	}
+	if strings.Contains(memo, "\x00") {
+		return NewErrCodeInvalidField("memo", "cannot contain a null byte")
+	}
+	return nil
+}
+
+func validateReasonAndMemo(reason, memo string, requireReason bool) []error {
+	var errs []error
+	if requireReason {
+		if err := ValidateRequiredReason(reason); err != nil {
+			errs = append(errs, err)
+		}
+	} else if err := ValidateReason(reason); err != nil {
+		errs = append(errs, err)
+	}
+	if err := ValidateMemo(memo); err != nil {
+		errs = append(errs, err)
+	}
+	return errs
+}
+
 var AllRequestMsgs = []sdk.Msg{
 	(*MsgRegisterNFT)(nil),
 	(*MsgGrantRole)(nil),
@@ -50,6 +101,8 @@ func (m MsgRegisterNFT) ValidateBasic() error {
 		}
 	}
 
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+
 	return errors.Join(errs...)
 }
 
@@ -71,6 +124,8 @@ func (m MsgGrantRole) ValidateBasic() error {
 	if err := validateAddresses(m.Addresses); err != nil {
 		errs = append(errs, NewErrCodeInvalidField("addresses", "%s", err))
 	}
+
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -94,6 +149,8 @@ func (m MsgRevokeRole) ValidateBasic() error {
 		errs = append(errs, NewErrCodeInvalidField("addresses", "%s", err))
 	}
 
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+
 	return errors.Join(errs...)
 }
 
@@ -109,6 +166,7 @@ func (m MsgSetRoles) ValidateBasic() error {
 	}
 
 	errs = append(errs, validateRoleUpdates(m.RoleUpdates)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -125,6 +183,7 @@ func (m MsgProposeRoleChange) ValidateBasic() error {
 	}
 
 	errs = append(errs, validateRoleUpdates(m.RoleUpdates)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -178,6 +237,8 @@ func (m MsgApproveRoleChange) ValidateBasic() error {
 		errs = append(errs, NewErrCodeInvalidField("change_id", "%s", err))
 	}
 
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+
 	return errors.Join(errs...)
 }
 
@@ -193,6 +254,8 @@ func (m MsgCancelRoleChange) ValidateBasic() error {
 	} else if err := ValidatePendingRoleChangeID(m.ChangeId); err != nil {
 		errs = append(errs, NewErrCodeInvalidField("change_id", "%s", err))
 	}
+
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -215,6 +278,8 @@ func (m MsgAssociateRegistryClass) ValidateBasic() error {
 	} else if err := ValidateRegistryClassID(m.RegistryClassId); err != nil {
 		errs = append(errs, NewErrCodeInvalidField("registry_class_id", "%s", err))
 	}
+
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -244,6 +309,7 @@ func (m MsgCreateRegistryClass) ValidateBasic() error {
 	}
 
 	errs = append(errs, validateRoleAuthorizations(m.RoleAuthorizations)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -260,6 +326,7 @@ func (m MsgUpdateRegistryClassRoleAuthorization) ValidateBasic() error {
 	}
 
 	errs = append(errs, validateRoleAuthorizations(m.RoleAuthorizations)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, true)...)
 
 	return errors.Join(errs...)
 }
@@ -277,6 +344,8 @@ func (m MsgUpdateRegistryClassMaintainer) ValidateBasic() error {
 		errs = append(errs, NewErrCodeInvalidField("new_maintainer", "new_maintainer must differ from the signer"))
 	}
 
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, true)...)
+
 	return errors.Join(errs...)
 }
 
@@ -288,6 +357,7 @@ func (m MsgGovUpdateRegistryClassMaintainer) ValidateBasic() error {
 	}
 
 	errs = append(errs, validateMaintainerUpdate(m.RegistryClassId, m.NewMaintainer)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -317,6 +387,8 @@ func (m MsgUpdateParams) ValidateBasic() error {
 		errs = append(errs, NewErrCodeInvalidField("params", "%s", err))
 	}
 
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+
 	return errors.Join(errs...)
 }
 
@@ -330,6 +402,8 @@ func (m MsgUnregisterNFT) ValidateBasic() error {
 	if err := m.Key.Validate(); err != nil {
 		errs = append(errs, NewErrCodeInvalidField("key", "%s", err))
 	}
+
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }
@@ -353,6 +427,8 @@ func (m MsgRegistryBulkUpdate) ValidateBasic() error {
 			errs = append(errs, NewErrCodeInvalidField("entry", "%d: roles cannot be empty", i))
 		}
 	}
+
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
 }

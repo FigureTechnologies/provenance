@@ -39,7 +39,7 @@ func (s *KeeperTestSuite) TestUpdateRegistryClassMaintainer() {
 	update := func(signer, registryClassID string) error {
 		return s.runTx(func(ctx sdk.Context) error {
 			_, err := msgServer.UpdateRegistryClassMaintainer(ctx, &types.MsgUpdateRegistryClassMaintainer{
-				Signer: signer, RegistryClassId: registryClassID, NewMaintainer: newMaintainer,
+				Signer: signer, RegistryClassId: registryClassID, NewMaintainer: newMaintainer, Reason: "key-rotation",
 			})
 			return err
 		})
@@ -56,7 +56,7 @@ func (s *KeeperTestSuite) TestUpdateRegistryClassMaintainer() {
 	require.NoError(update(s.user1, class.RegistryClassId))
 	s.requireMaintainer(class.RegistryClassId, newMaintainer)
 
-	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassMaintainerUpdated(class.RegistryClassId, s.user1, newMaintainer))
+	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassMaintainerUpdated(class.RegistryClassId, s.user1, newMaintainer, "key-rotation", ""))
 	require.NoError(err)
 	require.Equal(sdk.Events{expEvent}, s.ctx.EventManager().Events())
 
@@ -66,12 +66,12 @@ func (s *KeeperTestSuite) TestUpdateRegistryClassMaintainer() {
 	require.NoError(s.app.RegistryKeeper.UpdateRegistryClassRoleAuthorization(s.ctx, newMaintainer, class.RegistryClassId, nil))
 
 	err = s.runTx(func(ctx sdk.Context) error {
-		_, err := msgServer.UnregisterNFT(ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key})
+		_, err := msgServer.UnregisterNFT(ctx, &types.MsgUnregisterNFT{Signer: s.user1, Key: key, Reason: "cleanup"})
 		return err
 	})
 	require.ErrorIs(err, types.ErrUnauthorized, "the previous maintainer must not be able to unregister entries")
 	require.NoError(s.runTx(func(ctx sdk.Context) error {
-		_, err := msgServer.UnregisterNFT(ctx, &types.MsgUnregisterNFT{Signer: newMaintainer, Key: key})
+		_, err := msgServer.UnregisterNFT(ctx, &types.MsgUnregisterNFT{Signer: newMaintainer, Key: key, Reason: "cleanup"})
 		return err
 	}))
 }

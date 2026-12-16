@@ -126,6 +126,11 @@ message PendingRoleChange {
 
   // expires_at is the block time after which this pending change is no longer valid.
   // Zero value means no expiry.
-  google.protobuf.Timestamp expires_at = 6
-      [(gogoproto.stdtime) = true, (gogoproto.nullable) = false];
+  google.protobuf.Timestamp expires_at = 6 [(gogoproto.stdtime) = true, (gogoproto.nullable) = false];
+
+  // reason is the audit reason (plain reference or hash/checksum) attached to this pending change.
+  string reason = 7;
+
+  // memo is the optional cross-reference memo (e.g. settlement tx reference) attached to this pending change.
+  string memo = 8;
 }

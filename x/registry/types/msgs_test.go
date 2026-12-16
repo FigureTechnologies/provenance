@@ -298,7 +298,8 @@ func TestMsgUpdateRegistryClassMaintainer_ValidateBasic(t *testing.T) {
 		msg  MsgUpdateRegistryClassMaintainer
 		exp  string
 	}{
-		{name: "valid", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass", NewMaintainer: newMaintainer}},
+		{name: "valid", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass", NewMaintainer: newMaintainer, Reason: "key-rotation"}},
+		{name: "blank reason", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "rclass", NewMaintainer: newMaintainer, Reason: "   "}, exp: "invalid reason: reason is required"},
 		{name: "bad signer", msg: MsgUpdateRegistryClassMaintainer{Signer: "bad", RegistryClassId: "rclass", NewMaintainer: newMaintainer}, exp: "invalid signer: decoding bech32"},
 		{name: "empty registry_class_id", msg: MsgUpdateRegistryClassMaintainer{Signer: current, NewMaintainer: newMaintainer}, exp: "invalid registry_class_id: must be between 1 and 128 characters"},
 		{name: "registry_class_id with invalid characters", msg: MsgUpdateRegistryClassMaintainer{Signer: current, RegistryClassId: "r_class", NewMaintainer: newMaintainer}, exp: "invalid registry_class_id: \"r_class\" must only contain alphanumeric"},
@@ -473,4 +474,23 @@ func TestValidatePendingRoleChangeID_GeneratedID(t *testing.T) {
 		t.Fatalf("generated id length = %d, expected %d", len(id), MaxLenPendingRoleChangeID)
 	}
 	assertions.RequireErrorContents(t, ValidatePendingRoleChangeID(id), nil)
+}
+
+func TestValidateReasonAndMemo(t *testing.T) {
+	assertions.RequireErrorContents(t, ValidateReason(""), nil)
+	assertions.RequireErrorContents(t, ValidateReason("foreclosure:NOD-123"), nil)
+	assertions.RequireErrorContents(t, ValidateReason("sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), nil)
+	assertions.RequireErrorContents(t, ValidateReason(strings.Repeat("a", MaxLenReason)), nil)
+	assertions.RequireErrorContents(t, ValidateReason(strings.Repeat("a", MaxLenReason+1)), []string{"cannot exceed 512 bytes"})
+	assertions.RequireErrorContents(t, ValidateReason("bad\x00reason"), []string{"null byte"})
+
+	assertions.RequireErrorContents(t, ValidateRequiredReason(""), []string{"reason is required"})
+	assertions.RequireErrorContents(t, ValidateRequiredReason("   \t\n "), []string{"reason is required"})
+	assertions.RequireErrorContents(t, ValidateRequiredReason("ok"), nil)
+
+	assertions.RequireErrorContents(t, ValidateMemo(""), nil)
+	assertions.RequireErrorContents(t, ValidateMemo("pm-tx:0x1234"), nil)
+	assertions.RequireErrorContents(t, ValidateMemo(strings.Repeat("m", MaxLenMemo)), nil)
+	assertions.RequireErrorContents(t, ValidateMemo(strings.Repeat("m", MaxLenMemo+1)), []string{"cannot exceed 256 bytes"})
+	assertions.RequireErrorContents(t, ValidateMemo("bad\x00memo"), []string{"null byte"})
 }

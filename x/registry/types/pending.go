@@ -95,5 +95,7 @@ func (m *PendingRoleChange) Validate() error {
 		seenApprovals[strings.ToLower(approver)] = true
 	}
 
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+
 	return errors.Join(errs...)
 }

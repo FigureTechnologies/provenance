@@ -85,6 +85,10 @@ func (k Keeper) SetRegistryClass(ctx context.Context, class types.RegistryClass)
 // CreateRegistryClass stores a new registry class. It returns an error if a class already exists
 // with the same id.
 func (k Keeper) CreateRegistryClass(ctx context.Context, class types.RegistryClass) error {
+	return k.createRegistryClass(ctx, class, "", "")
+}
+
+func (k Keeper) createRegistryClass(ctx context.Context, class types.RegistryClass, reason, memo string) error {
 	if err := class.Validate(); err != nil {
 		return err
 	}
@@ -101,7 +105,7 @@ func (k Keeper) CreateRegistryClass(ctx context.Context, class types.RegistryCla
 		return fmt.Errorf("could not set registry class: %w", err)
 	}
 
-	k.EmitEvent(ctx, types.NewEventRegistryClassCreated(&class))
+	k.EmitEvent(ctx, types.NewEventRegistryClassCreated(&class, reason, memo))
 	return nil
 }
 
@@ -109,6 +113,10 @@ func (k Keeper) CreateRegistryClass(ctx context.Context, class types.RegistryCla
 // class. Only the current maintainer (the provided signer) may update the rules. The asset class id
 // is immutable; the maintainer can only be changed with UpdateRegistryClassMaintainer.
 func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer, registryClassID string, roleAuths []types.RoleAuthorization) error {
+	return k.updateRegistryClassRoleAuthorization(ctx, signer, registryClassID, roleAuths, "", "", false)
+}
+
+func (k Keeper) updateRegistryClassRoleAuthorization(ctx context.Context, signer, registryClassID string, roleAuths []types.RoleAuthorization, reason, memo string, requireReason bool) error {
 	class, err := k.GetRegistryClass(ctx, registryClassID)
 	if err != nil {
 		return fmt.Errorf("could not get registry class: %w", err)
@@ -122,6 +130,11 @@ func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer
 			fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, registryClassID),
 		)
 	}
+	if requireReason {
+		if err = types.ValidateRequiredReason(reason); err != nil {
+			return err
+		}
+	}
 
 	class.RoleAuthorizations = roleAuths
 	if err = class.Validate(); err != nil {
@@ -131,7 +144,7 @@ func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer
 		return fmt.Errorf("could not set registry class: %w", err)
 	}
 
-	k.EmitEvent(ctx, types.NewEventRegistryClassUpdated(class))
+	k.EmitEvent(ctx, types.NewEventRegistryClassUpdated(class, reason, memo))
 	return nil
 }
 
@@ -139,6 +152,10 @@ func (k Keeper) UpdateRegistryClassRoleAuthorization(ctx context.Context, signer
 // it must be the current maintainer; the caller is responsible for authorizing an empty signer (e.g.
 // a governance proposal). The new maintainer must differ from the current one.
 func (k Keeper) UpdateRegistryClassMaintainer(ctx context.Context, signer, registryClassID, newMaintainer string) error {
+	return k.updateRegistryClassMaintainer(ctx, signer, registryClassID, newMaintainer, "", "", false)
+}
+
+func (k Keeper) updateRegistryClassMaintainer(ctx context.Context, signer, registryClassID, newMaintainer, reason, memo string, requireReason bool) error {
 	class, err := k.GetRegistryClass(ctx, registryClassID)
 	if err != nil {
 		return fmt.Errorf("could not get registry class: %w", err)
@@ -151,6 +168,11 @@ func (k Keeper) UpdateRegistryClassMaintainer(ctx context.Context, signer, regis
 		return types.NewErrCodeUnauthorized(
 			fmt.Sprintf("signer %q is not the maintainer of registry class %q", signer, registryClassID),
 		)
+	}
+	if requireReason {
+		if err = types.ValidateRequiredReason(reason); err != nil {
+			return err
+		}
 	}
 	if strings.EqualFold(newMaintainer, class.Maintainer) {
 		return types.NewErrCodeInvalidField("new_maintainer",
@@ -166,7 +188,7 @@ func (k Keeper) UpdateRegistryClassMaintainer(ctx context.Context, signer, regis
 		return fmt.Errorf("could not set registry class: %w", err)
 	}
 
-	k.EmitEvent(ctx, types.NewEventRegistryClassMaintainerUpdated(registryClassID, previous, newMaintainer))
+	k.EmitEvent(ctx, types.NewEventRegistryClassMaintainerUpdated(registryClassID, previous, newMaintainer, reason, memo))
 	return nil
 }
 
