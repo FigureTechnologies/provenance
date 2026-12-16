@@ -29,6 +29,9 @@ func TestAllMsgsGetSigners(t *testing.T) {
 		func(signer string) sdk.Msg { return &MsgUpdateRegistryClassMaintainer{Signer: signer} },
 		func(signer string) sdk.Msg { return &MsgGovUpdateRegistryClassMaintainer{Authority: signer} },
 		func(signer string) sdk.Msg { return &MsgUpdateParams{Authority: signer} },
+		func(signer string) sdk.Msg { return &MsgBatchSetRoles{Signer: signer} },
+		func(signer string) sdk.Msg { return &MsgBatchProposeRoleChange{Signer: signer} },
+		func(signer string) sdk.Msg { return &MsgBatchApproveRoleChange{Signer: signer} },
 	}
 	msgMakersMulti := []testutil.MsgMakerMulti{}
 
@@ -493,4 +496,26 @@ func TestValidateReasonAndMemo(t *testing.T) {
 	assertions.RequireErrorContents(t, ValidateMemo(strings.Repeat("m", MaxLenMemo)), nil)
 	assertions.RequireErrorContents(t, ValidateMemo(strings.Repeat("m", MaxLenMemo+1)), []string{"cannot exceed 256 bytes"})
 	assertions.RequireErrorContents(t, ValidateMemo("bad\x00memo"), []string{"null byte"})
+}
+
+func TestBatchMsgs_ValidateBasic(t *testing.T) {
+	signer := sdk.AccAddress("batch_signer________").String()
+	addr := sdk.AccAddress("batch_holder________").String()
+	key1 := &RegistryKey{AssetClassId: "class1", NftId: "nft1"}
+	key2 := &RegistryKey{AssetClassId: "class1", NftId: "nft2"}
+	item1 := BatchRoleUpdateItem{Key: key1, RoleUpdates: []RoleUpdate{{Role: RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{addr}}}}
+	item2 := BatchRoleUpdateItem{Key: key2, RoleUpdates: []RoleUpdate{{Role: RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{addr}}}}
+	id1 := NewPendingRoleChangeID(key1, item1.RoleUpdates)
+	id2 := NewPendingRoleChangeID(key2, item2.RoleUpdates)
+
+	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer, Items: []BatchRoleUpdateItem{item1, item2}}).ValidateBasic(), nil)
+	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer}).ValidateBasic(), []string{"must contain between 1 and 100 items"})
+	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer, Items: []BatchRoleUpdateItem{item1, item1}}).ValidateBasic(), []string{"duplicate key"})
+
+	assertions.RequireErrorContents(t, (MsgBatchProposeRoleChange{Signer: signer, Items: []BatchRoleUpdateItem{item1, item2}}).ValidateBasic(), nil)
+	assertions.RequireErrorContents(t, (MsgBatchProposeRoleChange{Signer: signer, Items: make([]BatchRoleUpdateItem, MaxBatchRoleChangeItems+1)}).ValidateBasic(), []string{"must contain between 1 and 100 items"})
+
+	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer, ChangeIds: []string{id1, id2}}).ValidateBasic(), nil)
+	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer}).ValidateBasic(), []string{"must contain between 1 and 100 items"})
+	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer, ChangeIds: []string{id1, id1}}).ValidateBasic(), []string{"duplicate change_id"})
 }

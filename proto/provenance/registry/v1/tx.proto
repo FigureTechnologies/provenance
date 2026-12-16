@@ -101,6 +101,15 @@ service Msg {
   // including the default role authorization policies. The authority must be the governance module
   // account address.
   rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+
+  // BatchSetRoles atomically sets roles across multiple registry entries in one message.
+  rpc BatchSetRoles(MsgBatchSetRoles) returns (MsgBatchSetRolesResponse);
+
+  // BatchProposeRoleChange atomically proposes role changes across multiple registry entries in one message.
+  rpc BatchProposeRoleChange(MsgBatchProposeRoleChange) returns (MsgBatchProposeRoleChangeResponse);
+
+  // BatchApproveRoleChange atomically approves multiple pending role changes in one message.
+  rpc BatchApproveRoleChange(MsgBatchApproveRoleChange) returns (MsgBatchApproveRoleChangeResponse);
 }
 
 // MsgRegisterNFT represents a message to register a new NFT in the registry.
@@ -530,3 +539,108 @@ message MsgUpdateParams {
 
 // MsgUpdateParamsResponse defines the response for UpdateParams.
 message MsgUpdateParamsResponse {}
+
+// BatchRoleUpdateItem pairs a registry entry key with the desired-state role updates for that entry.
+message BatchRoleUpdateItem {
+  // key identifies the registry entry to update.
+  RegistryKey key = 1;
+
+  // role_updates contains the desired state for each role to update on this entry.
+  repeated RoleUpdate role_updates = 2 [(gogoproto.nullable) = false];
+}
+
+// MsgBatchSetRoles atomically sets roles across multiple registry entries in a single message.
+// All items succeed or the entire message fails.
+message MsgBatchSetRoles {
+  option (cosmos.msg.v1.signer) = "signer";
+
+  // signer is the address authorizing every role update in the batch.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // items lists the registry entries and desired role updates to apply.
+  repeated BatchRoleUpdateItem items = 2 [(gogoproto.nullable) = false];
+
+  // reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+  // item is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+  string reason = 3;
+
+  // memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+  string memo = 4;
+}
+
+// MsgBatchSetRolesResponse defines the response for BatchSetRoles.
+message MsgBatchSetRolesResponse {}
+
+// MsgBatchProposeRoleChange atomically opens (or co-approves) pending role changes across multiple
+// registry entries in a single message. All items succeed or the entire message fails.
+message MsgBatchProposeRoleChange {
+  option (cosmos.msg.v1.signer) = "signer";
+
+  // signer is the address proposing every change in the batch.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // items lists the registry entries and desired role updates to propose.
+  repeated BatchRoleUpdateItem items = 2 [(gogoproto.nullable) = false];
+
+  // reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+  // item is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+  string reason = 3;
+
+  // memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+  string memo = 4;
+}
+
+// BatchProposeRoleChangeResult reports the outcome for a single item in MsgBatchProposeRoleChange.
+message BatchProposeRoleChangeResult {
+  // key identifies the registry entry for this result.
+  RegistryKey key = 1;
+
+  // change_id is the deterministic identifier of the pending change.
+  string change_id = 2;
+
+  // applied is true if the proposal alone satisfied the policy and the change was applied.
+  bool applied = 3;
+}
+
+// MsgBatchProposeRoleChangeResponse defines the response for BatchProposeRoleChange.
+message MsgBatchProposeRoleChangeResponse {
+  // results contains one entry per input item, in the same order.
+  repeated BatchProposeRoleChangeResult results = 1 [(gogoproto.nullable) = false];
+}
+
+// MsgBatchApproveRoleChange atomically records single-signer approvals across multiple pending
+// role changes in a single message. All items succeed or the entire message fails.
+message MsgBatchApproveRoleChange {
+  option (cosmos.msg.v1.signer) = "signer";
+
+  // signer is the approving party for every pending change in the batch.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // change_ids lists the identifiers of the pending changes to approve.
+  repeated string change_ids = 2;
+
+  // reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+  // approval authorizes a change via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+  string reason = 3;
+
+  // memo is an optional cross-reference memo recorded on emitted events.
+  string memo = 4;
+}
+
+// BatchApproveRoleChangeResult reports the outcome for a single change id in MsgBatchApproveRoleChange.
+message BatchApproveRoleChangeResult {
+  // change_id is the identifier of the pending change.
+  string change_id = 1;
+
+  // applied is true if this approval satisfied the policy and the change was applied.
+  bool applied = 2;
+
+  // expired is true if the pending change had expired and was removed without applying.
+  bool expired = 3;
+}
+
+// MsgBatchApproveRoleChangeResponse defines the response for BatchApproveRoleChange.
+message MsgBatchApproveRoleChangeResponse {
+  // results contains one entry per input change_id, in the same order.
+  repeated BatchApproveRoleChangeResult results = 1 [(gogoproto.nullable) = false];
+}

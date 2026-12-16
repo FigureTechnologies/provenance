@@ -71,6 +71,9 @@ func CmdTx() *cobra.Command {
 		CmdUpdateRegistryClassMaintainer(),
 		CmdGovUpdateRegistryClassMaintainer(),
 		CmdUpdateParams(),
+		CmdBatchSetRoles(),
+		CmdBatchProposeRoleChange(),
+		CmdBatchApproveRoleChange(),
 	)
 
 	return cmd
@@ -766,6 +769,126 @@ defaults to the governance module account address; use --authority to override.`
 	provcli.AddAuthorityFlagToCmd(cmd)
 	flags.AddTxFlagsToCmd(cmd)
 	return cmd
+}
+
+// CmdBatchSetRoles returns the command to set roles across multiple registry entries from a JSON file.
+func CmdBatchSetRoles() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "batch-set-roles <items_json_file>",
+		Short: "Atomically set roles across multiple registry entries from a JSON file",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+			jsonData, err := os.ReadFile(args[0])
+			if err != nil {
+				return fmt.Errorf("failed to read file: %w", err)
+			}
+			items, err := parseBatchRoleUpdateItems(clientCtx.Codec, jsonData)
+			if err != nil {
+				return err
+			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
+			msg := types.MsgBatchSetRoles{
+				Signer: clientCtx.GetFromAddress().String(),
+				Items:  items,
+				Reason: reason,
+				Memo:   memo,
+			}
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	addReasonAndMemoFlags(cmd)
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdBatchProposeRoleChange returns the command to propose role changes across multiple entries.
+func CmdBatchProposeRoleChange() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "batch-propose-role-change <items_json_file>",
+		Short: "Atomically propose role changes across multiple registry entries from a JSON file",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+			jsonData, err := os.ReadFile(args[0])
+			if err != nil {
+				return fmt.Errorf("failed to read file: %w", err)
+			}
+			items, err := parseBatchRoleUpdateItems(clientCtx.Codec, jsonData)
+			if err != nil {
+				return err
+			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
+			msg := types.MsgBatchProposeRoleChange{
+				Signer: clientCtx.GetFromAddress().String(),
+				Items:  items,
+				Reason: reason,
+				Memo:   memo,
+			}
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	addReasonAndMemoFlags(cmd)
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdBatchApproveRoleChange returns the command to approve multiple pending role changes in one message.
+func CmdBatchApproveRoleChange() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "batch-approve-role-change <change_id> [change_id...]",
+		Short: "Atomically approve multiple pending role changes by their ids",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+			reason, memo, err := getReasonAndMemo(cmd)
+			if err != nil {
+				return err
+			}
+			msg := types.MsgBatchApproveRoleChange{
+				Signer:    clientCtx.GetFromAddress().String(),
+				ChangeIds: args,
+				Reason:    reason,
+				Memo:      memo,
+			}
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+		},
+	}
+
+	addReasonAndMemoFlags(cmd)
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+func parseBatchRoleUpdateItems(cdc codec.JSONCodec, jsonData []byte) ([]types.BatchRoleUpdateItem, error) {
+	var rawItems []json.RawMessage
+	if err := json.Unmarshal(jsonData, &rawItems); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal JSON array: %w", err)
+	}
+	items := make([]types.BatchRoleUpdateItem, len(rawItems))
+	for i, raw := range rawItems {
+		if err := cdc.UnmarshalJSON(raw, &items[i]); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal item %d: %w", i, err)
+		}
+	}
+	return items, nil
 }
 
 // An empty address list (e.g. "role=") clears the role.

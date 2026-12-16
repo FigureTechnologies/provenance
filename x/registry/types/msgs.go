@@ -59,6 +59,9 @@ func validateReasonAndMemo(reason, memo string, requireReason bool) []error {
 	return errs
 }
 
+// MaxBatchRoleChangeItems is the maximum number of items allowed in a single batch role-change message.
+const MaxBatchRoleChangeItems = 100
+
 var AllRequestMsgs = []sdk.Msg{
 	(*MsgRegisterNFT)(nil),
 	(*MsgGrantRole)(nil),
@@ -75,6 +78,9 @@ var AllRequestMsgs = []sdk.Msg{
 	(*MsgUpdateRegistryClassMaintainer)(nil),
 	(*MsgGovUpdateRegistryClassMaintainer)(nil),
 	(*MsgUpdateParams)(nil),
+	(*MsgBatchSetRoles)(nil),
+	(*MsgBatchProposeRoleChange)(nil),
+	(*MsgBatchApproveRoleChange)(nil),
 }
 
 // ValidateBasic validates the MsgRegisterNFT message
@@ -431,6 +437,76 @@ func (m MsgRegistryBulkUpdate) ValidateBasic() error {
 	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
 
 	return errors.Join(errs...)
+}
+
+// ValidateBasic validates the MsgBatchSetRoles message.
+func (m MsgBatchSetRoles) ValidateBasic() error {
+	var errs []error
+	if _, err := sdk.AccAddressFromBech32(m.Signer); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("signer", "%s", err))
+	}
+	errs = append(errs, validateBatchRoleUpdateItems(m.Items)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+	return errors.Join(errs...)
+}
+
+// ValidateBasic validates the MsgBatchProposeRoleChange message.
+func (m MsgBatchProposeRoleChange) ValidateBasic() error {
+	var errs []error
+	if _, err := sdk.AccAddressFromBech32(m.Signer); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("signer", "%s", err))
+	}
+	errs = append(errs, validateBatchRoleUpdateItems(m.Items)...)
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+	return errors.Join(errs...)
+}
+
+// ValidateBasic validates the MsgBatchApproveRoleChange message.
+func (m MsgBatchApproveRoleChange) ValidateBasic() error {
+	var errs []error
+	if _, err := sdk.AccAddressFromBech32(m.Signer); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("signer", "%s", err))
+	}
+	if len(m.ChangeIds) == 0 || len(m.ChangeIds) > MaxBatchRoleChangeItems {
+		errs = append(errs, NewErrCodeInvalidField("change_ids", "must contain between 1 and %d items, got %d", MaxBatchRoleChangeItems, len(m.ChangeIds)))
+	}
+	seen := make(map[string]bool, len(m.ChangeIds))
+	for i, id := range m.ChangeIds {
+		if err := ValidatePendingRoleChangeID(id); err != nil {
+			errs = append(errs, NewErrCodeInvalidField("change_ids", "%d: %s", i, err))
+			continue
+		}
+		if seen[id] {
+			errs = append(errs, NewErrCodeInvalidField("change_ids", "%d: duplicate change_id %q", i, id))
+			continue
+		}
+		seen[id] = true
+	}
+	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+	return errors.Join(errs...)
+}
+
+func validateBatchRoleUpdateItems(items []BatchRoleUpdateItem) []error {
+	if len(items) == 0 || len(items) > MaxBatchRoleChangeItems {
+		return []error{NewErrCodeInvalidField("items", "must contain between 1 and %d items, got %d", MaxBatchRoleChangeItems, len(items))}
+	}
+	var errs []error
+	seenKeys := make(map[string]bool, len(items))
+	for i, item := range items {
+		if item.Key == nil {
+			errs = append(errs, NewErrCodeInvalidField("items", "%d: key is required", i))
+		} else if err := item.Key.Validate(); err != nil {
+			errs = append(errs, NewErrCodeInvalidField("items", "%d: key: %s", i, err))
+		} else if keyStr := item.Key.String(); seenKeys[keyStr] {
+			errs = append(errs, NewErrCodeInvalidField("items", "%d: duplicate key %q", i, keyStr))
+		} else {
+			seenKeys[keyStr] = true
+		}
+		for _, err := range validateRoleUpdates(item.RoleUpdates) {
+			errs = append(errs, NewErrCodeInvalidField("items", "%d: %s", i, err))
+		}
+	}
+	return errs
 }
 
 func validateAddresses(addrs []string) error {

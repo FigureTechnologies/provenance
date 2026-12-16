@@ -648,3 +648,70 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 
 	return &types.MsgRegistryBulkUpdateResponse{}, nil
 }
+
+// BatchSetRoles atomically sets roles across multiple registry entries in a single message.
+// The outer message charges one flat fee; each additional item charges one MsgSetRoles fee.
+func (k msgServer) BatchSetRoles(ctx context.Context, msg *types.MsgBatchSetRoles) (*types.MsgBatchSetRolesResponse, error) {
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	for i, item := range msg.Items {
+		if _, err := k.SetRoles(ctx, &types.MsgSetRoles{
+			Signer:      msg.Signer,
+			Key:         item.Key,
+			RoleUpdates: item.RoleUpdates,
+			Reason:      msg.Reason,
+			Memo:        msg.Memo,
+		}); err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
+		}
+		if i > 0 {
+			antewrapper.ConsumeMsg(sdkCtx, &types.MsgSetRoles{})
+		}
+	}
+	return &types.MsgBatchSetRolesResponse{}, nil
+}
+
+// BatchProposeRoleChange atomically proposes role changes across multiple registry entries in a
+// single message. The outer message charges one flat fee; each additional item charges one
+// MsgProposeRoleChange fee.
+func (k msgServer) BatchProposeRoleChange(ctx context.Context, msg *types.MsgBatchProposeRoleChange) (*types.MsgBatchProposeRoleChangeResponse, error) {
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	results := make([]types.BatchProposeRoleChangeResult, len(msg.Items))
+	for i, item := range msg.Items {
+		id, applied, err := k.ProposeRoleChangeWithMetadata(ctx, msg.Signer, item.Key, item.RoleUpdates, msg.Reason, msg.Memo)
+		if err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
+		}
+		results[i] = types.BatchProposeRoleChangeResult{
+			Key:      item.Key,
+			ChangeId: id,
+			Applied:  applied,
+		}
+		if i > 0 {
+			antewrapper.ConsumeMsg(sdkCtx, &types.MsgProposeRoleChange{})
+		}
+	}
+	return &types.MsgBatchProposeRoleChangeResponse{Results: results}, nil
+}
+
+// BatchApproveRoleChange atomically approves multiple pending role changes in a single message.
+// The outer message charges one flat fee; each additional change_id charges one
+// MsgApproveRoleChange fee.
+func (k msgServer) BatchApproveRoleChange(ctx context.Context, msg *types.MsgBatchApproveRoleChange) (*types.MsgBatchApproveRoleChangeResponse, error) {
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	results := make([]types.BatchApproveRoleChangeResult, len(msg.ChangeIds))
+	for i, changeID := range msg.ChangeIds {
+		applied, expired, err := k.ApproveRoleChangeWithMetadata(ctx, msg.Signer, changeID, msg.Reason, msg.Memo)
+		if err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
+		}
+		results[i] = types.BatchApproveRoleChangeResult{
+			ChangeId: changeID,
+			Applied:  applied,
+			Expired:  expired,
+		}
+		if i > 0 {
+			antewrapper.ConsumeMsg(sdkCtx, &types.MsgApproveRoleChange{})
+		}
+	}
+	return &types.MsgBatchApproveRoleChangeResponse{Results: results}, nil
+}
