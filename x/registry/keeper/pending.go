@@ -211,26 +211,8 @@ func (k Keeper) EvaluateRoleChange(ctx context.Context, key *types.RegistryKey, 
 		return err
 	}
 	for _, update := range roleUpdates {
-		roleAuth, ok := roleAuths[update.Role]
-		if !ok {
-			// Legacy fallback: at least one approver must own the NFT.
-			owns := false
-			for _, a := range approvers {
-				if k.ValidateNFTOwner(ctx, &key.AssetClassId, &key.NftId, a) == nil {
-					owns = true
-					break
-				}
-			}
-			if !owns {
-				return types.NewErrCodeUnauthorized(
-					"role " + update.Role.ShortString() + " has no authorization policy; the NFT owner must approve",
-				)
-			}
-			continue
-		}
-
 		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
-		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, approvers); err != nil {
+		if err := k.authorizeRoleChange(ctx, roleAuths, entry, update.Role, newAddrs, approvers); err != nil {
 			return err
 		}
 	}
@@ -388,6 +370,9 @@ func (k Keeper) validateRoleChangeCanApply(ctx context.Context, entry *types.Reg
 	for _, update := range roleUpdates {
 		roleAuth, ok := roleAuths[update.Role]
 		if !ok {
+			if entry.RegistryClassId != "" {
+				return roleNotAuthorizedByClassError(update.Role, entry.RegistryClassId)
+			}
 			if len(k.GetNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId)) == 0 {
 				return types.NewErrCodeUnauthorized(
 					"role " + update.Role.ShortString() + " has no authorization policy and the NFT has no owner to approve the change",
@@ -454,7 +439,10 @@ func (k Keeper) approverEligible(ctx context.Context, entry *types.RegistryEntry
 	for _, update := range change.RoleUpdates {
 		roleAuth, ok := roleAuths[update.Role]
 		if !ok {
-			// Non-policy role: only the NFT owner can satisfy the fallback.
+			if entry.RegistryClassId != "" {
+				continue
+			}
+			// Non-policy role on a classless entry: only the NFT owner can satisfy the fallback.
 			if k.ValidateNFTOwner(ctx, &change.Key.AssetClassId, &change.Key.NftId, approver) == nil {
 				return true, nil
 			}
@@ -480,7 +468,10 @@ func (k Keeper) pendingChangeSatisfied(ctx context.Context, entry *types.Registr
 	for _, update := range change.RoleUpdates {
 		roleAuth, ok := roleAuths[update.Role]
 		if !ok {
-			// Legacy fallback: at least one approver must own the NFT.
+			if entry.RegistryClassId != "" {
+				return false, nil
+			}
+			// Legacy fallback on a classless entry: at least one approver must own the NFT.
 			if !k.anyApproverOwnsNFT(ctx, change) {
 				return false, nil
 			}

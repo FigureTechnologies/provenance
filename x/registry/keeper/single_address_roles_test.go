@@ -42,14 +42,36 @@ func servicerTransferPolicy() types.RoleAuthorization {
 	}
 }
 
-// setupSingleAddressClass creates a registry class with servicerTransferPolicy for the suite's NFT
-// class and returns the key of the suite NFT, which is not yet registered.
+// nftOwnerRolePolicy returns a simple policy allowing the NFT owner to update role.
+func nftOwnerRolePolicy(role types.RegistryRole) types.RoleAuthorization {
+	return types.RoleAuthorization{
+		Role: role,
+		Authorizations: []*types.Authorization{{
+			Description: "NFT owner",
+			Signatures: []*types.SignatureRequirement{{
+				Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{{
+					RoleSelector: &types.RoleAssignment_NftRole{NftRole: types.NftRole_NFT_ROLE_NFT_OWNER},
+					Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+				}},
+			}},
+		}},
+	}
+}
+
+// setupSingleAddressClass creates a registry class with servicerTransferPolicy (plus CONTROLLER and
+// ORIGINATOR policies) for the suite's NFT class and returns the key of the suite NFT, which is not
+// yet registered.
 func (s *KeeperTestSuite) setupSingleAddressClass() *types.RegistryKey {
 	s.Require().NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
-		RegistryClassId:    singleAddressClassID,
-		AssetClassId:       s.validNFTClass.Id,
-		Maintainer:         genAddr(),
-		RoleAuthorizations: []types.RoleAuthorization{servicerTransferPolicy()},
+		RegistryClassId: singleAddressClassID,
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      genAddr(),
+		RoleAuthorizations: []types.RoleAuthorization{
+			servicerTransferPolicy(),
+			nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+			nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR),
+		},
 	}))
 	return &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
 }
@@ -83,12 +105,27 @@ func (s *KeeperTestSuite) TestSingleAddressRoles_RejectedOnEveryWritePath() {
 
 	err = s.runTx(func(ctx sdk.Context) error {
 		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
-			Signer:  "pb1q3xhmqrjukjuhmccy4p6xza6q0uxwclled4wrf",
+			Signer:  s.user1,
 			Entries: []types.RegistryEntry{{Key: key, Roles: twoServicers, RegistryClassId: singleAddressClassID}},
 		})
 		return err
 	})
-	require.ErrorContains(err, "role SERVICER has 2 addresses", "RegistryBulkUpdate by an authority address")
+	require.ErrorContains(err, "role SERVICER has 2 addresses", "RegistryBulkUpdate")
+
+	// A legacy authority address also cannot write 2 addresses to a single-address role on a
+	// classless entry governed by module params.
+	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
+		RoleAuthorizations: []types.RoleAuthorization{servicerTransferPolicy()},
+	}))
+	err = s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer:  "pb1q3xhmqrjukjuhmccy4p6xza6q0uxwclled4wrf",
+			Entries: []types.RegistryEntry{{Key: key, Roles: twoServicers}},
+		})
+		return err
+	})
+	require.ErrorContains(err, "role SERVICER has 2 addresses", "RegistryBulkUpdate by an authority address on classless entry")
+	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.DefaultParams()))
 
 	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},

@@ -221,11 +221,14 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_Revoke() {
 func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_RegistryClassId() {
 	maintainer := genAddr()
 	_, err := s.msgServer.CreateRegistryClass(s.ctx, &types.MsgCreateRegistryClass{
-		Signer:             maintainer,
-		RegistryClassId:    "evt-class",
-		AssetClassId:       s.nftClass.Id,
-		Maintainer:         maintainer,
-		RoleAuthorizations: []types.RoleAuthorization{servicerRoleAuthorization()},
+		Signer:          maintainer,
+		RegistryClassId: "evt-class",
+		AssetClassId:    s.nftClass.Id,
+		Maintainer:      maintainer,
+		RoleAuthorizations: []types.RoleAuthorization{
+			servicerRoleAuthorization(),
+			nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+		},
 	})
 	s.Require().NoError(err)
 

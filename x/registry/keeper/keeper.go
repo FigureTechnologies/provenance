@@ -177,6 +177,9 @@ func (k Keeper) CreateRegistry(ctx context.Context, key *types.RegistryKey, role
 		Roles:           roles,
 		RegistryClassId: registryClassID,
 	}
+	if err = k.validateRolesPermittedByClass(ctx, &entry); err != nil {
+		return err
+	}
 	if err = k.validateSingleAddressRoles(ctx, &entry); err != nil {
 		return err
 	}
@@ -349,6 +352,10 @@ func (k Keeper) roleChangeSigners(ctx context.Context, before *types.RegistryEnt
 	if roleAuth, ok := roleAuths[role]; ok {
 		return k.CollectSatisfyingSigners(ctx, roleAuth, before, newAddrs, approvers), nil
 	}
+	// Class-governed entries deny omitted roles and never fall back to NFT-owner authorization.
+	if before.RegistryClassId != "" {
+		return nil, nil
+	}
 	for _, a := range approvers {
 		if k.ValidateNFTOwner(ctx, &before.Key.AssetClassId, &before.Key.NftId, a) == nil {
 			return []types.RoleSigner{types.NewNFTOwnerSigner(a)}, nil
@@ -488,6 +495,57 @@ func withRoleUpdates(entry types.RegistryEntry, roleUpdates []types.RoleUpdate) 
 
 	entry.Roles = roles
 	return entry
+}
+
+// roleNotAuthorizedByClassError returns the error used when a class-governed entry attempts to
+// seed or modify a role that has no authorization policy in its registry class.
+func roleNotAuthorizedByClassError(role types.RegistryRole, registryClassID string) error {
+	return types.NewErrCodeUnauthorized(
+		fmt.Sprintf("role %s is not authorized by registry class %q", role.ShortString(), registryClassID),
+	)
+}
+
+// authorizeRoleChange checks whether signers are authorized to update role on entry given the
+// resolved policy map roleAuths. When role has a policy in roleAuths, that policy governs. When
+// role is omitted:
+//   - If the entry has a registry class, the change is denied (fail closed; no NFT-owner fallback).
+//   - Otherwise, legacy NFT-owner authorization applies: at least one signer must own the NFT.
+func (k Keeper) authorizeRoleChange(ctx context.Context, roleAuths map[types.RegistryRole]types.RoleAuthorization, entry *types.RegistryEntry, role types.RegistryRole, newAddrs, signers []string) error {
+	if roleAuth, ok := roleAuths[role]; ok {
+		return k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, signers)
+	}
+	if entry.RegistryClassId != "" {
+		return roleNotAuthorizedByClassError(role, entry.RegistryClassId)
+	}
+	for _, s := range signers {
+		if k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, s) == nil {
+			return nil
+		}
+	}
+	if len(signers) == 1 {
+		return k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, signers[0])
+	}
+	return types.NewErrCodeUnauthorized(
+		"role " + role.ShortString() + " has no authorization policy; the NFT owner must approve",
+	)
+}
+
+// validateRolesPermittedByClass returns an error if entry is associated with a registry class and
+// contains any role that has no authorization policy in that class.
+func (k Keeper) validateRolesPermittedByClass(ctx context.Context, entry *types.RegistryEntry) error {
+	if entry == nil || entry.RegistryClassId == "" {
+		return nil
+	}
+	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+	if err != nil {
+		return err
+	}
+	for _, re := range entry.Roles {
+		if _, ok := roleAuths[re.Role]; !ok {
+			return roleNotAuthorizedByClassError(re.Role, entry.RegistryClassId)
+		}
+	}
+	return nil
 }
 
 // validateSingleAddressRoles returns an error if the entry has more than one address in a role that

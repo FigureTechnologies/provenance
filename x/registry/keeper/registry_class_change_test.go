@@ -13,9 +13,25 @@ import (
 // setupClassChangeEntry creates two registry classes for the suite's NFT class, maintained by
 // maintainer and otherMaintainer, and registers the suite NFT (owned by user1) under the first.
 func (s *KeeperTestSuite) setupClassChangeEntry(maintainer, otherMaintainer string) *types.RegistryKey {
+	servicerAuth := types.RoleAuthorization{
+		Role: types.RegistryRole_REGISTRY_ROLE_SERVICER,
+		Authorizations: []*types.Authorization{{
+			Description: "NFT owner",
+			Signatures: []*types.SignatureRequirement{{
+				Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{{
+					RoleSelector: &types.RoleAssignment_NftRole{NftRole: types.NftRole_NFT_ROLE_NFT_OWNER},
+					Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+				}},
+			}},
+		}},
+	}
 	for id, m := range map[string]string{"class-a": maintainer, "class-b": otherMaintainer} {
 		s.Require().NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
-			RegistryClassId: id, AssetClassId: s.validNFTClass.Id, Maintainer: m,
+			RegistryClassId:    id,
+			AssetClassId:       s.validNFTClass.Id,
+			Maintainer:         m,
+			RoleAuthorizations: []types.RoleAuthorization{servicerAuth},
 		}))
 	}
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}

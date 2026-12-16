@@ -64,17 +64,8 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 	if err != nil {
 		return nil, err
 	}
-	if roleAuth, ok := roleAuths[msg.Role]; ok {
-		// Policy-based path: the incoming addresses are the "new" assignment. A single signer must
-		// satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, msg.Addresses, []string{msg.Signer}); err != nil {
-			return nil, err
-		}
-	} else {
-		// Legacy fallback: the signer must own the NFT.
-		if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-			return nil, err
-		}
+	if err := k.authorizeRoleChange(ctx, roleAuths, entry, msg.Role, msg.Addresses, []string{msg.Signer}); err != nil {
+		return nil, err
 	}
 
 	// Grant the role to the addresses.
@@ -110,17 +101,8 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 	if err != nil {
 		return nil, err
 	}
-	if roleAuth, ok := roleAuths[msg.Role]; ok {
-		// Policy-based path. For revoke, no new addresses are being assigned. A single signer must
-		// satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-		if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, nil, []string{msg.Signer}); err != nil {
-			return nil, err
-		}
-	} else {
-		// Legacy fallback: the signer must own the NFT.
-		if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-			return nil, err
-		}
+	if err := k.authorizeRoleChange(ctx, roleAuths, entry, msg.Role, nil, []string{msg.Signer}); err != nil {
+		return nil, err
 	}
 
 	// Revoke the role from the addresses.
@@ -158,19 +140,12 @@ func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types
 		return nil, err
 	}
 	for _, update := range msg.RoleUpdates {
-		if roleAuth, ok := roleAuths[update.Role]; ok {
-			// ASSIGNMENT_NEW resolves only the newly-added addresses, so authorize against the
-			// additions relative to the current state (not the full desired set). A single signer
-			// must satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
-			newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
-			if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, entry, newAddrs, []string{msg.Signer}); err != nil {
-				return nil, err
-			}
-		} else {
-			// Legacy fallback: the signer must own the NFT.
-			if err := k.ValidateNFTOwner(ctx, &msg.Key.AssetClassId, &msg.Key.NftId, msg.Signer); err != nil {
-				return nil, err
-			}
+		// ASSIGNMENT_NEW resolves only the newly-added addresses, so authorize against the
+		// additions relative to the current state (not the full desired set). A single signer
+		// must satisfy the policy on its own; multi-party changes go through ProposeRoleChange.
+		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
+		if err := k.authorizeRoleChange(ctx, roleAuths, entry, update.Role, newAddrs, []string{msg.Signer}); err != nil {
+			return nil, err
 		}
 	}
 
@@ -484,10 +459,18 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		}
 
 		/*
+		 * The legacy authority1/authority2 bypass applies only to entries without a registry class.
+		 * Once an entry has a registry class (or is being assigned one), all signer, class-change,
+		 * and role-policy checks apply without exception.
+		 */
+		entryHasClass := entry.RegistryClassId != "" || (orig != nil && orig.RegistryClassId != "")
+		bypassAuth := isAuthority && !entryHasClass
+
+		/*
 		 * Like RegisterNFT, a new entry may be created by the NFT owner, or by a scope's value owner or
 		 * required data owner. Updating an existing entry still requires the NFT owner.
 		 */
-		if !isAuthority {
+		if !bypassAuth {
 			validateSigner := k.ValidateNFTOwner
 			if orig == nil {
 				validateSigner = k.validateNFTOwnerOrScopeDataOwner
@@ -513,7 +496,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		// Changing or removing an existing entry's registry class requires that class's maintainer,
 		// the same as unregistering it. Otherwise, the NFT owner could drop the class and then
 		// unregister the entry or change its roles without the class's policies.
-		if orig != nil && !isAuthority {
+		if orig != nil && !bypassAuth {
 			if err = k.validateRegistryClassChange(ctx, orig, entry.RegistryClassId, msg.Signer); err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
@@ -521,10 +504,10 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 
 		// When updating an existing entry, validate each role change through the authorization
 		// engine so that RegistryBulkUpdate cannot bypass the multi-party policies enforced by
-		// GrantRole, RevokeRole, and SetRoles. Authority addresses are exempt from this check (they
-		// also bypass the signer validation above). New registrations (orig == nil) are treated
-		// like RegisterNFT: the signer was already verified, so initial role seeding is allowed.
-		if orig != nil && !isAuthority {
+		// GrantRole, RevokeRole, and SetRoles. Legacy authority addresses are exempt only for
+		// classless entries (bypassAuth). New registrations (orig == nil) are treated like
+		// RegisterNFT: initial role seeding is allowed for roles permitted by the entry's class.
+		if orig != nil && !bypassAuth {
 			roleAuths, err := getRoleAuths(orig)
 			if err != nil {
 				return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
@@ -535,14 +518,12 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 				if sameAddressSet(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses) {
 					continue
 				}
-				if roleAuth, ok := roleAuths[roleEntry.Role]; ok {
-					// Pass only newly added addresses (not the full list) to match the semantics of
-					// GrantRole / SetRoles, where ASSIGNMENT_NEW* policies are evaluated against
-					// addresses that are incoming — not those already holding the role.
-					newAddrs := additions(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses)
-					if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, newAddrs, []string{msg.Signer}); err != nil {
-						return nil, fmt.Errorf("[%d] unauthorized update for role %s: %w", i, roleEntry.Role.ShortString(), err)
-					}
+				// Pass only newly added addresses (not the full list) to match the semantics of
+				// GrantRole / SetRoles, where ASSIGNMENT_NEW* policies are evaluated against
+				// addresses that are incoming — not those already holding the role.
+				newAddrs := additions(orig.GetRoleAddrs(roleEntry.Role), roleEntry.Addresses)
+				if err := k.authorizeRoleChange(ctx, roleAuths, orig, roleEntry.Role, newAddrs, []string{msg.Signer}); err != nil {
+					return nil, fmt.Errorf("[%d] unauthorized update for role %s: %w", i, roleEntry.Role.ShortString(), err)
 				}
 			}
 			// Validate roles being cleared (present in orig but absent from the new entry).
@@ -555,10 +536,8 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 					}
 				}
 				if !hasInNew {
-					if roleAuth, ok := roleAuths[origRole.Role]; ok {
-						if err := k.ValidateRoleChangeAuthorization(ctx, roleAuth, orig, nil, []string{msg.Signer}); err != nil {
-							return nil, fmt.Errorf("[%d] unauthorized removal of role %s: %w", i, origRole.Role.ShortString(), err)
-						}
+					if err := k.authorizeRoleChange(ctx, roleAuths, orig, origRole.Role, nil, []string{msg.Signer}); err != nil {
+						return nil, fmt.Errorf("[%d] unauthorized removal of role %s: %w", i, origRole.Role.ShortString(), err)
 					}
 				}
 			}
@@ -566,12 +545,19 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 
 		/*
 		 * The entry must not have more than one address in a role its policies read with
-		 * ASSIGNMENT_CURRENT. This applies to the authority addresses too: they can still set any
-		 * single address, but must not leave the entry in a state no authorization path can satisfy.
+		 * ASSIGNMENT_CURRENT. New class-governed entries must also only seed roles permitted by
+		 * their class.
 		 */
 		newRoleAuths, err := getRoleAuths(&entry)
 		if err != nil {
 			return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
+		}
+		if orig == nil && entry.RegistryClassId != "" {
+			for _, re := range entry.Roles {
+				if _, ok := newRoleAuths[re.Role]; !ok {
+					return nil, fmt.Errorf("[%d]: %w", i, roleNotAuthorizedByClassError(re.Role, entry.RegistryClassId))
+				}
+			}
 		}
 		if err = entry.ValidateSingleAddressRoles(types.SingleAddressRoles(newRoleAuths)); err != nil {
 			return nil, fmt.Errorf("[%d]: %w", i, err)

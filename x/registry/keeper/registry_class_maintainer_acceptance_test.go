@@ -302,15 +302,17 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestMaintainerPathIsOptIn()
 		s.Require().ErrorContains(err, "no valid authorization path found for SERVICER")
 	})
 
-	s.Run("role without a policy falls back to the NFT owner", func() {
-		_, err := s.msgServer.GrantRole(s.ctx, &types.MsgGrantRole{
-			Signer:    s.maintainer,
-			Key:       key,
-			Role:      types.RegistryRole_REGISTRY_ROLE_BORROWER,
-			Addresses: []string{s.stranger},
-		})
-		s.Require().Error(err)
-		s.Require().ErrorContains(err, "signer does not own the NFT")
+	s.Run("role without a policy in a registry class is denied", func() {
+		for _, signer := range []string{s.maintainer, s.nftOwner} {
+			_, err := s.msgServer.GrantRole(s.ctx, &types.MsgGrantRole{
+				Signer:    signer,
+				Key:       key,
+				Role:      types.RegistryRole_REGISTRY_ROLE_BORROWER,
+				Addresses: []string{s.stranger},
+			})
+			s.Require().Error(err)
+			s.Require().ErrorContains(err, `role BORROWER is not authorized by registry class "maintainer-class"`)
+		}
 	})
 
 	s.Run("set roles is atomic across a permitted and a non-permitted role", func() {

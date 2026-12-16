@@ -880,9 +880,10 @@ func (s *KeeperTestSuite) TestUnregisterNFT_RequiresRegistryClassMaintainer() {
 
 	// user1 owns the NFT and is its CONTROLLER; user2 maintains the registry class.
 	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
-		RegistryClassId: "maintained-class",
-		AssetClassId:    s.validNFTClass.Id,
-		Maintainer:      s.user2,
+		RegistryClassId:    "maintained-class",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         s.user2,
+		RoleAuthorizations: []types.RoleAuthorization{nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_CONTROLLER)},
 	}))
 	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
@@ -955,15 +956,16 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_ResolvesPoliciesPerRegistryClas
 	paramsKey := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: "test-nft-id-2"}
 	require.NoError(s.nftKeeper.Mint(s.ctx, nft.NFT{ClassId: paramsKey.AssetClassId, Id: paramsKey.NftId}, s.user1Addr))
 
-	// The params require the incoming controller to sign; the registry class has no CONTROLLER
-	// policy, so the NFT owner may change it alone.
+	// The params require the incoming controller to sign; the registry class allows the NFT owner
+	// to change CONTROLLER alone.
 	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
 		RoleAuthorizations: types.ControllerRoleAuthorizations(),
 	}))
 	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
-		RegistryClassId: "owner-managed",
-		AssetClassId:    s.validNFTClass.Id,
-		Maintainer:      s.user1,
+		RegistryClassId:    "owner-managed",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         s.user1,
+		RoleAuthorizations: []types.RoleAuthorization{nftOwnerRolePolicy(controllerRole)},
 	}))
 	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, classKey, []types.RolesEntry{
 		{Role: controllerRole, Addresses: []string{s.user1}},

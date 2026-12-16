@@ -247,7 +247,10 @@ func (s *RegistryClassAcceptanceTestSuite) TestRegisterNFTWithRegistryClass() {
 // while an otherwise-identical entry with no class falls back to the static default (NFT-owner) for
 // the same role.
 func (s *RegistryClassAcceptanceTestSuite) TestTwoTierResolution() {
-	s.createClass("class-servicer", []types.RoleAuthorization{servicerRoleAuthorization()})
+	s.createClass("class-servicer", []types.RoleAuthorization{
+		servicerRoleAuthorization(),
+		nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+	})
 
 	roles := []types.RolesEntry{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.controller}},
