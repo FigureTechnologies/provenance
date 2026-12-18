@@ -478,14 +478,30 @@ func (k Keeper) collectAuthorizationSigners(ctx context.Context, entry *types.Re
 // RoleSigner entries describing who authorized the change. It returns nil if no path is satisfied
 // (e.g. for the legacy NFT-owner fallback, which has no policy).
 func (k Keeper) CollectSatisfyingSigners(ctx context.Context, roleAuth types.RoleAuthorization, entry *types.RegistryEntry, newAddrs []string, signers []string) []types.RoleSigner {
+	return k.collectSatisfyingSigners(ctx, roleAuth, entry, newAddrs, signers, false)
+}
+
+// collectSatisfyingSigners finds a satisfied authorization path and returns its RoleSigner entries.
+// When preferNonMaintainer is true, if an earlier satisfied path uses REGISTRY_CLASS_ROLE_MAINTAINER,
+// it checks whether a later satisfied path does not require the maintainer before falling back to
+// the maintainer path.
+func (k Keeper) collectSatisfyingSigners(ctx context.Context, roleAuth types.RoleAuthorization, entry *types.RegistryEntry, newAddrs []string, signers []string, preferNonMaintainer bool) []types.RoleSigner {
 	signerSet := make(map[string]bool, len(signers))
 	for _, s := range signers {
 		signerSet[s] = true
 	}
+	var maintainerFallback []types.RoleSigner
 	for _, auth := range roleAuth.Authorizations {
 		if k.evaluateAuthorization(ctx, entry, auth, newAddrs, signerSet) == nil {
-			return k.collectAuthorizationSigners(ctx, entry, auth, newAddrs, signerSet)
+			collected := k.collectAuthorizationSigners(ctx, entry, auth, newAddrs, signerSet)
+			if preferNonMaintainer && signersUseMaintainer(collected) {
+				if maintainerFallback == nil {
+					maintainerFallback = collected
+				}
+				continue
+			}
+			return collected
 		}
 	}
-	return nil
+	return maintainerFallback
 }

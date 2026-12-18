@@ -110,7 +110,7 @@ Event type: `provenance.registry.v1.EventRoleUpdated`
 | signers            | The roles and addresses whose signatures authorized the change.                  |
 | proposer           | The `signer` of the msg, or the proposer of the applied pending role change.     |
 | reason             | Audit reason (required non-blank when authorized via `REGISTRY_CLASS_ROLE_MAINTAINER`). |
-| memo               | Optional cross-reference memo (e.g., PM settlement tx reference).                |
+| memo               | Optional cross-reference memo (e.g., settlement tx reference).                   |
 
 
 ## EventRoleChangeProposed

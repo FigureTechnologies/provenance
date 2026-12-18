@@ -229,7 +229,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestSetRoles_MaintainerPath
 			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.newController}},
 		},
 		Reason: "correction:INC-100",
-		Memo:   "pm-tx-100",
+		Memo:   "settlement-tx-100",
 	})
 	s.Require().NoError(err, "maintainer must satisfy the CONTROLLER policy through the maintainer path")
 	s.Require().Equal([]string{s.newController}, s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
@@ -239,7 +239,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestSetRoles_MaintainerPath
 	s.Require().Equal([]string{s.controller}, evts[0].PreviousAddresses)
 	s.Require().Equal([]string{s.newController}, evts[0].Addresses)
 	s.Require().Equal("correction:INC-100", evts[0].Reason)
-	s.Require().Equal("pm-tx-100", evts[0].Memo)
+	s.Require().Equal("settlement-tx-100", evts[0].Memo)
 	s.requireMaintainerSigner(evts[0])
 }
 
@@ -353,7 +353,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestApproveRoleChange_Maint
 	// The current controller proposes a transfer; the normal path still needs the new controller.
 	changeID, applied, err := s.registryKeeper.ProposeRoleChangeWithMetadata(s.ctx, s.controller, key, []types.RoleUpdate{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.newController}},
-	}, "", "pm-settlement-42")
+	}, "", "settlement-tx-42")
 	s.Require().NoError(err)
 	s.Require().False(applied)
 
@@ -366,7 +366,7 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestApproveRoleChange_Maint
 	evts := s.roleUpdatedEvents()
 	s.Require().Len(evts, 1)
 	s.Require().Equal("foreclosure:NOD-42", evts[0].Reason)
-	s.Require().Equal("pm-settlement-42", evts[0].Memo)
+	s.Require().Equal("settlement-tx-42", evts[0].Memo)
 	s.requireMaintainerSigner(evts[0])
 }
 

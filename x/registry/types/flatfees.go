@@ -6,9 +6,8 @@ import (
 	flatfeestypes "github.com/provenance-io/provenance/x/flatfees/types"
 )
 
-// DefaultMsgFees returns the temporary low flat-fee schedule (in musd, where 1musd = $0.001)
-// intended for the initial registry controls rollout and backfill. Permanent fee amounts are to be
-// finalized with the Provenance team after backfill completes.
+// DefaultMsgFees returns the default flat-fee schedule (in musd, where 1musd = $0.001) for
+// registry module messages. Amounts can be adjusted through governance via x/flatfees.
 //
 // Note: MsgBatchSetRoles, MsgBatchProposeRoleChange, and MsgBatchApproveRoleChange charge their
 // own outer fee once, and consume an additional MsgSetRoles / MsgProposeRoleChange /

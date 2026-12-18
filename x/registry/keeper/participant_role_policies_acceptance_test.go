@@ -22,7 +22,7 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// ParticipantRolePoliciesAcceptanceTestSuite proves that the target DART participant role policies
+// ParticipantRolePoliciesAcceptanceTestSuite proves that the example participant role policies
 // are expressible as ordinary RegistryClass.role_authorizations data and are correctly evaluated by
 // the policy engine — without any hard-coded, per-role chain logic. The same policies double as the
 // example fixture shipped in x/registry/spec/examples/example_registry_class.json.
@@ -465,16 +465,16 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestServicerAndSubservicer(
 	})
 }
 
-// TestPooledLoanWaterfall verifies the decided Q3 waterfall [Controller, Lien Owner, NFT_ROLE_NFT_OWNER]
-// across pooled eNote loans, pooled HELOC (lien-only) loans, and unpooled loans with neither set,
-// using a real non-signing marker/pool address as the scope value owner.
+// TestPooledLoanWaterfall verifies the [Controller, Lien Owner, NFT_ROLE_NFT_OWNER] role_priority
+// waterfall across pooled eNote loans, pooled HELOC (lien-only) loans, and unpooled loans with
+// neither set, using a non-signing marker/pool address as the scope value owner.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestPooledLoanWaterfall() {
 	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
 	poolMarkerAddr := genAddr() // stands in for a non-signing pool marker address
 
 	_, err := s.msgServer.CreateRegistryClass(s.ctx, &types.MsgCreateRegistryClass{
 		Signer:             s.maintainer,
-		RegistryClassId:    "scope-dart-class",
+		RegistryClassId:    "scope-loan-class",
 		AssetClassId:       specID.String(),
 		Maintainer:         s.maintainer,
 		RoleAuthorizations: participantRoleAuthorizations(),
@@ -492,7 +492,7 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestPooledLoanWaterfall() {
 		}
 		s.app.MetadataKeeper.SetScope(s.ctx, scope)
 		key := &types.RegistryKey{AssetClassId: specID.String(), NftId: scopeID.String()}
-		s.Require().NoError(s.registryKeeper.CreateRegistry(s.ctx, key, roles, "scope-dart-class"))
+		s.Require().NoError(s.registryKeeper.CreateRegistry(s.ctx, key, roles, "scope-loan-class"))
 		return key
 	}
 
@@ -527,8 +527,8 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestPooledLoanWaterfall() {
 	})
 }
 
-// TestBehaviorsCombinedPaydownSaleRewarehouse executes the 4-party atomic Behaviors Table scenario
-// (Paydown WL1 + Sale Inv1->Inv2 + Re-warehouse with WL2) in one proposal.
+// TestBehaviorsCombinedPaydownSaleRewarehouse executes a 4-party atomic multi-role proposal
+// (paydown WL1 + sale Inv1->Inv2 + re-warehouse with WL2) in one proposal.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestBehaviorsCombinedPaydownSaleRewarehouse() {
 	inv1, inv2, wl1, wl2 := genAddr(), genAddr(), genAddr(), genAddr()
 	key := s.registerWithRoles("combined-4party", []types.RolesEntry{
@@ -545,7 +545,7 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestBehaviorsCombinedPaydow
 			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{wl2}},
 			{Role: types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, Addresses: []string{wl2}},
 		},
-		Memo: "pm-settlement:combined-deal-1",
+		Memo: "settlement:combined-deal-1",
 	})
 	s.Require().NoError(err)
 	s.Require().False(resp.Applied)

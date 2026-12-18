@@ -591,15 +591,19 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 
 		/*
 		 * The entry must not have more than one address in a role its policies read with
-		 * ASSIGNMENT_CURRENT. New class-governed entries must also only seed roles permitted by
-		 * their class.
+		 * ASSIGNMENT_CURRENT. For class-governed entries, any newly seeded or modified role must
+		 * also be permitted by the target registry class (so updating a classless entry while
+		 * assigning a class cannot smuggle in roles that the class forbids).
 		 */
 		newRoleAuths, err := getRoleAuths(&entry)
 		if err != nil {
 			return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
 		}
-		if orig == nil && entry.RegistryClassId != "" {
+		if entry.RegistryClassId != "" {
 			for _, re := range entry.Roles {
+				if orig != nil && sameAddressSet(orig.GetRoleAddrs(re.Role), re.Addresses) {
+					continue
+				}
 				if _, ok := newRoleAuths[re.Role]; !ok {
 					return nil, fmt.Errorf("[%d]: %w", i, roleNotAuthorizedByClassError(re.Role, entry.RegistryClassId))
 				}

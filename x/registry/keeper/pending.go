@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"cosmossdk.io/collections"
@@ -262,9 +263,10 @@ func (k Keeper) ProposeRoleChangeWithMetadata(ctx context.Context, proposer stri
 		return "", false, err
 	}
 
-	// If the signer is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER, require a non-blank reason
-	// upfront so a maintainer cannot open a reason-less proposal that would later fail to apply.
-	if k.isMaintainerOnlyApprover(ctx, entry, roleUpdates, proposer) {
+	// If the signer is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER for any affected role,
+	// require a non-blank reason upfront so a maintainer cannot open a reason-less proposal that
+	// would later block non-maintainer approvers.
+	if k.signerNeedsMaintainerReasonPerRole(ctx, entry, roleUpdates, proposer) {
 		if err = types.ValidateRequiredReason(reason); err != nil {
 			return "", false, err
 		}
@@ -380,9 +382,9 @@ func (k Keeper) ApproveRoleChangeWithMetadata(ctx context.Context, approver, cha
 		return false, false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
 	}
 
-	// If the approver is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER, require a non-blank
-	// reason on their approval message.
-	if k.isMaintainerOnlyApprover(ctx, entry, change.RoleUpdates, approver) {
+	// If the approver is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER for any affected role,
+	// require a non-blank reason on their approval message.
+	if k.signerNeedsMaintainerReasonPerRole(ctx, entry, change.RoleUpdates, approver) {
 		if err = types.ValidateRequiredReason(reason); err != nil {
 			return false, false, err
 		}
@@ -429,10 +431,12 @@ func (k Keeper) validateRoleChangeCanApply(ctx context.Context, entry *types.Reg
 	return nil
 }
 
-// isMaintainerOnlyApprover reports whether signer is the maintainer of entry's registry class and
-// is eligible to approve the given role updates ONLY via a REGISTRY_CLASS_ROLE_MAINTAINER selector
-// (i.e. not via any registry role, NFT role, or role_priority selector).
-func (k Keeper) isMaintainerOnlyApprover(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate, signer string) bool {
+// signerNeedsMaintainerReasonPerRole reports whether signer is the maintainer of entry's registry
+// class and, for at least one role in roleUpdates, is eligible to approve that role ONLY via a
+// REGISTRY_CLASS_ROLE_MAINTAINER selector (not via any non-maintainer selector on that same role).
+// Checking per role ensures that a multi-role batch cannot bypass upfront reason validation just
+// because the maintainer also holds a normal role on a different role in the batch.
+func (k Keeper) signerNeedsMaintainerReasonPerRole(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate, signer string) bool {
 	if entry == nil || entry.RegistryClassId == "" {
 		return false
 	}
@@ -444,13 +448,14 @@ func (k Keeper) isMaintainerOnlyApprover(ctx context.Context, entry *types.Regis
 	if err != nil {
 		return false
 	}
-	eligibleViaMaintainer := false
 	for _, update := range roleUpdates {
 		roleAuth, ok := roleAuths[update.Role]
 		if !ok {
 			continue
 		}
 		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
+		viaMaintainer := false
+		viaOther := false
 		for _, auth := range roleAuth.Authorizations {
 			if auth == nil {
 				continue
@@ -468,15 +473,18 @@ func (k Keeper) isMaintainerOnlyApprover(ctx context.Context, entry *types.Regis
 						continue
 					}
 					if _, isClassRole := ra.RoleSelector.(*types.RoleAssignment_RegistryClassRole); isClassRole {
-						eligibleViaMaintainer = true
+						viaMaintainer = true
 					} else {
-						return false
+						viaOther = true
 					}
 				}
 			}
 		}
+		if viaMaintainer && !viaOther {
+			return true
+		}
 	}
-	return eligibleViaMaintainer
+	return false
 }
 
 // recordApprovalAndMaybeApply adds approver to the change's approval set, evaluates the role's
@@ -484,22 +492,40 @@ func (k Keeper) isMaintainerOnlyApprover(ctx context.Context, entry *types.Regis
 // change (returns true) or persists the updated change (returns false).
 //
 // Approvals from addresses that are not eligible under any affected role's policy are silently
-// ignored: they can never contribute to satisfying the change, so recording them would only let a
-// third party grow the approval set without bound (state bloat / DoS).
+// ignored without mutating the pending change (including its audit reason and memo).
 func (k Keeper) recordApprovalAndMaybeApply(ctx context.Context, entry *types.RegistryEntry, change *types.PendingRoleChange, approver, reason, memo string) (bool, error) {
 	eligible, err := k.approverEligible(ctx, entry, change, approver)
 	if err != nil {
 		return false, err
 	}
-	if reason != "" {
-		change.Reason = reason
+	if !eligible {
+		return false, nil
 	}
-	if memo != "" && change.Memo == "" {
-		change.Memo = memo
+
+	isMaintainer := false
+	if entry.RegistryClassId != "" {
+		if m, merr := k.registryClassMaintainer(ctx, entry); merr == nil && approver == m {
+			isMaintainer = true
+		}
 	}
-	if eligible && !slices.Contains(change.Approvals, approver) {
+
+	alreadyApproved := slices.Contains(change.Approvals, approver)
+	if !alreadyApproved {
 		change.Approvals = append(change.Approvals, approver)
+		if reason != "" {
+			change.Reason = reason
+		}
+		if memo != "" && change.Memo == "" {
+			change.Memo = memo
+		}
 		k.EmitEvent(ctx, types.NewEventRoleChangeApproved(change.Id, approver, reason, memo))
+	} else if isMaintainer && reason != "" && strings.TrimSpace(change.Reason) == "" {
+		// Allow a dual-hatted maintainer who previously approved without a reason to supply one
+		// so a maintainer-authorized path can now complete.
+		change.Reason = reason
+		if memo != "" && change.Memo == "" {
+			change.Memo = memo
+		}
 	}
 
 	satisfied, err := k.pendingChangeSatisfied(ctx, entry, change)
@@ -513,19 +539,38 @@ func (k Keeper) recordApprovalAndMaybeApply(ctx context.Context, entry *types.Re
 		return false, nil
 	}
 
-	// Verify that any role change satisfied through REGISTRY_CLASS_ROLE_MAINTAINER carries a
-	// non-blank audit reason before applying mutations.
+	// Collect satisfying signers for every role. When change.Reason is blank, prefer a satisfied
+	// non-maintainer path if one exists. If a role can only be satisfied via
+	// REGISTRY_CLASS_ROLE_MAINTAINER without a non-blank reason:
+	//   - If the current signer IS the class maintainer, fail with "reason is required".
+	//   - Otherwise (a non-maintainer supplied this approval), do not fail their transaction; keep
+	//     the change pending with their approval recorded until either a non-maintainer path is
+	//     completed or the maintainer supplies a reason.
+	preferNonMaintainer := strings.TrimSpace(change.Reason) == ""
+	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
+	if err != nil {
+		return false, err
+	}
 	roleSigners := make([][]types.RoleSigner, len(change.RoleUpdates))
 	for i, update := range change.RoleUpdates {
 		newAddrs := additions(entry.GetRoleAddrs(update.Role), update.Addresses)
-		signers, serr := k.roleChangeSigners(ctx, entry, update.Role, newAddrs, change.Approvals)
-		if serr != nil {
-			return false, serr
-		}
-		if signersUseMaintainer(signers) {
-			if rerr := types.ValidateRequiredReason(change.Reason); rerr != nil {
-				return false, rerr
+		var signers []types.RoleSigner
+		if roleAuth, ok := roleAuths[update.Role]; ok {
+			signers = k.collectSatisfyingSigners(ctx, roleAuth, entry, newAddrs, change.Approvals, preferNonMaintainer)
+		} else {
+			signers, err = k.roleChangeSigners(ctx, entry, update.Role, newAddrs, change.Approvals)
+			if err != nil {
+				return false, err
 			}
+		}
+		if signersUseMaintainer(signers) && strings.TrimSpace(change.Reason) == "" {
+			if isMaintainer {
+				return false, types.ValidateRequiredReason(change.Reason)
+			}
+			if err := k.SetPendingRoleChange(ctx, *change); err != nil {
+				return false, err
+			}
+			return false, nil
 		}
 		roleSigners[i] = signers
 	}

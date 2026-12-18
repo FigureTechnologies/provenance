@@ -75,5 +75,5 @@
 * Update the example participant registry class (`example_registry_class.json`) with co-signed foreclosure, co-signed
   servicer/sub-servicer recovery, co-signed controller/lien-owner/secured-party recovery, and the
   `[Controller, Lien Owner, NFT_ROLE_NFT_OWNER]` waterfall for `Servicer`, `Sub-servicer`, and `Pledgee`.
-* Add `types.DefaultMsgFees()` providing a temporary low `musd` flat-fee schedule for the new registry messages during
-  migration and backfill, and refresh the `x/registry` specification documentation.
+* Add `types.DefaultMsgFees()` providing a default `musd` flat-fee schedule for registry module messages, and refresh
+  the `x/registry` specification documentation.

@@ -57,12 +57,12 @@ func (s *KeeperTestSuite) TestBatchProposeAndApproveRoleChange() {
 		}
 	}
 
-	// Batch propose 50 controller transfers as inv1 with a PM settlement memo.
+	// Batch propose 50 controller transfers as inv1 with a settlement memo.
 	proposeCtx := s.ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
 	proposeResp, err := msgServer.BatchProposeRoleChange(proposeCtx, &types.MsgBatchProposeRoleChange{
 		Signer: inv1,
 		Items:  items,
-		Memo:   "pm-warehouse-pledge:batch-50",
+		Memo:   "warehouse-pledge:batch-50",
 	})
 	require.NoError(err)
 	require.Len(proposeResp.Results, batchSize)

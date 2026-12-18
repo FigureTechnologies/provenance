@@ -19,9 +19,8 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// RoleEventAndQueryAcceptanceTestSuite covers Phase C4 (the comprehensive EventRoleUpdated, with
-// registry_class_id / previous_addresses / signers) and Phase C5 (the read-only ValidateRoleChange
-// dry-run query).
+// RoleEventAndQueryAcceptanceTestSuite verifies EventRoleUpdated (with registry_class_id,
+// previous_addresses, signers, and proposer) and the read-only ValidateRoleChange dry-run query.
 type RoleEventAndQueryAcceptanceTestSuite struct {
 	suite.Suite
 
@@ -99,7 +98,7 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) roleUpdatedEvents() []*types.Even
 	return out
 }
 
-// --- Phase C4: EventRoleUpdated -----------------------------------------------------------------
+// --- EventRoleUpdated ---------------------------------------------------------------------------
 
 // TestEventRoleUpdated_LegacyPath: a role change authorized by the NFT owner (no policy for the
 // role) emits EventRoleUpdated with the NFT-owner signer and an empty registry_class_id.
@@ -326,7 +325,7 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestSetRoles_AdditionsOnlyForNewA
 	s.Require().Equal(newServicer, ev.Proposer, "a direct set's proposer is the message signer")
 }
 
-// --- Phase C5: ValidateRoleChange query ---------------------------------------------------------
+// --- ValidateRoleChange query -------------------------------------------------------------------
 
 func (s *RoleEventAndQueryAcceptanceTestSuite) controllerUpdate() []types.RoleUpdate {
 	return []types.RoleUpdate{{

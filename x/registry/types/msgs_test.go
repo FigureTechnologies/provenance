@@ -492,7 +492,7 @@ func TestValidateReasonAndMemo(t *testing.T) {
 	assertions.RequireErrorContents(t, ValidateRequiredReason("ok"), nil)
 
 	assertions.RequireErrorContents(t, ValidateMemo(""), nil)
-	assertions.RequireErrorContents(t, ValidateMemo("pm-tx:0x1234"), nil)
+	assertions.RequireErrorContents(t, ValidateMemo("settlement-tx:0x1234"), nil)
 	assertions.RequireErrorContents(t, ValidateMemo(strings.Repeat("m", MaxLenMemo)), nil)
 	assertions.RequireErrorContents(t, ValidateMemo(strings.Repeat("m", MaxLenMemo+1)), []string{"cannot exceed 256 bytes"})
 	assertions.RequireErrorContents(t, ValidateMemo("bad\x00memo"), []string{"null byte"})

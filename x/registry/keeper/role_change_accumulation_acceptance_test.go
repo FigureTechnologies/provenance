@@ -22,9 +22,9 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// RoleChangeAccumulationAcceptanceTestSuite implements the Controller
-// authorization matrix using Option B: single-signer messages whose approvals accumulate in
-// registry state until the role's policy is satisfied, at which point the change auto-applies.
+// RoleChangeAccumulationAcceptanceTestSuite verifies the Controller authorization matrix using
+// single-signer messages whose approvals accumulate in registry state until the role's policy is
+// satisfied, at which point the change auto-applies.
 //
 // Required approvals for a Controller update:
 //   - Current Controller
@@ -326,11 +326,8 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_WithSecure
 
 // --- AuthZ delegation -----------------------------------------------------------------
 //
-// The single-signer accumulation model is the whole reason Option B satisfies the authz
-// requirement: because each MsgApproveRoleChange has exactly one signer, a party can grant another
-// account authority to submit its approval via authz MsgExec. This is impossible with the native
-// multi-signer MsgGrantRole (see authorization_acceptance_test.go,
-// TestControllerUpdate_ViaAuthzGrants).
+// Because each MsgApproveRoleChange has a single signer, a party can grant another account
+// authority to submit its approval via authz MsgExec.
 
 func (s *RoleChangeAccumulationAcceptanceTestSuite) mustAddr(addr string) sdk.AccAddress {
 	a, err := sdk.AccAddressFromBech32(addr)

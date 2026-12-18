@@ -427,24 +427,24 @@ func (s *KeeperTestSuite) TestReasonAndMemo_MaintainerEnforcementAndPropagation(
 	require.ErrorContains(err, "reason is required")
 
 	const shaReason = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	const pmMemo = "pm-settlement:0xABCDEF1234"
+	const settlementMemo = "settlement:0xABCDEF1234"
 	ctx := s.ctx.WithEventManager(sdk.NewEventManager())
 	_, err = msgServer.SetRoles(ctx, &types.MsgSetRoles{
 		Signer:      maintainer,
 		Key:         key,
 		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{newController}}},
 		Reason:      shaReason,
-		Memo:        pmMemo,
+		Memo:        settlementMemo,
 	})
 	require.NoError(err)
 
-	// 4. Non-maintainer ProposeRoleChange allows blank reason and preserves PM memo across approval.
+	// 4. Non-maintainer ProposeRoleChange allows blank reason and preserves the memo across approval.
 	nextController := genAddr()
 	resp, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
 		Signer:      newController,
 		Key:         key,
 		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{nextController}}},
-		Memo:        "pm-settlement:tx-999",
+		Memo:        "settlement:tx-999",
 	})
 	require.NoError(err)
 	require.False(resp.Applied)
@@ -495,7 +495,237 @@ func (s *KeeperTestSuite) TestReasonAndMemo_MaintainerEnforcementAndPropagation(
 		Signer: maintainer,
 		Key:    key,
 		Reason: "loan-decommissioned:TICKET-8",
-		Memo:   "pm-close-8",
+		Memo:   "settlement-close-8",
 	})
 	require.NoError(err)
+}
+
+// TestPendingRoleChange_IneligibleApprovalCannotTamperReasonOrMemo verifies that an ineligible
+// approver cannot overwrite a pending role change's audit reason or memo.
+func (s *KeeperTestSuite) TestPendingRoleChange_IneligibleApprovalCannotTamperReasonOrMemo() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	controller, newController, stranger := s.user1, s.user2, genAddr()
+
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId:    "tamper-class",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         genAddr(),
+		RoleAuthorizations: types.ControllerRoleAuthorizations(),
+	}))
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+	}, "tamper-class"))
+
+	resp, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer:      controller,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{newController}}},
+		Reason:      "original-audit-reason",
+	})
+	require.NoError(err)
+	require.False(resp.Applied)
+
+	// An ineligible stranger tries to overwrite reason and memo.
+	appResp, err := msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   stranger,
+		ChangeId: resp.ChangeId,
+		Reason:   "tampered-reason",
+		Memo:     "tampered-memo",
+	})
+	require.NoError(err)
+	require.False(appResp.Applied)
+
+	// Stored pending change must be completely untouched.
+	stored, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, resp.ChangeId)
+	require.NoError(err)
+	require.NotNil(stored)
+	require.Equal("original-audit-reason", stored.Reason)
+	require.Empty(stored.Memo)
+	require.Equal([]string{controller}, stored.Approvals)
+
+	// Legitimate approval completes with the original reason preserved.
+	appResp, err = msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   newController,
+		ChangeId: resp.ChangeId,
+	})
+	require.NoError(err)
+	require.True(appResp.Applied)
+}
+
+// TestPendingRoleChange_MixedMultiRoleMaintainerReason verifies maintainer reason enforcement in
+// mixed multi-role and dual-hatted pending role changes:
+//  1. A multi-role proposal where the maintainer holds a regular role on one role and is only
+//     maintainer on another role rejects a blank reason immediately from the maintainer.
+//  2. A dual-hatted maintainer (also new controller) proposing without a reason never causes a
+//     subsequent non-maintainer approval to fail with "reason is required".
+func (s *KeeperTestSuite) TestPendingRoleChange_MixedMultiRoleMaintainerReason() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+	maintainer := genAddr()
+	controller := s.user1
+	sp := s.user2
+	newOrig := genAddr()
+	newCtrl := genAddr()
+
+	// ORIGINATOR: current + new originator.
+	originatorAuth := types.RoleAuthorization{
+		Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
+		Authorizations: []*types.Authorization{{
+			Description: "current + new originator",
+			Signatures: []*types.SignatureRequirement{{
+				Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+				Roles: []*types.RoleAssignment{
+					registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_CURRENT),
+					registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_NEW),
+				},
+			}},
+		}},
+	}
+	// CONTROLLER: standard (current + new) OR foreclosure (SP + maintainer + new).
+	controllerAuth := types.RoleAuthorization{
+		Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER,
+		Authorizations: []*types.Authorization{
+			{
+				Description: "standard transfer",
+				Signatures: []*types.SignatureRequirement{{
+					Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+					Roles: []*types.RoleAssignment{
+						registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_CURRENT),
+						registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_NEW),
+					},
+				}},
+			},
+			{
+				Description: "foreclosure",
+				Signatures: []*types.SignatureRequirement{{
+					Type: types.SignatureType_SIGNATURE_TYPE_REQUIRED_ALL,
+					Roles: []*types.RoleAssignment{
+						registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_CURRENT),
+						{
+							RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER},
+							Assignment:   types.Assignment_ASSIGNMENT_CURRENT,
+						},
+						registryRoleAssignment(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_NEW),
+					},
+				}},
+			},
+		},
+	}
+
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId:    "mixed-reason-class",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         maintainer,
+		RoleAuthorizations: []types.RoleAuthorization{originatorAuth, controllerAuth, nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE)},
+	}))
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{maintainer}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, Addresses: []string{sp}},
+	}, "mixed-reason-class"))
+
+	// Subcase 1: Maintainer is ORIGINATOR on role 1, but ONLY maintainer on role 2 (CONTROLLER).
+	// Blank reason must be rejected upfront on the maintainer's own ProposeRoleChange.
+	_, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer: maintainer,
+		Key:    key,
+		RoleUpdates: []types.RoleUpdate{
+			{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{newOrig}},
+			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{newCtrl}},
+		},
+	})
+	require.ErrorContains(err, "reason is required", "per-role check must reject blank reason from maintainer")
+
+	// Subcase 2: Dual-hatted maintainer is ALSO the incoming new controller on CONTROLLER.
+	// Proposing without reason succeeds (eligible as NEW controller on standard path).
+	resp, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer:      maintainer,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{maintainer}}},
+	})
+	require.NoError(err)
+	require.False(resp.Applied)
+
+	// Non-maintainer secured party approves: must NOT fail with "reason is required"; stays pending
+	// because foreclosure path needs the maintainer's reason.
+	appResp, err := msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   sp,
+		ChangeId: resp.ChangeId,
+	})
+	require.NoError(err, "non-maintainer approval must not fail due to missing maintainer reason")
+	require.False(appResp.Applied, "foreclosure path must not apply without a reason")
+
+	// Maintainer supplies a reason to complete foreclosure cleanly.
+	appResp, err = msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+		Signer:   maintainer,
+		ChangeId: resp.ChangeId,
+		Reason:   "foreclosure:NOD-mixed-1",
+	})
+	require.NoError(err)
+	require.True(appResp.Applied)
+}
+
+// TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRoles verifies that updating an existing
+// classless entry to assign a registry class cannot simultaneously add or modify roles that the
+// target class omits (while preserving unchanged legacy roles).
+func (s *KeeperTestSuite) TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRoles() {
+	require := s.Require()
+	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
+
+	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
+		RegistryClassId: "heloc-bulk-class",
+		AssetClassId:    s.validNFTClass.Id,
+		Maintainer:      genAddr(),
+		RoleAuthorizations: []types.RoleAuthorization{
+			nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR),
+			nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER),
+		},
+	}))
+
+	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	// Existing classless entry with ORIGINATOR and legacy BORROWER.
+	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}},
+	}, ""))
+
+	// Assigning heloc-bulk-class while smuggling in omitted role CONTROLLER must be rejected.
+	err := s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer: s.user1,
+			Entries: []types.RegistryEntry{{
+				Key:             key,
+				RegistryClassId: "heloc-bulk-class",
+				Roles: []types.RolesEntry{
+					{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
+					{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}},
+					{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
+				},
+			}},
+		})
+		return err
+	})
+	require.ErrorIs(err, types.ErrUnauthorized)
+	require.ErrorContains(err, `role CONTROLLER is not authorized by registry class "heloc-bulk-class"`)
+
+	// Assigning heloc-bulk-class while keeping unchanged legacy BORROWER and adding permitted
+	// LIEN_OWNER succeeds.
+	require.NoError(s.runTx(func(ctx sdk.Context) error {
+		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
+			Signer: s.user1,
+			Entries: []types.RegistryEntry{{
+				Key:             key,
+				RegistryClassId: "heloc-bulk-class",
+				Roles: []types.RolesEntry{
+					{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
+					{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}},
+					{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{s.user1}},
+				},
+			}},
+		})
+		return err
+	}))
 }

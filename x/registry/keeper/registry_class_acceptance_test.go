@@ -18,9 +18,9 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// RegistryClassAcceptanceTestSuite covers Phase C1: registry classes provide maintainer-managed,
-// asset-class-level authorization configuration that overrides the module's static default policy
-// via two-tier resolution (class policy -> static default / NFT-owner fallback).
+// RegistryClassAcceptanceTestSuite verifies that registry classes provide maintainer-managed,
+// asset-class-level authorization configuration that overrides module defaults via tiered
+// resolution (class policy -> module params default -> NFT-owner fallback for classless entries).
 type RegistryClassAcceptanceTestSuite struct {
 	suite.Suite
 
