@@ -341,6 +341,7 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				UsdMills: 555,
 			},
 			expEventsNAV:    true,
+			expEventsTrans:  fromMarkerAddr,
 			expEventsMint:   true,
 			expEventsCreate: true,
 		},
@@ -399,6 +400,7 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				Signers: []string{scopeOwnerAddr.String()},
 			},
 			expEventsMint:   true,
+			expEventsTrans:  fromMarkerAddr,
 			expEventsUpdate: true,
 		},
 		{
@@ -439,6 +441,7 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				Signers: []string{scopeOwnerAddr.String(), userWithDepositAddr.String()},
 			},
 			expEventsMint:   true,
+			expEventsTrans:  fromMarkerAddr,
 			expEventsUpdate: true,
 		},
 		{
@@ -472,7 +475,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + fromMarkerAddr.String() + " to " + otherAddr2.String() + ": " +
 				scopeOwnerAddr.String() + " does not have ACCESS_WITHDRAW on " +
 				"falcon marker (" + fromMarkerAddr.String() + ")",
-			expEventsTrans:    fromMarkerAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -506,7 +508,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + userWithWithdrawAddr.String() + " to " + toMarkerAddr.String() + ": " +
 				userWithWithdrawAddr.String() + " does not have ACCESS_DEPOSIT on " +
 				"tiger marker (" + toMarkerAddr.String() + ")",
-			expEventsTrans:    userWithWithdrawAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -541,7 +542,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + fromMarkerAddr.String() + " to " + toMarkerAddr.String() + ": " +
 				"none of [\"" + otherAddr1.String() + "\" \"" + otherAddr2.String() + "\" \"" + otherAddr3.String() +
 				"\"] have permission ACCESS_WITHDRAW on falcon marker (" + fromMarkerAddr.String() + ")",
-			expEventsTrans:    fromMarkerAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -556,7 +556,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + fromMarkerAddr.String() + " to " + toMarkerAddr.String() + ": " +
 				userWithWithdrawAddr.String() + " does not have ACCESS_DEPOSIT on " +
 				"tiger marker (" + toMarkerAddr.String() + ")",
-			expEventsTrans:    fromMarkerAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -571,7 +570,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + fromMarkerAddr.String() + " to " + toMarkerAddr.String() + ": " +
 				userWithDepositAddr.String() + " does not have ACCESS_WITHDRAW on " +
 				"falcon marker (" + fromMarkerAddr.String() + ")",
-			expEventsTrans:    fromMarkerAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -618,7 +616,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + scUserAddr.String() + " to " + toMarkerAddr.String() + ": " +
 				scUserAddr.String() + " does not have ACCESS_DEPOSIT on " +
 				"tiger marker (" + toMarkerAddr.String() + ")",
-			expEventsTrans:    scUserAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -636,7 +633,6 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				"from " + scUserAddr.String() + " to " + toMarkerAddr.String() + ": " +
 				scUserAddr.String() + " does not have ACCESS_DEPOSIT on " +
 				"tiger marker (" + toMarkerAddr.String() + ")",
-			expEventsTrans:    scUserAddr,
 			expEventsTransErr: true,
 		},
 		{
@@ -743,10 +739,12 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 				if tc.expEventsMint {
 					eventsBuilder.AddMintCoinsStrs(from, amount)
 				}
-				if tc.expEventsTransErr {
-					eventsBuilder.AddFailedSendCoinsStrs(from, amount)
-				} else {
-					eventsBuilder.AddSendCoinsStrs(from, to, amount)
+				if len(tc.expEventsTrans) > 0 {
+					if tc.expEventsTransErr {
+						eventsBuilder.AddFailedSendCoinsStrs(from, amount)
+					} else {
+						eventsBuilder.AddSendCoinsStrs(from, to, amount)
+					}
 				}
 			}
 			if tc.expEventsCreate {
@@ -1019,6 +1017,24 @@ func (s *MsgServerTestSuite) TestDeleteScope() {
 			},
 			// Since the first signer is a smart contract, the second cannot sign as value owner.
 			expErr: "missing signature from existing value owner \"" + otherAddr2.String() + "\": invalid request",
+		},
+		{
+			name: "smart contract value owner without authz from scope owner",
+			setup: func(ctx sdk.Context) {
+				scope := types.Scope{
+					ScopeId:           s.scopeID(9),
+					SpecificationId:   s.scopeSpecID(9),
+					Owners:            ownerPartyList(scopeOwnerAddr.String()),
+					ValueOwnerAddress: scUserAddr.String(),
+				}
+				err := s.app.MetadataKeeper.SetScope(ctx, scope)
+				s.Require().NoError(err, "SetScope")
+			},
+			msg: types.MsgDeleteScopeRequest{
+				ScopeId: s.scopeID(9),
+				Signers: []string{scUserAddr.String(), scopeOwnerAddr.String()},
+			},
+			expErr: "smart contract signer " + scUserAddr.String() + " is not authorized: invalid request",
 		},
 		{
 			name: "not signed by value owner",
