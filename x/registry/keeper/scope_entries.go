@@ -68,22 +68,20 @@ func (k Keeper) removeScopeEntry(ctx context.Context, key *types.RegistryKey) er
 
 // GetRegistryForNFT returns the registry entry that governs the NFT in key, or nil if it has none. It
 // differs from GetRegistry for a Provenance Metadata Scope, which it finds even if key has a different
-// asset class id or spelling than the scope was registered with. Use it when the lack of an entry
-// grants access, so that a key can't be written to miss the entry.
+// asset class id or spelling than the scope was registered with. If older state has several entries for
+// the scope, it returns the indexed one, even if key is the exact key of another. Use it when the lack of
+// an entry grants access, so that a key can't be written to miss the entry.
 func (k Keeper) GetRegistryForNFT(ctx context.Context, key *types.RegistryKey) (*types.RegistryEntry, error) {
-	entry, err := k.GetRegistry(ctx, key)
-	if err != nil || entry != nil {
-		return entry, err
+	if scopeAddr, isScope := types.MetadataScopeID(key.NftId); isScope {
+		indexed, err := k.getScopeEntryKey(ctx, scopeAddr)
+		if err != nil {
+			return nil, err
+		}
+		if indexed != nil {
+			return k.GetRegistry(ctx, indexed)
+		}
 	}
-	scopeAddr, isScope := types.MetadataScopeID(key.NftId)
-	if !isScope {
-		return nil, nil
-	}
-	indexed, err := k.getScopeEntryKey(ctx, scopeAddr)
-	if err != nil || indexed == nil {
-		return nil, err
-	}
-	return k.GetRegistry(ctx, indexed)
+	return k.GetRegistry(ctx, key)
 }
 
 // rebuildScopeEntries adds every scope's registry entry to the scope index. Entries stored before

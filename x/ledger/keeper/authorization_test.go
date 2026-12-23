@@ -7,6 +7,7 @@ import (
 
 	ledger "github.com/provenance-io/provenance/x/ledger/types"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
+	registrykeeper "github.com/provenance-io/provenance/x/registry/keeper"
 	registrytypes "github.com/provenance-io/provenance/x/registry/types"
 )
 
@@ -77,5 +78,27 @@ func (s *TestSuite) TestRequireAuthorization_ScopeServicerAnyKey() {
 	for name, key := range keys {
 		s.Require().ErrorIs(s.keeper.RequireAuthorization(s.ctx, s.addr1.String(), key), ledger.ErrUnauthorized, "owner: %s", name)
 		s.Require().NoError(s.keeper.RequireAuthorization(s.ctx, s.addr2.String(), key), "servicer: %s", name)
+	}
+}
+
+// TestRequireAuthorization_ScopeDuplicateEntry verifies that a leftover duplicate entry for a scope can't
+// be used to get around the servicer in the entry that governs the scope.
+func (s *TestSuite) TestRequireAuthorization_ScopeDuplicateEntry() {
+	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
+	scope := metadatatypes.NewScope(scopeID, specID,
+		[]metadatatypes.Party{{Address: s.addr1.String(), Role: metadatatypes.PartyType_PARTY_TYPE_OWNER}}, nil, s.addr1.String(), false)
+	s.Require().NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
+
+	current := &registrytypes.RegistryKey{AssetClassId: specID.String(), NftId: scopeID.String()}
+	stale := &registrytypes.RegistryKey{AssetClassId: "another-asset-class", NftId: scopeID.String()}
+	servicer := []registrytypes.RolesEntry{{Role: registrytypes.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{s.addr2.String()}}}
+	s.Require().NoError(s.registryKeeper.SetRegistry(s.ctx, registrytypes.RegistryEntry{Key: current, Roles: servicer}))
+	s.Require().NoError(s.registryKeeper.SetRegistry(s.ctx, registrytypes.RegistryEntry{Key: stale}))
+	s.Require().NoError(registrykeeper.NewMigrator(s.registryKeeper).Migrate1to2(s.ctx))
+
+	for _, key := range []*registrytypes.RegistryKey{current, stale} {
+		s.Require().ErrorIs(s.keeper.RequireAuthorization(s.ctx, s.addr1.String(), key), ledger.ErrUnauthorized, "owner: %s", key)
+		s.Require().NoError(s.keeper.RequireAuthorization(s.ctx, s.addr2.String(), key), "servicer: %s", key)
 	}
 }

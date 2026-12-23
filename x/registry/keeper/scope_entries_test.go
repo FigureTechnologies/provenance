@@ -115,7 +115,10 @@ func (s *KeeperTestSuite) TestScopeEntriesRebuilt() {
 			s.Require().NotNil(entry)
 			s.Require().Equal(exp, entry.Key)
 		}
-		entry, err := k.GetRegistry(s.ctx, stale)
+		entry, err := k.GetRegistryForNFT(s.ctx, stale)
+		s.Require().NoError(err)
+		s.Require().Equal(current, entry.Key, "the exact key of a duplicate must not take precedence")
+		entry, err = k.GetRegistry(s.ctx, stale)
 		s.Require().NoError(err)
 		s.Require().NotNil(entry, "duplicates must not be deleted")
 	}
