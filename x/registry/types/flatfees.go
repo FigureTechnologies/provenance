@@ -7,7 +7,8 @@ import (
 )
 
 // DefaultMsgFees returns the default flat-fee schedule (in musd, where 1musd = $0.001) for
-// registry module messages. Amounts can be adjusted through governance via x/flatfees.
+// registry module messages. The app gives these to the x/flatfees keeper, which uses them for any of
+// these messages that has no fee in state. Amounts can be adjusted through governance via x/flatfees.
 //
 // Note: MsgBatchSetRoles, MsgBatchProposeRoleChange, and MsgBatchApproveRoleChange charge their
 // own outer fee once, and consume an additional MsgSetRoles / MsgProposeRoleChange /

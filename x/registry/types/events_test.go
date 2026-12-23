@@ -405,13 +405,14 @@ func TestNewEventNFTUnregistered(t *testing.T) {
 	exp := &EventNFTUnregistered{
 		AssetClassId: "asset_class_id",
 		NftId:        "nft_id",
+		Signer:       "signer1",
 		Reason:       "cleanup",
 		Memo:         "tx-memo-2",
 	}
 
 	var act *EventNFTUnregistered
 	testFunc := func() {
-		act = NewEventNFTUnregistered(key, "cleanup", "tx-memo-2")
+		act = NewEventNFTUnregistered(key, "signer1", "cleanup", "tx-memo-2")
 	}
 	require.NotPanics(t, testFunc, "NewEventNFTUnregistered")
 	assert.Equal(t, exp, act, "NewEventNFTUnregistered result")

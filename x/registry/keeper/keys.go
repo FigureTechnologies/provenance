@@ -8,4 +8,5 @@ var (
 
 	pendingRoleChangeExpirationPrefix = []byte{0x05}
 	pendingRoleChangeByEntryPrefix    = []byte{0x06}
+	scopeEntryPrefix                  = []byte{0x07}
 )

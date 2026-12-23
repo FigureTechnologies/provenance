@@ -51,7 +51,8 @@
 * Let a role in a `REQUIRED_ANY` or `REQUIRED_ANY_IF_SET` requirement that cannot be resolved be outweighed by
   another role in the requirement that signed.
 * Skip authorization for roles that a `MsgRegistryBulkUpdate` leaves unchanged.
-* Emit `EventRegistryClassAssociated` from `MsgAssociateRegistryClass`.
+* Emit `EventRegistryClassAssociated` from `MsgAssociateRegistryClass`, and from `MsgRegistryBulkUpdate` when it changes an existing entry's
+  registry class. Add `signer` to that event and to `EventNFTUnregistered`.
 * Read `provenanced tx registry bulk-update` entries as proto-JSON so `registry_class_id` is not dropped, add
   the `set-roles`, `cancel-role-change`, and `associate-registry-class` commands, and add `--registry-class-id`
   to `register-nft`.
@@ -75,5 +76,18 @@
 * Update the example participant registry class (`example_registry_class.json`) with co-signed foreclosure, co-signed
   servicer/sub-servicer recovery, co-signed controller/lien-owner/secured-party recovery, and the
   `[Controller, Lien Owner, NFT_ROLE_NFT_OWNER]` waterfall for `Servicer`, `Sub-servicer`, and `Pledgee`.
-* Add `types.DefaultMsgFees()` providing a default `musd` flat-fee schedule for registry module messages, and refresh
+* Add a default `musd` flat-fee schedule for registry module messages (`types.DefaultMsgFees()`), used by `x/flatfees` for any of those
+  messages that has no fee in state, so no upgrade or governance proposal is needed to set them. Also refresh
   the `x/registry` specification documentation.
+* Require the account that opens a registry pending role change to have existing authority over every role it targets. Being
+  named as a role's new holder no longer allows opening a change, which could block the role until the change expired.
+* Keep the registry class maintainer's `reason` separate on a pending role change, so another approver can't replace it or
+  supply it for the maintainer, and report it whenever the maintainer's authority is used. Treat a blank `reason` or `memo` as not given.
+* Limit registry batch role-change messages to 40 items and read each registry class once per message, so that a full batch fits in
+  the transaction gas limit.
+* Limit each Provenance Metadata Scope to one registry entry, found by scope id even if the scope's specification changes or an id is
+  written in uppercase. Require canonical ids for new scope entries, and add a registry module migration that indexes existing entries.
+* Look up a scope's registry entry by scope id when authorizing `x/ledger` messages, so the scope's owner can't bypass its servicer by
+  using a different key for the scope.
+* Reject associating a registry class with an entry that holds a role the class omits, in both `MsgAssociateRegistryClass` and
+  `MsgRegistryBulkUpdate`.

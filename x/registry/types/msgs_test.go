@@ -509,13 +509,13 @@ func TestBatchMsgs_ValidateBasic(t *testing.T) {
 	id2 := NewPendingRoleChangeID(key2, item2.RoleUpdates)
 
 	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer, Items: []BatchRoleUpdateItem{item1, item2}}).ValidateBasic(), nil)
-	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer}).ValidateBasic(), []string{"must contain between 1 and 100 items"})
+	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer}).ValidateBasic(), []string{"must contain between 1 and 40 items"})
 	assertions.RequireErrorContents(t, (MsgBatchSetRoles{Signer: signer, Items: []BatchRoleUpdateItem{item1, item1}}).ValidateBasic(), []string{"duplicate key"})
 
 	assertions.RequireErrorContents(t, (MsgBatchProposeRoleChange{Signer: signer, Items: []BatchRoleUpdateItem{item1, item2}}).ValidateBasic(), nil)
-	assertions.RequireErrorContents(t, (MsgBatchProposeRoleChange{Signer: signer, Items: make([]BatchRoleUpdateItem, MaxBatchRoleChangeItems+1)}).ValidateBasic(), []string{"must contain between 1 and 100 items"})
+	assertions.RequireErrorContents(t, (MsgBatchProposeRoleChange{Signer: signer, Items: make([]BatchRoleUpdateItem, MaxBatchRoleChangeItems+1)}).ValidateBasic(), []string{"must contain between 1 and 40 items"})
 
 	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer, ChangeIds: []string{id1, id2}}).ValidateBasic(), nil)
-	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer}).ValidateBasic(), []string{"must contain between 1 and 100 items"})
+	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer}).ValidateBasic(), []string{"must contain between 1 and 40 items"})
 	assertions.RequireErrorContents(t, (MsgBatchApproveRoleChange{Signer: signer, ChangeIds: []string{id1, id1}}).ValidateBasic(), []string{"duplicate change_id"})
 }

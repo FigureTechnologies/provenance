@@ -38,7 +38,7 @@ type Params struct {
 	// Approvals received after the expiry are not recorded. An expired change is removed when someone
 	// approves it, proposes the same role updates again, or proposes another change for the same NFT,
 	// or otherwise in BeginBlock.
-	// Zero value (default) means pending changes never expire.
+	// The default is 30 days. Zero means pending changes never expire.
 	PendingChangeExpiry time.Duration `protobuf:"bytes,2,opt,name=pending_change_expiry,json=pendingChangeExpiry,proto3,stdduration" json:"pending_change_expiry"`
 }
 

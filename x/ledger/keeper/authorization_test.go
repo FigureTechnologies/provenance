@@ -1,7 +1,12 @@
 package keeper_test
 
 import (
+	"strings"
+
+	"github.com/google/uuid"
+
 	ledger "github.com/provenance-io/provenance/x/ledger/types"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	registrytypes "github.com/provenance-io/provenance/x/registry/types"
 )
 
@@ -47,4 +52,30 @@ func (s *TestSuite) TestRequireAuthorization_EmptyServicerAddresses() {
 	// Non-owner denied
 	err = s.keeper.RequireAuthorization(s.ctx, s.addr3.String(), rk)
 	s.Require().ErrorIs(err, ledger.ErrUnauthorized)
+}
+
+// TestRequireAuthorization_ScopeServicerAnyKey verifies that a scope's owner cannot get around the
+// scope's servicer by using a key other than the one the scope is registered under.
+func (s *TestSuite) TestRequireAuthorization_ScopeServicerAnyKey() {
+	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
+	scope := metadatatypes.NewScope(scopeID, specID,
+		[]metadatatypes.Party{{Address: s.addr1.String(), Role: metadatatypes.PartyType_PARTY_TYPE_OWNER}}, nil, s.addr1.String(), false)
+	s.Require().NoError(s.app.MetadataKeeper.SetScope(s.ctx, *scope))
+
+	keys := map[string]*registrytypes.RegistryKey{
+		"registered key":        {AssetClassId: specID.String(), NftId: scopeID.String()},
+		"uppercase scope":       {AssetClassId: specID.String(), NftId: strings.ToUpper(scopeID.String())},
+		"different asset class": {AssetClassId: metadatatypes.ScopeSpecMetadataAddress(uuid.New()).String(), NftId: scopeID.String()},
+	}
+	for name, key := range keys {
+		s.Require().NoError(s.keeper.RequireAuthorization(s.ctx, s.addr1.String(), key), "owner without a servicer: %s", name)
+	}
+
+	roles := []registrytypes.RolesEntry{{Role: registrytypes.RegistryRole_REGISTRY_ROLE_SERVICER, Addresses: []string{s.addr2.String()}}}
+	s.Require().NoError(s.registryKeeper.CreateRegistry(s.ctx, keys["registered key"], roles, ""))
+	for name, key := range keys {
+		s.Require().ErrorIs(s.keeper.RequireAuthorization(s.ctx, s.addr1.String(), key), ledger.ErrUnauthorized, "owner: %s", name)
+		s.Require().NoError(s.keeper.RequireAuthorization(s.ctx, s.addr2.String(), key), "servicer: %s", name)
+	}
 }

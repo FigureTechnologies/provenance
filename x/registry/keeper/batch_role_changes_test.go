@@ -41,7 +41,7 @@ func (s *KeeperTestSuite) TestBatchProposeAndApproveRoleChange() {
 		RoleAuthorizations: []types.RoleAuthorization{controllerAuth},
 	}))
 
-	const batchSize = 50
+	const batchSize = types.MaxBatchRoleChangeItems
 	keys := make([]*types.RegistryKey, batchSize)
 	items := make([]types.BatchRoleUpdateItem, batchSize)
 	for i := range batchSize {
@@ -57,17 +57,17 @@ func (s *KeeperTestSuite) TestBatchProposeAndApproveRoleChange() {
 		}
 	}
 
-	// Batch propose 50 controller transfers as inv1 with a settlement memo.
+	// Batch propose the maximum number of controller transfers as inv1 with a settlement memo.
 	proposeCtx := s.ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
 	proposeResp, err := msgServer.BatchProposeRoleChange(proposeCtx, &types.MsgBatchProposeRoleChange{
 		Signer: inv1,
 		Items:  items,
-		Memo:   "warehouse-pledge:batch-50",
+		Memo:   "warehouse-pledge:batch",
 	})
 	require.NoError(err)
 	require.Len(proposeResp.Results, batchSize)
 	require.Less(proposeCtx.GasMeter().GasConsumed(), uint64(4_000_000),
-		"50-loan BatchProposeRoleChange should stay well below the 4M gas tx limit")
+		"a full BatchProposeRoleChange should stay well below the 4M gas tx limit")
 
 	changeIDs := make([]string, batchSize)
 	for i, res := range proposeResp.Results {
@@ -91,7 +91,7 @@ func (s *KeeperTestSuite) TestBatchProposeAndApproveRoleChange() {
 	require.Equal([]string{inv1}, entry0.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
 		"failed batch approve must roll back completely")
 
-	// Batch approve all 50 transfers as inv2.
+	// Batch approve all the transfers as inv2.
 	approveCtx := s.ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
 	approveResp, err := msgServer.BatchApproveRoleChange(approveCtx, &types.MsgBatchApproveRoleChange{
 		Signer:    inv2,
@@ -100,7 +100,7 @@ func (s *KeeperTestSuite) TestBatchProposeAndApproveRoleChange() {
 	require.NoError(err)
 	require.Len(approveResp.Results, batchSize)
 	require.Less(approveCtx.GasMeter().GasConsumed(), uint64(4_000_000),
-		"50-loan BatchApproveRoleChange should stay well below the 4M gas tx limit")
+		"a full BatchApproveRoleChange should stay well below the 4M gas tx limit")
 
 	for i, res := range approveResp.Results {
 		require.True(res.Applied, "item %d applied", i)

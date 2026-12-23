@@ -364,6 +364,17 @@ func (k Keeper) ValidateRoleChangeAuthorization(ctx context.Context, roleAuth ty
 // address is, by definition, a no-op approver. Resolution errors from a misconfigured path are
 // ignored here (the path simply contributes no eligible addresses).
 func (k Keeper) CollectPolicyApprovers(ctx context.Context, roleAuth types.RoleAuthorization, entry *types.RegistryEntry, newAddrs []string) map[string]bool {
+	return k.collectPolicyAddresses(ctx, roleAuth, entry, newAddrs, true)
+}
+
+// collectExistingAuthorities is like CollectPolicyApprovers, but leaves out the parties that a policy
+// only references through the addresses being assigned (ASSIGNMENT_NEW*). Whoever writes a proposal
+// picks those addresses, so being one of them is not evidence of any authority over the entry.
+func (k Keeper) collectExistingAuthorities(ctx context.Context, roleAuth types.RoleAuthorization, entry *types.RegistryEntry) map[string]bool {
+	return k.collectPolicyAddresses(ctx, roleAuth, entry, nil, false)
+}
+
+func (k Keeper) collectPolicyAddresses(ctx context.Context, roleAuth types.RoleAuthorization, entry *types.RegistryEntry, newAddrs []string, includeNew bool) map[string]bool {
 	out := make(map[string]bool)
 	for _, auth := range roleAuth.Authorizations {
 		if auth == nil {
@@ -374,6 +385,9 @@ func (k Keeper) CollectPolicyApprovers(ctx context.Context, roleAuth types.RoleA
 				continue
 			}
 			for _, ra := range req.Roles {
+				if !includeNew && (ra == nil || !ra.Assignment.IsCurrent()) {
+					continue
+				}
 				addrs, _, _ := k.resolveRoleAssignmentAddresses(ctx, entry, ra, newAddrs)
 				for _, addr := range addrs {
 					out[addr] = true

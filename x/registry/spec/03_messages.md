@@ -34,7 +34,8 @@ A registry is initially created and assigned to an NFT using a `MsgRegisterNFT`.
 It is expected to fail if:
 * The NFT does not exist.
 * The NFT is a Provenance Metadata Scope, and the `asset_class_id` is not the scope's specification id.
-* The NFT already has a registry.
+* The NFT is a Provenance Metadata Scope, and either id is not in canonical (lowercase) form.
+* The NFT already has a registry. For a Provenance Metadata Scope, this includes an entry under a specification that the scope used to have.
 * The NFT is a Provenance Metadata Scope, and the `signer` is neither the scope's value owner nor one of its required (non-optional) data owners.
 * The NFT is not a Provenance Metadata Scope, and the `signer` is not the owner of the NFT.
 * A `registry_class_id` is specified and any seeded role is omitted from that class's `role_authorizations`.
@@ -94,6 +95,7 @@ It is expected to fail if:
 * An existing entry's registry class would be changed or removed, and the `signer` is not that class's maintainer or `reason` is blank.
 * An entry is for a Provenance Metadata Scope whose specification id does not match `asset_class_id` (when new or when assigning a registry class).
 * The legacy hardcoded authority addresses (`authority1` / `authority2`) bypass authorization **only** when neither the existing entry nor the incoming entry has a `registry_class_id`.
+* An existing entry would be given a different registry class that omits any role the entry would hold, even if the update leaves that role unchanged.
 * An entry violates a single-address role invariant or the msg is invalid.
 
 
@@ -108,6 +110,12 @@ Fails if the entry does not exist, the `signer` alone does not satisfy every aff
 Opens (or co-approves) a `PendingRoleChange` for one or more roles.
 Applies immediately if the accumulated approvals satisfy every affected role's policy; otherwise persists with `expires_at = block_time + params.pending_change_expiry` (default 30 days / `720h`).
 Concurrent pending changes on the same NFT are allowed when their affected roles are disjoint; any overlapping target role is rejected.
+
+Since a pending change reserves its roles, the `signer` opening one must have existing authority over every targeted role.
+That means the role's policy refers to the `signer` in some way other than as an address being assigned (`ASSIGNMENT_NEW*`), or, for a role with no policy on an entry without a registry class, the `signer` owns the NFT.
+A change whose roles have no authority in common must be split into separate proposals.
+A new holder can approve an open change with `MsgApproveRoleChange`, or by proposing the same change again.
+
 If the signer is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER`, a non-blank `reason` is required upfront.
 
 
@@ -116,6 +124,7 @@ If the signer is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER`, a non-blank 
 Records a single-signer approval on an existing `PendingRoleChange` and applies it atomically once every affected role's policy is satisfied.
 If the change has expired, removes it and reports `expired: true` without error.
 If the approver is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER` (or the change applies through a maintainer path), a non-blank `reason` is required.
+A maintainer path only applies with the maintainer's own `reason`. If another party's approval completes one before the maintainer has given a reason, the approval is recorded and the change stays pending; the maintainer can approve again to supply it.
 
 
 ## CancelRoleChange
@@ -126,20 +135,21 @@ Allowed for the original proposer (optional `reason`) or the entry's registry cl
 
 ## BatchSetRoles
 
-Atomically executes up to 100 `BatchRoleUpdateItem` entries using the exact authorization, `reason`, `memo`, and event semantics of `MsgSetRoles`.
+Atomically executes up to 40 `BatchRoleUpdateItem` entries using the exact authorization, `reason`, `memo`, and event semantics of `MsgSetRoles`.
 All items succeed or the entire message fails.
+The limit of 40 items, which applies to every batch message, keeps a full batch of multi-role changes under the 4,000,000 gas limit for a Tx.
 Charges one `MsgBatchSetRoles` flat fee plus one `MsgSetRoles` fee per additional item.
 
 
 ## BatchProposeRoleChange
 
-Atomically proposes up to 100 `BatchRoleUpdateItem` entries using the exact semantics of `MsgProposeRoleChange`, returning a `BatchProposeRoleChangeResult` (`key`, `change_id`, `applied`) per item.
+Atomically proposes up to 40 `BatchRoleUpdateItem` entries using the exact semantics of `MsgProposeRoleChange`, returning a `BatchProposeRoleChangeResult` (`key`, `change_id`, `applied`) per item.
 Charges one `MsgBatchProposeRoleChange` flat fee plus one `MsgProposeRoleChange` fee per additional item.
 
 
 ## BatchApproveRoleChange
 
-Atomically approves up to 100 unique `change_ids` using the exact semantics of `MsgApproveRoleChange`, returning a `BatchApproveRoleChangeResult` (`change_id`, `applied`, `expired`) per item.
+Atomically approves up to 40 unique `change_ids` using the exact semantics of `MsgApproveRoleChange`, returning a `BatchApproveRoleChangeResult` (`change_id`, `applied`, `expired`) per item.
 Charges one `MsgBatchApproveRoleChange` flat fee plus one `MsgApproveRoleChange` fee per additional item.
 
 
@@ -158,6 +168,7 @@ Only the current `maintainer` may sign, and a non-blank `reason` is required.
 ## AssociateRegistryClass
 
 Associates a `RegistryClass` with an existing registry entry without changing its roles.
+Fails if the entry holds a role that the class omits, since the class would deny every later change to that role; clear those roles first.
 Replacing an entry's existing registry class requires that class's maintainer and a non-blank `reason`.
 Associating a class with a classless entry requires a signer eligible to register the NFT (optional `reason`).
 

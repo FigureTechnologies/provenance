@@ -37006,7 +37006,8 @@ paths:
 
                       or otherwise in BeginBlock.
 
-                      Zero value (default) means pending changes never expire.
+                      The default is 30 days. Zero means pending changes never
+                      expire.
             description: >-
               QueryParamsResponse is the response type for the Query/Params RPC
               method.
@@ -37142,12 +37143,31 @@ paths:
                     type: string
                     description: >-
                       reason is the audit reason (plain reference or
-                      hash/checksum) attached to this pending change.
+                      hash/checksum) attached to this pending change. It is
+
+                      the first non-blank reason given by the proposer or an
+                      approver, and is never replaced.
                   memo:
                     type: string
                     description: >-
                       memo is the optional cross-reference memo (e.g. settlement
                       tx reference) attached to this pending change.
+                  maintainer_reason:
+                    type: string
+                    description: >-
+                      maintainer_reason is the audit reason given by the
+                      registry class maintainer. It is kept apart from
+
+                      reason so that no other party can replace it or supply it
+                      on the maintainer's behalf.
+                  maintainer_reason_by:
+                    type: string
+                    description: >-
+                      maintainer_reason_by is the maintainer that gave
+                      maintainer_reason. The reason only counts while that
+
+                      address is still the maintainer. It is empty when
+                      maintainer_reason is.
             description: >-
               QueryPendingRoleChangeResponse is the response type for the
               Query/PendingRoleChange RPC method.
@@ -37295,13 +37315,32 @@ paths:
                       type: string
                       description: >-
                         reason is the audit reason (plain reference or
-                        hash/checksum) attached to this pending change.
+                        hash/checksum) attached to this pending change. It is
+
+                        the first non-blank reason given by the proposer or an
+                        approver, and is never replaced.
                     memo:
                       type: string
                       description: >-
                         memo is the optional cross-reference memo (e.g.
                         settlement tx reference) attached to this pending
                         change.
+                    maintainer_reason:
+                      type: string
+                      description: >-
+                        maintainer_reason is the audit reason given by the
+                        registry class maintainer. It is kept apart from
+
+                        reason so that no other party can replace it or supply
+                        it on the maintainer's behalf.
+                    maintainer_reason_by:
+                      type: string
+                      description: >-
+                        maintainer_reason_by is the maintainer that gave
+                        maintainer_reason. The reason only counts while that
+
+                        address is still the maintainer. It is empty when
+                        maintainer_reason is.
                   description: >-
                     PendingRoleChange is a role change awaiting the approvals
                     required by the affected roles'
@@ -99771,7 +99810,7 @@ definitions:
 
           or otherwise in BeginBlock.
 
-          Zero value (default) means pending changes never expire.
+          The default is 30 days. Zero means pending changes never expire.
     description: Params defines the registry module's parameters.
   provenance.registry.v1.PendingRoleChange:
     type: object
@@ -99863,12 +99902,31 @@ definitions:
         type: string
         description: >-
           reason is the audit reason (plain reference or hash/checksum) attached
-          to this pending change.
+          to this pending change. It is
+
+          the first non-blank reason given by the proposer or an approver, and
+          is never replaced.
       memo:
         type: string
         description: >-
           memo is the optional cross-reference memo (e.g. settlement tx
           reference) attached to this pending change.
+      maintainer_reason:
+        type: string
+        description: >-
+          maintainer_reason is the audit reason given by the registry class
+          maintainer. It is kept apart from
+
+          reason so that no other party can replace it or supply it on the
+          maintainer's behalf.
+      maintainer_reason_by:
+        type: string
+        description: >-
+          maintainer_reason_by is the maintainer that gave maintainer_reason.
+          The reason only counts while that
+
+          address is still the maintainer. It is empty when maintainer_reason
+          is.
     description: >-
       PendingRoleChange is a role change awaiting the approvals required by the
       affected roles'
@@ -100360,7 +100418,7 @@ definitions:
 
               or otherwise in BeginBlock.
 
-              Zero value (default) means pending changes never expire.
+              The default is 30 days. Zero means pending changes never expire.
     description: QueryParamsResponse is the response type for the Query/Params RPC method.
   provenance.registry.v1.QueryPendingRoleChangeResponse:
     type: object
@@ -100458,12 +100516,31 @@ definitions:
             type: string
             description: >-
               reason is the audit reason (plain reference or hash/checksum)
-              attached to this pending change.
+              attached to this pending change. It is
+
+              the first non-blank reason given by the proposer or an approver,
+              and is never replaced.
           memo:
             type: string
             description: >-
               memo is the optional cross-reference memo (e.g. settlement tx
               reference) attached to this pending change.
+          maintainer_reason:
+            type: string
+            description: >-
+              maintainer_reason is the audit reason given by the registry class
+              maintainer. It is kept apart from
+
+              reason so that no other party can replace it or supply it on the
+              maintainer's behalf.
+          maintainer_reason_by:
+            type: string
+            description: >-
+              maintainer_reason_by is the maintainer that gave
+              maintainer_reason. The reason only counts while that
+
+              address is still the maintainer. It is empty when
+              maintainer_reason is.
     description: >-
       QueryPendingRoleChangeResponse is the response type for the
       Query/PendingRoleChange RPC method.
@@ -100565,12 +100642,31 @@ definitions:
               type: string
               description: >-
                 reason is the audit reason (plain reference or hash/checksum)
-                attached to this pending change.
+                attached to this pending change. It is
+
+                the first non-blank reason given by the proposer or an approver,
+                and is never replaced.
             memo:
               type: string
               description: >-
                 memo is the optional cross-reference memo (e.g. settlement tx
                 reference) attached to this pending change.
+            maintainer_reason:
+              type: string
+              description: >-
+                maintainer_reason is the audit reason given by the registry
+                class maintainer. It is kept apart from
+
+                reason so that no other party can replace it or supply it on the
+                maintainer's behalf.
+            maintainer_reason_by:
+              type: string
+              description: >-
+                maintainer_reason_by is the maintainer that gave
+                maintainer_reason. The reason only counts while that
+
+                address is still the maintainer. It is empty when
+                maintainer_reason is.
           description: >-
             PendingRoleChange is a role change awaiting the approvals required
             by the affected roles'

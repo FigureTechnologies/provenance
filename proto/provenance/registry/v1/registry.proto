@@ -128,9 +128,18 @@ message PendingRoleChange {
   // Zero value means no expiry.
   google.protobuf.Timestamp expires_at = 6 [(gogoproto.stdtime) = true, (gogoproto.nullable) = false];
 
-  // reason is the audit reason (plain reference or hash/checksum) attached to this pending change.
+  // reason is the audit reason (plain reference or hash/checksum) attached to this pending change. It is
+  // the first non-blank reason given by the proposer or an approver, and is never replaced.
   string reason = 7;
 
   // memo is the optional cross-reference memo (e.g. settlement tx reference) attached to this pending change.
   string memo = 8;
+
+  // maintainer_reason is the audit reason given by the registry class maintainer. It is kept apart from
+  // reason so that no other party can replace it or supply it on the maintainer's behalf.
+  string maintainer_reason = 9;
+
+  // maintainer_reason_by is the maintainer that gave maintainer_reason. The reason only counts while that
+  // address is still the maintainer. It is empty when maintainer_reason is.
+  string maintainer_reason_by = 10 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 }

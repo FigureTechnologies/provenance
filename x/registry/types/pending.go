@@ -47,6 +47,30 @@ func (m *PendingRoleChange) IsExpired(blockTime time.Time) bool {
 	return m != nil && !m.ExpiresAt.IsZero() && !blockTime.Before(m.ExpiresAt)
 }
 
+// MaintainerReasonFrom returns the audit reason that the given registry class maintainer gave for this
+// change, or an empty string if that maintainer has not given one.
+func (m *PendingRoleChange) MaintainerReasonFrom(maintainer string) string {
+	if m == nil || maintainer == "" || m.MaintainerReasonBy != maintainer {
+		return ""
+	}
+	return m.MaintainerReason
+}
+
+// validateMaintainerReason checks that the maintainer reason and its author are both set, or neither is.
+func (m *PendingRoleChange) validateMaintainerReason() []error {
+	if m.MaintainerReason == "" && m.MaintainerReasonBy == "" {
+		return nil
+	}
+	var errs []error
+	if err := ValidateRequiredReason(m.MaintainerReason); err != nil {
+		errs = append(errs, fmt.Errorf("maintainer_reason: %w", err))
+	}
+	if _, err := sdk.AccAddressFromBech32(m.MaintainerReasonBy); err != nil {
+		errs = append(errs, NewErrCodeInvalidField("maintainer_reason_by", "%s", err))
+	}
+	return errs
+}
+
 // MaxLenPendingRoleChangeID is the maximum length of a pending role change id. Ids are the
 // hex-encoded sha256 hash produced by NewPendingRoleChangeID, which is always this length.
 const MaxLenPendingRoleChangeID = 64
@@ -96,6 +120,7 @@ func (m *PendingRoleChange) Validate() error {
 	}
 
 	errs = append(errs, validateReasonAndMemo(m.Reason, m.Memo, false)...)
+	errs = append(errs, m.validateMaintainerReason()...)
 
 	return errors.Join(errs...)
 }

@@ -112,6 +112,24 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) proposeNewController(key *ty
 	return resp.ChangeId, resp.Applied
 }
 
+// requireCannotProposeNewController verifies that proposer may not open a pending GRANT of the
+// CONTROLLER role to newController, and that nothing is left behind that could block other proposals.
+func (s *RoleChangeAccumulationAcceptanceTestSuite) requireCannotProposeNewController(key *types.RegistryKey, proposer string) {
+	_, err := s.msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer: proposer,
+		Key:    key,
+		RoleUpdates: []types.RoleUpdate{{
+			Role:      types.RegistryRole_REGISTRY_ROLE_CONTROLLER,
+			Addresses: []string{s.newController},
+		}},
+	})
+	s.Require().ErrorIs(err, types.ErrUnauthorized)
+	s.Require().ErrorContains(err, "no existing authority over role CONTROLLER")
+	changes, _, err := s.registryKeeper.GetPendingRoleChanges(s.ctx, nil, key)
+	s.Require().NoError(err)
+	s.Require().Empty(changes)
+}
+
 // roleUpdatedEvents returns all EventRoleUpdated emitted on the suite's context.
 func (s *RoleChangeAccumulationAcceptanceTestSuite) roleUpdatedEvents() []*types.EventRoleUpdated {
 	var out []*types.EventRoleUpdated
@@ -206,12 +224,11 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_NoSecuredP
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
-	s.Run("incomplete: only new controller approves", func() {
+	s.Run("rejected: new controller cannot open the change", func() {
 		key := s.mintNFT("acc-a-nc-only")
 		s.setupRegistry(key, baseRoles())
 
-		_, applied := s.proposeNewController(key, s.newController)
-		s.Require().False(applied, "missing current controller approval")
+		s.requireCannotProposeNewController(key, s.newController)
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 }
@@ -301,12 +318,11 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_WithSecure
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
-	s.Run("incomplete: only new controller approves", func() {
+	s.Run("rejected: new controller cannot open the change", func() {
 		key := s.mintNFT("acc-b-nc-only")
 		s.setupRegistry(key, baseRoles())
 
-		_, applied := s.proposeNewController(key, s.newController)
-		s.Require().False(applied, "missing current controller and secured party approvals")
+		s.requireCannotProposeNewController(key, s.newController)
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
@@ -487,15 +503,27 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_RejectM
 
 	// Scenario 1: Controller set, no Secured Party for eNote.
 	authzApprovers("no_sp_only_current_controller", false, []string{s.currentController})
-	authzApprovers("no_sp_only_new_controller", false, []string{s.newController})
 
 	// Scenario 2: Controller and Secured Party for eNote set.
 	authzApprovers("sp_only_current_controller", true, []string{s.currentController})
-	authzApprovers("sp_only_new_controller", true, []string{s.newController})
 	authzApprovers("sp_only_secured_party", true, []string{s.securedParty})
 	authzApprovers("sp_current_controller_and_secured_party", true, []string{s.currentController, s.securedParty})
 	authzApprovers("sp_current_controller_and_new_controller", true, []string{s.currentController, s.newController})
 	authzApprovers("sp_secured_party_and_new_controller", true, []string{s.securedParty, s.newController})
+
+	// The new controller cannot open the change, even through authz.
+	s.Run("new_controller_cannot_open", func() {
+		executor := genAddr()
+		key := s.mintNFT("acc-authz-reject-new-controller-cannot-open")
+		s.setupRegistry(key, []types.RolesEntry{{Role: controllerRole, Addresses: []string{s.currentController}}})
+		s.grantProposeAuthz(executor, s.newController)
+		msgExec := authz.NewMsgExec(s.mustAddr(executor), []sdk.Msg{&types.MsgProposeRoleChange{
+			Signer: s.newController, Key: key,
+			RoleUpdates: []types.RoleUpdate{{Role: controllerRole, Addresses: []string{s.newController}}},
+		}})
+		_, err := s.app.AuthzKeeper.Exec(s.ctx, &msgExec)
+		s.Require().ErrorContains(err, "no existing authority over role CONTROLLER")
+	})
 }
 
 // --- Scenario C: Controller revoke accumulation ---------------------------------------
@@ -621,7 +649,7 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestPendingChange_EdgeCases(
 			}},
 		})
 		s.Require().Error(err)
-		s.Require().Contains(err.Error(), "not eligible")
+		s.Require().Contains(err.Error(), "no existing authority")
 		s.Require().Nil(resp)
 
 		// No pending change should have been persisted for this key.
@@ -714,9 +742,10 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestBatchRoleUpdate_AcrossRo
 	oldServicer := genAddr()
 	newServicer := genAddr()
 
+	// The NFT owner is also the controller, so it has existing authority over both roles.
 	key := s.mintNFT("acc-batch-roles")
 	s.setupRegistry(key, []types.RolesEntry{
-		{Role: controllerRole, Addresses: []string{s.currentController}},
+		{Role: controllerRole, Addresses: []string{s.nftOwner}},
 		{Role: servicerRole, Addresses: []string{oldServicer}},
 	})
 
@@ -727,19 +756,15 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestBatchRoleUpdate_AcrossRo
 		{Role: servicerRole, Addresses: []string{newServicer}},
 	}
 
-	changeID, applied := s.proposeBatch(key, s.currentController, batch)
-	s.Require().False(applied)
-
-	// Both controller approvals are present (no secured party set), but the servicer update still
-	// needs the NFT owner's approval, so the atomic batch must NOT apply.
-	applied = s.approve(changeID, s.newController)
-	s.Require().False(applied, "servicer update still requires the NFT owner's approval")
-	s.Require().Equal([]string{s.currentController}, s.roleAddresses(key, controllerRole))
+	// The NFT owner's approval satisfies the servicer (owner-fallback) gate, but the controller update
+	// still needs the new controller's approval, so the atomic batch must NOT apply.
+	changeID, applied := s.proposeBatch(key, s.nftOwner, batch)
+	s.Require().False(applied, "controller update still requires the new controller's approval")
+	s.Require().Equal([]string{s.nftOwner}, s.roleAddresses(key, controllerRole))
 	s.Require().Equal([]string{oldServicer}, s.roleAddresses(key, servicerRole))
 
-	// The NFT owner approves, satisfying the servicer (owner-fallback) gate. Now every gate is met
-	// and the whole batch applies atomically.
-	applied = s.approve(changeID, s.nftOwner)
+	// The new controller approves. Now every gate is met and the whole batch applies atomically.
+	applied = s.approve(changeID, s.newController)
 	s.Require().True(applied, "all gates satisfied: controller policy and servicer owner-fallback")
 	s.Require().Equal([]string{s.newController}, s.roleAddresses(key, controllerRole))
 	s.Require().Equal([]string{newServicer}, s.roleAddresses(key, servicerRole))

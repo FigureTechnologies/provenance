@@ -8684,6 +8684,7 @@ EventNFTUnregistered is the event emitted when a registry is deleted from an NFT
 | `asset_class_id` | [string](#string) |  |  |
 | `reason` | [string](#string) |  |  |
 | `memo` | [string](#string) |  |  |
+| `signer` | [string](#string) |  | signer is the address that unregistered the NFT. |
 
 
 
@@ -8727,8 +8728,8 @@ EventRegistryBulkUpdated is the event emitted to indicate that a registry has be
 <a name="provenance-registry-v1-EventRegistryClassAssociated"></a>
 
 ### EventRegistryClassAssociated
-EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
-an existing registry entry.
+EventRegistryClassAssociated is emitted when the registry class of an existing registry entry is set by
+MsgAssociateRegistryClass, or is set, changed, or removed by MsgRegistryBulkUpdate.
 
 
 | Field | Type | Label | Description |
@@ -8739,6 +8740,7 @@ an existing registry entry.
 | `previous_registry_class_id` | [string](#string) |  |  |
 | `reason` | [string](#string) |  |  |
 | `memo` | [string](#string) |  |  |
+| `signer` | [string](#string) |  | signer is the address that changed the entry's registry class. |
 
 
 
@@ -8947,7 +8949,7 @@ for MsgSetRoles (including changes applied via the propose/approve accumulation 
 | `previous_addresses` | [string](#string) | repeated | previous_addresses are the addresses assigned to the role before this operation. |
 | `signers` | [RoleSigner](#provenance-registry-v1-RoleSigner) | repeated | signers describes the roles/addresses that authorized this change. |
 | `proposer` | [string](#string) |  | proposer is the address that initiated the role change. For a change applied via the propose/approve flow, it is the signer of the MsgProposeRoleChange that opened the pending change; for MsgGrantRole, MsgRevokeRole, and MsgSetRoles, it is the message signer. When the message is executed via authz, this is the granter (the account the change was made on behalf of), not the grantee that submitted the transaction. |
-| `reason` | [string](#string) |  | reason is the audit reason (plain reference or hash/checksum) associated with this role change. |
+| `reason` | [string](#string) |  | reason is the audit reason (plain reference or hash/checksum) associated with this role change. If the change was authorized by the registry class maintainer, this is the maintainer's own reason. |
 | `memo` | [string](#string) |  | memo is the optional cross-reference memo (e.g. settlement tx reference) associated with this role change. |
 
 
@@ -9557,8 +9559,10 @@ and this record is removed.
 | `proposer` | [string](#string) |  | proposer is the address that opened the pending change. |
 | `approvals` | [string](#string) | repeated | approvals is the accumulated set of addresses that have approved this change. |
 | `expires_at` | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | expires_at is the block time after which this pending change is no longer valid. Zero value means no expiry. |
-| `reason` | [string](#string) |  | reason is the audit reason (plain reference or hash/checksum) attached to this pending change. |
+| `reason` | [string](#string) |  | reason is the audit reason (plain reference or hash/checksum) attached to this pending change. It is the first non-blank reason given by the proposer or an approver, and is never replaced. |
 | `memo` | [string](#string) |  | memo is the optional cross-reference memo (e.g. settlement tx reference) attached to this pending change. |
+| `maintainer_reason` | [string](#string) |  | maintainer_reason is the audit reason given by the registry class maintainer. It is kept apart from reason so that no other party can replace it or supply it on the maintainer's behalf. |
+| `maintainer_reason_by` | [string](#string) |  | maintainer_reason_by is the maintainer that gave maintainer_reason. The reason only counts while that address is still the maintainer. It is empty when maintainer_reason is. |
 
 
 
@@ -9680,7 +9684,7 @@ Params defines the registry module's parameters.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `role_authorizations` | [RoleAuthorization](#provenance-registry-v1-RoleAuthorization) | repeated | role_authorizations are the default authorization policies that govern role updates for registry entries that are not associated with a registry class. They form the middle tier of the two-tier resolution: a registry class policy takes precedence, then these module defaults, and finally roles without any policy fall back to legacy NFT-owner authorization. |
-| `pending_change_expiry` | [google.protobuf.Duration](#google-protobuf-Duration) |  | pending_change_expiry is how long a pending role change remains valid after it is proposed. Approvals received after the expiry are not recorded. An expired change is removed when someone approves it, proposes the same role updates again, or proposes another change for the same NFT, or otherwise in BeginBlock. Zero value (default) means pending changes never expire. |
+| `pending_change_expiry` | [google.protobuf.Duration](#google-protobuf-Duration) |  | pending_change_expiry is how long a pending role change remains valid after it is proposed. Approvals received after the expiry are not recorded. An expired change is removed when someone approves it, proposes the same role updates again, or proposes another change for the same NFT, or otherwise in BeginBlock. The default is 30 days. Zero means pending changes never expire. |
 
 
 

@@ -49,3 +49,13 @@ Pending changes are secondarily indexed by `((asset_class_id, nft_id), change_id
 ```
 0x06 | <asset_class_id> | 0x00 | <nft_id> | <change_id> -> empty
 ```
+
+## Scope Entry Index (`0x07`)
+
+The registry key of each registered Provenance Metadata Scope is indexed by the scope's metadata address, so that a scope can only have one entry.
+The index is not part of genesis; it is rebuilt from the registry entries on import, and was first built by the module's version 1 to 2 migration.
+If older state has several entries for one scope, all are kept, and the one keyed by the scope's current specification (or else the first in key order) is indexed.
+
+```
+0x07 | <scope metadata address> -> protobuf(RegistryKey)
+```

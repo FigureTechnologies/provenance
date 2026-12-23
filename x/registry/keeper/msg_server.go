@@ -51,6 +51,7 @@ func (k msgServer) RegisterNFT(ctx context.Context, msg *types.MsgRegisterNFT) (
 // GrantRole grants a role to one or more addresses.
 // This adds the specified addresses to the role for the given registry key.
 func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*types.MsgGrantRoleResponse, error) {
+	ctx = withPolicyCache(ctx)
 	// Ensure the registry exists and fetch the current entry for auth checks.
 	entry, err := k.GetRegistry(ctx, msg.Key)
 	if err != nil {
@@ -93,6 +94,7 @@ func (k msgServer) GrantRole(ctx context.Context, msg *types.MsgGrantRole) (*typ
 // RevokeRole revokes a role from one or more addresses.
 // This removes the specified addresses from the role for the given registry key.
 func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*types.MsgRevokeRoleResponse, error) {
+	ctx = withPolicyCache(ctx)
 	// Ensure the registry exists and fetch the current entry for auth checks.
 	entry, err := k.GetRegistry(ctx, msg.Key)
 	if err != nil {
@@ -136,6 +138,7 @@ func (k msgServer) RevokeRole(ctx context.Context, msg *types.MsgRevokeRole) (*t
 // Each role update specifies a role and the complete desired set of addresses for that role.
 // An empty address list clears the role.
 func (k msgServer) SetRoles(ctx context.Context, msg *types.MsgSetRoles) (*types.MsgSetRolesResponse, error) {
+	ctx = withPolicyCache(ctx)
 	// Ensure the registry exists and fetch the current entry for auth checks.
 	entry, err := k.GetRegistry(ctx, msg.Key)
 	if err != nil {
@@ -283,6 +286,10 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 
 	previousRegistryClassID := entry.RegistryClassId
 	entry.RegistryClassId = msg.RegistryClassId
+	// The class denies every change to a role it omits, so such a role could never be cleared.
+	if err := k.validateRolesPermittedByClass(ctx, entry); err != nil {
+		return nil, err
+	}
 	if err := k.validateSingleAddressRoles(ctx, entry); err != nil {
 		return nil, err
 	}
@@ -290,7 +297,7 @@ func (k msgServer) AssociateRegistryClass(ctx context.Context, msg *types.MsgAss
 		return nil, err
 	}
 
-	k.EmitEvent(ctx, types.NewEventRegistryClassAssociated(entry.Key, entry.RegistryClassId, previousRegistryClassID, msg.Reason, msg.Memo))
+	k.EmitEvent(ctx, types.NewEventRegistryClassAssociated(entry.Key, entry.RegistryClassId, previousRegistryClassID, msg.Signer, msg.Reason, msg.Memo))
 	return &types.MsgAssociateRegistryClassResponse{}, nil
 }
 
@@ -373,7 +380,7 @@ func (k msgServer) UnregisterNFT(ctx context.Context, msg *types.MsgUnregisterNF
 		}
 	}
 
-	if err := k.deleteRegistry(ctx, msg.Key, msg.Reason, msg.Memo); err != nil {
+	if err := k.deleteRegistry(ctx, msg.Key, msg.Signer, msg.Reason, msg.Memo); err != nil {
 		return nil, err
 	}
 
@@ -453,25 +460,8 @@ var (
 func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistryBulkUpdate) (*types.MsgRegistryBulkUpdateResponse, error) {
 	isAuthority := msg.Signer == authority1 || msg.Signer == authority2
 
-	/*
-	 * Entries in a bulk update often share a registry class, so resolve each class's policies once.
-	 * The cache is keyed by registry class id and asset class id, since resolution also checks that
-	 * the class belongs to the entry's asset class.
-	 */
-	type roleAuthsKey struct{ registryClassID, assetClassID string }
-	roleAuthsCache := make(map[roleAuthsKey]map[types.RegistryRole]types.RoleAuthorization)
-	getRoleAuths := func(entry *types.RegistryEntry) (map[types.RegistryRole]types.RoleAuthorization, error) {
-		cacheKey := roleAuthsKey{registryClassID: entry.RegistryClassId, assetClassID: entry.Key.AssetClassId}
-		if roleAuths, ok := roleAuthsCache[cacheKey]; ok {
-			return roleAuths, nil
-		}
-		roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
-		if err != nil {
-			return nil, err
-		}
-		roleAuthsCache[cacheKey] = roleAuths
-		return roleAuths, nil
-	}
+	// Entries in a bulk update often share a registry class, so only read each class once.
+	ctx = withPolicyCache(ctx)
 
 	for i, entry := range msg.Entries {
 		// Validate that the NFT exists
@@ -540,7 +530,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		// classless entries (bypassAuth). New registrations (orig == nil) are treated like
 		// RegisterNFT: initial role seeding is allowed for roles permitted by the entry's class.
 		if orig != nil && !bypassAuth {
-			roleAuths, err := getRoleAuths(orig)
+			roleAuths, err := k.roleAuthorizationsForEntry(ctx, orig)
 			if err != nil {
 				return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
 			}
@@ -592,16 +582,16 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		/*
 		 * The entry must not have more than one address in a role its policies read with
 		 * ASSIGNMENT_CURRENT. For class-governed entries, any newly seeded or modified role must
-		 * also be permitted by the target registry class (so updating a classless entry while
-		 * assigning a class cannot smuggle in roles that the class forbids).
+		 * also be permitted by the registry class. If the update gives the entry a different class,
+		 * that applies to every role, the same as AssociateRegistryClass.
 		 */
-		newRoleAuths, err := getRoleAuths(&entry)
+		newRoleAuths, err := k.roleAuthorizationsForEntry(ctx, &entry)
 		if err != nil {
 			return nil, fmt.Errorf("[%d] could not get role authorizations: %w", i, err)
 		}
 		if entry.RegistryClassId != "" {
 			for _, re := range entry.Roles {
-				if orig != nil && sameAddressSet(orig.GetRoleAddrs(re.Role), re.Addresses) {
+				if orig != nil && orig.RegistryClassId == entry.RegistryClassId && sameAddressSet(orig.GetRoleAddrs(re.Role), re.Addresses) {
 					continue
 				}
 				if _, ok := newRoleAuths[re.Role]; !ok {
@@ -614,7 +604,11 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		}
 
 		// Store the registry.
-		err = k.Registry.Set(ctx, entry.Key.CollKey(), entry)
+		if orig == nil {
+			err = k.insertRegistry(ctx, entry)
+		} else {
+			err = k.SetRegistry(ctx, entry)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("error setting registry entry [%d]: %w", i, err)
 		}
@@ -628,6 +622,10 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 		} else {
 			// Otherwise, it's an update, so we use that event.
 			allEvents = append(allEvents, types.NewEventRegistryBulkUpdated(entry.Key, msg.Reason, msg.Memo))
+			if orig.RegistryClassId != entry.RegistryClassId {
+				allEvents = append(allEvents, types.NewEventRegistryClassAssociated(
+					entry.Key, entry.RegistryClassId, orig.RegistryClassId, msg.Signer, msg.Reason, msg.Memo))
+			}
 		}
 		// Add all the grant events.
 		for _, tev := range grantEvents {
@@ -656,6 +654,7 @@ func (k msgServer) RegistryBulkUpdate(ctx context.Context, msg *types.MsgRegistr
 // BatchSetRoles atomically sets roles across multiple registry entries in a single message.
 // The outer message charges one flat fee; each additional item charges one MsgSetRoles fee.
 func (k msgServer) BatchSetRoles(ctx context.Context, msg *types.MsgBatchSetRoles) (*types.MsgBatchSetRolesResponse, error) {
+	ctx = withPolicyCache(ctx)
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	for i, item := range msg.Items {
 		if _, err := k.SetRoles(ctx, &types.MsgSetRoles{
@@ -678,6 +677,7 @@ func (k msgServer) BatchSetRoles(ctx context.Context, msg *types.MsgBatchSetRole
 // single message. The outer message charges one flat fee; each additional item charges one
 // MsgProposeRoleChange fee.
 func (k msgServer) BatchProposeRoleChange(ctx context.Context, msg *types.MsgBatchProposeRoleChange) (*types.MsgBatchProposeRoleChangeResponse, error) {
+	ctx = withPolicyCache(ctx)
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	results := make([]types.BatchProposeRoleChangeResult, len(msg.Items))
 	for i, item := range msg.Items {
@@ -701,6 +701,7 @@ func (k msgServer) BatchProposeRoleChange(ctx context.Context, msg *types.MsgBat
 // The outer message charges one flat fee; each additional change_id charges one
 // MsgApproveRoleChange fee.
 func (k msgServer) BatchApproveRoleChange(ctx context.Context, msg *types.MsgBatchApproveRoleChange) (*types.MsgBatchApproveRoleChangeResponse, error) {
+	ctx = withPolicyCache(ctx)
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	results := make([]types.BatchApproveRoleChangeResult, len(msg.ChangeIds))
 	for i, changeID := range msg.ChangeIds {

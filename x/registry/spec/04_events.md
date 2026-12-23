@@ -77,6 +77,7 @@ Event type: `provenance.registry.v1.EventNFTUnregistered`
 | asset_class_id | The ID of the asset class the NFT belongs to.                             |
 | reason         | Audit reason (required non-blank for maintainer unregister on class entry). |
 | memo           | Optional cross-reference memo.                                            |
+| signer         | The address that unregistered the NFT.                                    |
 
 
 ## EventRegistryBulkUpdated
@@ -109,7 +110,7 @@ Event type: `provenance.registry.v1.EventRoleUpdated`
 | previous_addresses | The role's addresses before the change.                                          |
 | signers            | The roles and addresses whose signatures authorized the change.                  |
 | proposer           | The `signer` of the msg, or the proposer of the applied pending role change.     |
-| reason             | Audit reason (required non-blank when authorized via `REGISTRY_CLASS_ROLE_MAINTAINER`). |
+| reason             | Audit reason. When authorized via `REGISTRY_CLASS_ROLE_MAINTAINER`, the maintainer's own reason (never blank). |
 | memo               | Optional cross-reference memo (e.g., settlement tx reference).                   |
 
 
@@ -154,7 +155,7 @@ Event type: `provenance.registry.v1.EventRoleChangeApplied`
 | nft_id         | The ID of the NFT.                            |
 | asset_class_id | The ID of the asset class the NFT belongs to. |
 | change_id      | The ID of the pending role change.            |
-| reason         | Effective audit reason for the change.        |
+| reason         | The maintainer's reason if its authority was used, otherwise the first non-blank reason given. |
 | memo           | Optional cross-reference memo.                |
 
 
@@ -229,7 +230,7 @@ Event type: `provenance.registry.v1.EventRegistryClassMaintainerUpdated`
 
 ## EventRegistryClassAssociated
 
-Emitted when `MsgAssociateRegistryClass` associates or updates an entry's registry class.
+Emitted when an existing entry's registry class is set or replaced by `MsgAssociateRegistryClass`, or is set, replaced, or removed by `MsgRegistryBulkUpdate`.
 
 Event type: `provenance.registry.v1.EventRegistryClassAssociated`
 
@@ -237,10 +238,11 @@ Event type: `provenance.registry.v1.EventRegistryClassAssociated`
 |----------------------------|---------------------------------------------------------------------------|
 | nft_id                     | The ID of the NFT.                                                        |
 | asset_class_id             | The ID of the asset class the NFT belongs to.                             |
-| registry_class_id          | The registry class now associated with the entry.                         |
+| registry_class_id          | The registry class now associated with the entry, or empty if removed.    |
 | previous_registry_class_id | The entry's previous registry class, or empty if none.                    |
 | reason                     | Audit reason (required non-blank when replacing an existing class).       |
 | memo                       | Optional cross-reference memo.                                            |
+| signer                     | The address that changed the entry's registry class.                      |
 
 
 ## EventParamsUpdated

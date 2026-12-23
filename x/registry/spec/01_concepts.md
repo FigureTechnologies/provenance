@@ -39,12 +39,16 @@ Policies support `registry_role`, `nft_role` (`NFT_ROLE_NFT_OWNER`), `role_prior
 Because cosmos transactions with single-signer messages remain compatible with `x/authz`, role changes requiring multiple independent parties use `MsgProposeRoleChange` and `MsgApproveRoleChange` (or `MsgBatchProposeRoleChange` / `MsgBatchApproveRoleChange`).
 Approvals accumulate on a deterministic `PendingRoleChange` record until every affected role's policy is satisfied, then apply atomically.
 Concurrent pending changes on the same NFT are permitted when they target disjoint roles; overlapping target roles are rejected.
+Because an open change reserves its roles, only an account with existing authority over **every** targeted role can open one (see [ProposeRoleChange](03_messages.md#proposerolechange)).
+Being named as a role's new holder is not enough to open a change, though the new holder can still approve one.
 By default, pending changes expire after 30 days (`DefaultPendingChangeExpiry = 720h`) and are pruned in `BeginBlock`.
 
 ## Auditability (`reason` and `memo`)
 
 Every `x/registry` transaction message accepts an audit `reason` (max 512 bytes; plain reference or cryptographic hash/checksum) and an optional cross-reference `memo` (max 256 bytes, e.g., to correlate async role updates with a settlement transaction), both emitted on the corresponding events.
 A non-blank `reason` is enforced on-chain for every maintainer-privileged operation: `MsgUpdateRegistryClassRoleAuthorization`, `MsgUpdateRegistryClassMaintainer`, maintainer `MsgUnregisterNFT` on class-governed entries, maintainer class replacement on `MsgAssociateRegistryClass` / `MsgRegistryBulkUpdate`, maintainer override on `MsgCancelRoleChange`, and any role update authorized through `REGISTRY_CLASS_ROLE_MAINTAINER`.
+A pending role change records the maintainer's reason separately from everyone else's, so no other party can replace it or supply it for the maintainer.
+A role update authorized through `REGISTRY_CLASS_ROLE_MAINTAINER` always reports the maintainer's own reason; other updates report the first non-blank reason given.
 
 ## Types
 
@@ -55,7 +59,10 @@ Defines the static set of participant roles (`SERVICER`, `SUBSERVICER`, `CONTROL
 ### RegistryKey
 
 Uniquely identifies a registry entry by `asset_class_id` (Scope Specification address or `x/nft` class ID) and `nft_id` (Scope address or `x/nft` token ID).
-For Provenance Metadata Scopes, `asset_class_id` must match the scope's own `SpecificationId`.
+For a new entry for a Provenance Metadata Scope, `asset_class_id` must be the scope's own `SpecificationId`, and both ids must be in canonical (lowercase) form.
+
+A scope can have only one registry entry.
+If the scope's specification later changes, its existing entry stays in force under the original key, and the scope cannot be registered under its new specification until that entry is unregistered.
 
 ### RegistryEntry
 
@@ -71,4 +78,5 @@ Defines asset-class-level `role_authorizations` managed by a rotatable `maintain
 
 ### PendingRoleChange
 
-Stores an in-flight multi-party role update batch (`id`, `key`, `role_updates`, `proposer`, `approvals`, `expires_at`, `reason`, `memo`).
+Stores an in-flight multi-party role update batch (`id`, `key`, `role_updates`, `proposer`, `approvals`, `expires_at`, `reason`, `memo`, `maintainer_reason`, `maintainer_reason_by`).
+`maintainer_reason` only counts while `maintainer_reason_by` is still the registry class's maintainer, so a new maintainer has to give its own.

@@ -1266,9 +1266,9 @@ func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
 	key, roleUpdates, changeID := s.setupExpiringControllerChange()
 	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
 
-	// user2 proposes the same change. Without user1's expired approval, the policy is not satisfied.
+	// user1 proposes the same change again, opening a new pending change that needs every approval.
 	require.NoError(s.runTx(func(ctx sdk.Context) error {
-		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user2, Key: key, RoleUpdates: roleUpdates})
+		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
 		if err == nil {
 			require.Equal(changeID, resp.ChangeId)
 			require.False(resp.Applied, "approvals from the expired change must not be used")
@@ -1279,8 +1279,8 @@ func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
 	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, changeID)
 	require.NoError(err)
 	require.NotNil(change)
-	require.Equal(s.user2, change.Proposer)
-	require.Equal([]string{s.user2}, change.Approvals)
+	require.Equal(s.user1, change.Proposer)
+	require.Equal([]string{s.user1}, change.Approvals)
 	require.Equal(s.ctx.BlockTime().Add(time.Hour), change.ExpiresAt, "the new pending change must have a new expiry")
 	require.Equal([]string{changeID}, s.expirationIndexIDs(), "the old expiration index entry must be replaced")
 
@@ -1290,9 +1290,9 @@ func (s *KeeperTestSuite) TestPendingRoleChange_ExpiryBypassViaPropose() {
 	require.NoError(err)
 	require.NotNil(change, "an unexpired change must not be pruned")
 
-	// user1 approves the new pending change, which now satisfies the policy.
+	// user2 approves the new pending change, which now satisfies the policy.
 	require.NoError(s.runTx(func(ctx sdk.Context) error {
-		resp, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user1, ChangeId: changeID})
+		resp, err := msgServer.ApproveRoleChange(ctx, &types.MsgApproveRoleChange{Signer: s.user2, ChangeId: changeID})
 		if err == nil {
 			require.True(resp.Applied)
 		}
@@ -1520,9 +1520,10 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_NFTOwnerCanAssociateWhenCon
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
 
 	class := types.RegistryClass{
-		RegistryClassId: "test-class",
-		AssetClassId:    s.validNFTClass.Id,
-		Maintainer:      s.user1,
+		RegistryClassId:    "test-class",
+		AssetClassId:       s.validNFTClass.Id,
+		Maintainer:         s.user1,
+		RoleAuthorizations: types.ControllerRoleAuthorizations(),
 	}
 	require.NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, class))
 

@@ -31,11 +31,14 @@ func (k Keeper) ValidateNFTExists(ctx context.Context, assetClassID, nftID *stri
 }
 
 // validateScopeAssetClass returns an error if the key's NFT is a Provenance Metadata Scope and the
-// key's asset class id is not that scope's specification id. Keys for other NFTs are not checked.
+// key's asset class id is not that scope's specification id, or either id is not in its canonical
+// (lowercase) form. Keys for other NFTs are not checked.
 //
 // The registry stores entries by asset class id and NFT id, but scope lookups only use the NFT id.
 // Without this check, a scope's value owner could register the same scope again under any other
 // asset class id and assign roles there that the registry class governing the scope never approved.
+// The ids are compared as text because entries are stored by their text, and bech32 also allows an
+// id to be written in uppercase.
 func (k Keeper) validateScopeAssetClass(ctx context.Context, key *types.RegistryKey) error {
 	scopeAddr, isScope := types.MetadataScopeID(key.NftId)
 	if !isScope {
@@ -45,8 +48,10 @@ func (k Keeper) validateScopeAssetClass(ctx context.Context, key *types.Registry
 	if !found {
 		return types.NewErrCodeNFTNotFound(key.NftId)
 	}
-	specAddr, isSpec := types.MetadataScopeSpecID(key.AssetClassId)
-	if !isSpec || scope.SpecificationId.Empty() || !specAddr.Equals(scope.SpecificationId) {
+	if key.NftId != scopeAddr.String() {
+		return types.NewErrCodeInvalidField("nft_id", "%q must be the canonical scope id %q", key.NftId, scopeAddr.String())
+	}
+	if scope.SpecificationId.Empty() || key.AssetClassId != scope.SpecificationId.String() {
 		return types.NewErrCodeScopeAssetClassMismatch(key.NftId, scope.SpecificationId.String(), key.AssetClassId)
 	}
 	return nil

@@ -36,6 +36,10 @@ type Keeper struct {
 	// id, so the changes for one entry can be found without reading every pending change.
 	PendingRoleChangesByEntry collections.KeySet[collections.Pair[collections.Pair[string, string], string]]
 
+	// ScopeEntries indexes registry entries for Provenance Metadata Scopes by scope id. A scope has at
+	// most one entry, even if the scope's specification changes after it was registered.
+	ScopeEntries collections.Map[[]byte, types.RegistryKey]
+
 	authority string
 
 	NFTKeeper      NFTKeeper
@@ -80,6 +84,14 @@ func NewKeeper(cdc codec.BinaryCodec, storeService store.KVStoreService, nftKeep
 				collections.PairKeyCodec(collections.StringKey, collections.StringKey),
 				collections.StringKey,
 			),
+		),
+
+		ScopeEntries: collections.NewMap(
+			sb,
+			collections.NewPrefix(scopeEntryPrefix),
+			"scope_entries",
+			collections.BytesKey,
+			codec.CollValue[types.RegistryKey](cdc),
 		),
 
 		RegistryClasses: collections.NewMap(
@@ -188,9 +200,8 @@ func (k Keeper) createRegistry(ctx context.Context, key *types.RegistryKey, role
 		return err
 	}
 
-	err = k.Registry.Set(ctx, key.CollKey(), entry)
-	if err != nil {
-		return fmt.Errorf("could not set registry entry: %w", err)
+	if err = k.insertRegistry(ctx, entry); err != nil {
+		return err
 	}
 
 	k.EmitEvent(ctx, types.NewEventNFTRegistered(key, reason, memo))
@@ -201,10 +212,10 @@ func (k Keeper) createRegistry(ctx context.Context, key *types.RegistryKey, role
 }
 
 func (k Keeper) DeleteRegistry(ctx context.Context, key *types.RegistryKey) error {
-	return k.deleteRegistry(ctx, key, "", "")
+	return k.deleteRegistry(ctx, key, "", "", "")
 }
 
-func (k Keeper) deleteRegistry(ctx context.Context, key *types.RegistryKey, reason, memo string) error {
+func (k Keeper) deleteRegistry(ctx context.Context, key *types.RegistryKey, signer, reason, memo string) error {
 	reg, err := k.GetRegistry(ctx, key)
 	if err != nil {
 		return fmt.Errorf("could not get registry: %w", err)
@@ -216,6 +227,9 @@ func (k Keeper) deleteRegistry(ctx context.Context, key *types.RegistryKey, reas
 	err = k.Registry.Remove(ctx, key.CollKey())
 	if err != nil {
 		return fmt.Errorf("error removing registry: %w", err)
+	}
+	if err = k.removeScopeEntry(ctx, key); err != nil {
+		return err
 	}
 
 	// Remove any pending role changes so stale approvals cannot be replayed if the NFT is re-registered.
@@ -229,7 +243,7 @@ func (k Keeper) deleteRegistry(ctx context.Context, key *types.RegistryKey, reas
 		}
 	}
 
-	k.EmitEvent(ctx, types.NewEventNFTUnregistered(key, reason, memo))
+	k.EmitEvent(ctx, types.NewEventNFTUnregistered(key, signer, reason, memo))
 	for _, entry := range reg.Roles {
 		k.EmitEvent(ctx, types.NewEventRoleRevoked(key, entry.Role, entry.Addresses))
 	}

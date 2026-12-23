@@ -79,7 +79,9 @@ func assertAuthorization(ctx context.Context, k RegistryKeeper, signerAddr strin
 
 	// Get the registry entry for the NFT to determine if the address has the servicer role.
 	// The registry entry contains role assignments that can override direct NFT ownership.
-	registryEntry, err := k.GetRegistry(ctx, rk)
+	// Without an entry, the owner is authorized, so look it up by NFT. Otherwise, a scope's owner could
+	// get around its servicer by using a key that differs from the one the scope is registered under.
+	registryEntry, err := k.GetRegistryForNFT(ctx, rk)
 	if err != nil {
 		return err
 	}

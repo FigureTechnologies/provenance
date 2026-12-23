@@ -3,6 +3,7 @@ package keeper
 import (
 	"errors"
 	"fmt"
+	"maps"
 
 	"cosmossdk.io/collections"
 	storetypes "cosmossdk.io/core/store"
@@ -29,6 +30,9 @@ type Keeper struct {
 	Schema  collections.Schema
 	params  collections.Item[types.Params]
 	msgFees collections.Map[string, types.MsgFee]
+
+	// defaultMsgFees are the fees, by msg type url, for msg types that have no entry in state.
+	defaultMsgFees map[string]types.MsgFee
 
 	simulate types.BaseAppSimulateFunc
 }
@@ -59,6 +63,28 @@ func NewKeeper(
 		panic(err)
 	}
 	return rv
+}
+
+// WithDefaultMsgFees returns a copy of this keeper that uses the provided fees for msg types that do not
+// have an entry in state, instead of the default cost in params. This lets a module define what its msgs
+// cost without an upgrade or governance proposal. An entry in state always takes precedence, so
+// governance can still change the cost of these msgs.
+//
+// These fees are part of consensus, so changing them requires a coordinated software upgrade.
+func (k Keeper) WithDefaultMsgFees(msgFees ...*types.MsgFee) Keeper {
+	defaults := make(map[string]types.MsgFee, len(k.defaultMsgFees)+len(msgFees))
+	maps.Copy(defaults, k.defaultMsgFees)
+	for _, msgFee := range msgFees {
+		if err := msgFee.Validate(); err != nil {
+			panic(fmt.Errorf("invalid default msg fee: %w", err))
+		}
+		if _, found := defaults[msgFee.MsgTypeUrl]; found {
+			panic(fmt.Errorf("duplicate default msg fee for %q", msgFee.MsgTypeUrl))
+		}
+		defaults[msgFee.MsgTypeUrl] = *msgFee
+	}
+	k.defaultMsgFees = defaults
+	return k
 }
 
 // GetAuthority is signer of the proposal
@@ -104,6 +130,27 @@ func (k Keeper) GetMsgFee(ctx sdk.Context, msgType string) (*types.MsgFee, error
 	}
 }
 
+// getEffectiveMsgFee returns the MsgFee in state for the msg type if there is one. Otherwise, it returns
+// the msg type's default MsgFee, or nil if it doesn't have one and should have the default cost.
+// A default MsgFee is only used if the conversion factor can convert all of it, since it would otherwise
+// have to be paid in a denom that this chain might not have.
+func (k Keeper) getEffectiveMsgFee(ctx sdk.Context, params types.Params, msgType string) (*types.MsgFee, error) {
+	msgFee, err := k.GetMsgFee(ctx, msgType)
+	if err != nil || msgFee != nil {
+		return msgFee, err
+	}
+	dflt, found := k.defaultMsgFees[msgType]
+	if !found {
+		return nil, nil
+	}
+	for _, coin := range dflt.Cost {
+		if coin.Denom != params.ConversionFactor.DefinitionAmount.Denom {
+			return nil, nil
+		}
+	}
+	return &dflt, nil
+}
+
 // RemoveMsgFee removes MsgFee or returns a ErrMsgFeeDoesNotExist error if it does not exist.
 func (k Keeper) RemoveMsgFee(ctx sdk.Context, msgType string) error {
 	has, err := k.msgFees.Has(ctx, msgType)
@@ -135,7 +182,7 @@ func (k Keeper) CalculateMsgCost(ctx sdk.Context, msgs ...sdk.Msg) (upFront sdk.
 	var msgFee *types.MsgFee
 	for _, msg := range msgs {
 		msgType := sdk.MsgTypeURL(msg)
-		msgFee, err = k.GetMsgFee(ctx, msgType)
+		msgFee, err = k.getEffectiveMsgFee(ctx, params, msgType)
 		switch {
 		case err != nil:
 			return nil, nil, fmt.Errorf("could not get msg fee for %q: %w", msgType, err)

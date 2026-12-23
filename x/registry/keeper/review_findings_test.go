@@ -247,7 +247,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_EventAndNotFound() {
 		Signer: maintainer, Key: key, RegistryClassId: "class-b", Reason: "migrate-class", Memo: "deal-123",
 	})
 	require.NoError(err)
-	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassAssociated(key, "class-b", "class-a", "migrate-class", "deal-123"))
+	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassAssociated(key, "class-b", "class-a", maintainer, "migrate-class", "deal-123"))
 	require.NoError(err)
 	require.Equal(sdk.Events{expEvent}, ctx.EventManager().Events())
 

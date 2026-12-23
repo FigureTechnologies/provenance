@@ -486,7 +486,7 @@ func New(
 
 	app.FlatFeesKeeper = flatfeeskeeper.NewKeeper(
 		appCodec, runtime.NewKVStoreService(keys[flatfeestypes.StoreKey]), authtypes.FeeCollectorName, app.SimulateProv,
-	)
+	).WithDefaultMsgFees(registrytypes.DefaultMsgFees()...)
 
 	// NOTE: stakingKeeper above is passed by reference, so that it will contain these hooks
 	restrictHooks := piohandlers.NewStakingRestrictionHooks(app.StakingKeeper, *piohandlers.DefaultRestrictionOptions)

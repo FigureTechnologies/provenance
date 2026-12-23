@@ -40,7 +40,7 @@ func (k Keeper) validateRegistryClassForEntry(ctx context.Context, registryClass
 	if registryClassID == "" {
 		return nil
 	}
-	class, err := k.GetRegistryClass(ctx, registryClassID)
+	class, err := k.policyClass(ctx, registryClassID)
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (k Keeper) validateRegistryClassChange(ctx context.Context, entry *types.Re
 	if entry.RegistryClassId == "" || entry.RegistryClassId == newRegistryClassID {
 		return nil
 	}
-	class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+	class, err := k.policyClass(ctx, entry.RegistryClassId)
 	if err != nil {
 		return fmt.Errorf("could not get registry class %q: %w", entry.RegistryClassId, err)
 	}
@@ -219,7 +219,7 @@ func (k Keeper) GetRegistryClasses(ctx context.Context, pagination *query.PageRe
 // processing.
 func (k Keeper) roleAuthorizationsForEntry(ctx context.Context, entry *types.RegistryEntry) (map[types.RegistryRole]types.RoleAuthorization, error) {
 	if entry != nil && entry.RegistryClassId != "" {
-		class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+		class, err := k.policyClass(ctx, entry.RegistryClassId)
 		if err != nil {
 			// A store/read error must not silently downgrade to a weaker fallback policy.
 			return nil, fmt.Errorf("could not resolve registry class %q for authorization: %w", entry.RegistryClassId, err)
@@ -238,7 +238,7 @@ func (k Keeper) roleAuthorizationsForEntry(ctx context.Context, entry *types.Reg
 		}
 		return types.RoleAuthorizationMapFrom(class.RoleAuthorizations), nil
 	}
-	return k.GetParams(ctx).RoleAuthorizationMap(), nil
+	return k.policyParams(ctx).RoleAuthorizationMap(), nil
 }
 
 // registryClassMaintainer resolves the maintainer of the registry class associated with the given
@@ -249,7 +249,7 @@ func (k Keeper) registryClassMaintainer(ctx context.Context, entry *types.Regist
 	if entry == nil || entry.RegistryClassId == "" {
 		return "", types.NewErrCodeUnauthorized("registry entry is not associated with a registry class, so it has no registry class maintainer")
 	}
-	class, err := k.GetRegistryClass(ctx, entry.RegistryClassId)
+	class, err := k.policyClass(ctx, entry.RegistryClassId)
 	if err != nil {
 		return "", fmt.Errorf("could not resolve registry class %q: %w", entry.RegistryClassId, err)
 	}

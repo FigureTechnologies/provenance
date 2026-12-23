@@ -14,6 +14,9 @@ func (k Keeper) InitGenesis(ctx context.Context, state *types.GenesisState) {
 			panic(err) // Genesis should not fail
 		}
 	}
+	if err := k.rebuildScopeEntries(ctx); err != nil {
+		panic(err) // Genesis should not fail
+	}
 	for _, change := range state.PendingRoleChanges {
 		if err := k.SetPendingRoleChange(ctx, change); err != nil {
 			panic(err) // Genesis should not fail

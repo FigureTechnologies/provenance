@@ -37,6 +37,8 @@ message EventNFTUnregistered {
   string asset_class_id = 2;
   string reason         = 3;
   string memo           = 4;
+  // signer is the address that unregistered the NFT.
+  string signer = 5;
 }
 
 // EventRegistryBulkUpdated is the event emitted to indicate that a registry has been updated as part of a bulk process.
@@ -115,8 +117,8 @@ message EventRegistryClassMaintainerUpdated {
   string memo                = 5;
 }
 
-// EventRegistryClassAssociated is emitted when MsgAssociateRegistryClass sets the registry class of
-// an existing registry entry.
+// EventRegistryClassAssociated is emitted when the registry class of an existing registry entry is set by
+// MsgAssociateRegistryClass, or is set, changed, or removed by MsgRegistryBulkUpdate.
 message EventRegistryClassAssociated {
   string nft_id                     = 1;
   string asset_class_id             = 2;
@@ -124,6 +126,8 @@ message EventRegistryClassAssociated {
   string previous_registry_class_id = 4;
   string reason                     = 5;
   string memo                       = 6;
+  // signer is the address that changed the entry's registry class.
+  string signer = 7;
 }
 
 // EventParamsUpdated is emitted when the registry module's params are updated via governance.
@@ -168,6 +172,7 @@ message EventRoleUpdated {
   // of), not the grantee that submitted the transaction.
   string proposer = 8;
   // reason is the audit reason (plain reference or hash/checksum) associated with this role change.
+  // If the change was authorized by the registry class maintainer, this is the maintainer's own reason.
   string reason = 9;
   // memo is the optional cross-reference memo (e.g. settlement tx reference) associated with this role change.
   string memo = 10;

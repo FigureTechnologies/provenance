@@ -669,8 +669,8 @@ func (s *KeeperTestSuite) TestPendingRoleChange_MixedMultiRoleMaintainerReason()
 }
 
 // TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRoles verifies that updating an existing
-// classless entry to assign a registry class cannot simultaneously add or modify roles that the
-// target class omits (while preserving unchanged legacy roles).
+// classless entry to assign a registry class cannot leave it with roles that the target class omits,
+// whether the update adds them or the entry already had them.
 func (s *KeeperTestSuite) TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRoles() {
 	require := s.Require()
 	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
@@ -692,7 +692,7 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRol
 		{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}},
 	}, ""))
 
-	// Assigning heloc-bulk-class while smuggling in omitted role CONTROLLER must be rejected.
+	// Assigning heloc-bulk-class with the omitted role CONTROLLER must be rejected.
 	err := s.runTx(func(ctx sdk.Context) error {
 		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
 			Signer: s.user1,
@@ -701,7 +701,6 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRol
 				RegistryClassId: "heloc-bulk-class",
 				Roles: []types.RolesEntry{
 					{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
-					{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}},
 					{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
 				},
 			}},
@@ -711,21 +710,33 @@ func (s *KeeperTestSuite) TestRegistryBulkUpdate_ClassAssignCannotSeedOmittedRol
 	require.ErrorIs(err, types.ErrUnauthorized)
 	require.ErrorContains(err, `role CONTROLLER is not authorized by registry class "heloc-bulk-class"`)
 
-	// Assigning heloc-bulk-class while keeping unchanged legacy BORROWER and adding permitted
-	// LIEN_OWNER succeeds.
-	require.NoError(s.runTx(func(ctx sdk.Context) error {
+	assign := func(ctx sdk.Context, roles ...types.RolesEntry) error {
 		_, err := msgServer.RegistryBulkUpdate(ctx, &types.MsgRegistryBulkUpdate{
-			Signer: s.user1,
-			Entries: []types.RegistryEntry{{
-				Key:             key,
-				RegistryClassId: "heloc-bulk-class",
-				Roles: []types.RolesEntry{
-					{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
-					{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}},
-					{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{s.user1}},
-				},
-			}},
+			Signer:  s.user1,
+			Entries: []types.RegistryEntry{{Key: key, RegistryClassId: "heloc-bulk-class", Roles: roles}},
+			Reason:  "bind-class",
 		})
 		return err
-	}))
+	}
+	originator := types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}}
+	borrower := types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_BORROWER, Addresses: []string{s.user2}}
+	lienOwner := types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{s.user1}}
+
+	// Keeping the omitted legacy role BORROWER is rejected too, since the class would freeze it.
+	err = s.runTx(func(ctx sdk.Context) error { return assign(ctx, originator, borrower, lienOwner) })
+	require.ErrorContains(err, `role BORROWER is not authorized by registry class "heloc-bulk-class"`)
+
+	// Removing BORROWER in the same update succeeds, and the class change gets its own event.
+	ctx := s.ctx.WithEventManager(sdk.NewEventManager())
+	require.NoError(assign(ctx, originator, lienOwner))
+	expEvent, err := sdk.TypedEventToEvent(types.NewEventRegistryClassAssociated(key, "heloc-bulk-class", "", s.user1, "bind-class", ""))
+	require.NoError(err)
+	require.Contains(ctx.EventManager().Events(), expEvent)
+
+	// An update that leaves the class alone does not emit one.
+	ctx = s.ctx.WithEventManager(sdk.NewEventManager())
+	require.NoError(assign(ctx, originator, lienOwner))
+	for _, event := range ctx.EventManager().Events() {
+		require.NotEqual(expEvent.Type, event.Type)
+	}
 }

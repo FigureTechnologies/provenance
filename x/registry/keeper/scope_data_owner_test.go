@@ -116,6 +116,7 @@ func (s *KeeperTestSuite) TestAssociateRegistryClass_ScopeSigners() {
 			ss := s.newScopeWithSigners()
 			s.Require().NoError(s.app.RegistryKeeper.CreateRegistryClass(s.ctx, types.RegistryClass{
 				RegistryClassId: "scope-class-" + ss.scopeID, AssetClassId: ss.specID, Maintainer: genAddr(),
+				RoleAuthorizations: types.ControllerRoleAuthorizations(),
 			}))
 			s.Require().NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, ss.key(), []types.RolesEntry{
 				{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{controller}},

@@ -60,7 +60,9 @@ func validateReasonAndMemo(reason, memo string, requireReason bool) []error {
 }
 
 // MaxBatchRoleChangeItems is the maximum number of items allowed in a single batch role-change message.
-const MaxBatchRoleChangeItems = 100
+// It keeps a full batch under the gas limit for a tx, even if each item changes several roles and has the
+// longest reason and memo. TestFullBatchFitsInTxGasLimit checks that.
+const MaxBatchRoleChangeItems = 40
 
 var AllRequestMsgs = []sdk.Msg{
 	(*MsgRegisterNFT)(nil),

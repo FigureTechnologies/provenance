@@ -35,10 +35,11 @@ func NewEventRoleRevoked(key *RegistryKey, role RegistryRole, addrs []string) *E
 }
 
 // NewEventNFTUnregistered returns a new EventNFTUnregistered.
-func NewEventNFTUnregistered(key *RegistryKey, reason, memo string) *EventNFTUnregistered {
+func NewEventNFTUnregistered(key *RegistryKey, signer, reason, memo string) *EventNFTUnregistered {
 	return &EventNFTUnregistered{
 		NftId:        key.NftId,
 		AssetClassId: key.AssetClassId,
+		Signer:       signer,
 		Reason:       reason,
 		Memo:         memo,
 	}
@@ -135,12 +136,13 @@ func NewEventRegistryClassMaintainerUpdated(registryClassID, previousMaintainer,
 }
 
 // NewEventRegistryClassAssociated returns a new EventRegistryClassAssociated.
-func NewEventRegistryClassAssociated(key *RegistryKey, registryClassID, previousRegistryClassID, reason, memo string) *EventRegistryClassAssociated {
+func NewEventRegistryClassAssociated(key *RegistryKey, registryClassID, previousRegistryClassID, signer, reason, memo string) *EventRegistryClassAssociated {
 	return &EventRegistryClassAssociated{
 		NftId:                   key.NftId,
 		AssetClassId:            key.AssetClassId,
 		RegistryClassId:         registryClassID,
 		PreviousRegistryClassId: previousRegistryClassID,
+		Signer:                  signer,
 		Reason:                  reason,
 		Memo:                    memo,
 	}
