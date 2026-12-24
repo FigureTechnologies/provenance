@@ -42,6 +42,7 @@ const (
 	ErrCodeRegistryClassExists        ErrCode = "REGISTRY_CLASS_ALREADY_EXISTS"
 	ErrCodeRegistryClassNotFound      ErrCode = "REGISTRY_CLASS_NOT_FOUND"
 	ErrCodeRegistryClassAssetMismatch ErrCode = "REGISTRY_CLASS_ASSET_MISMATCH"
+	ErrCodeScopeAssetClassMismatch    ErrCode = "SCOPE_ASSET_CLASS_MISMATCH"
 )
 
 var (
@@ -58,6 +59,7 @@ var (
 	ErrRegistryClassExists        = cerrs.Register(ModuleName, 11, "registry class already exists")
 	ErrRegistryClassNotFound      = cerrs.Register(ModuleName, 12, "registry class not found")
 	ErrRegistryClassAssetMismatch = cerrs.Register(ModuleName, 13, "registry class asset class mismatch")
+	ErrScopeAssetClassMismatch    = cerrs.Register(ModuleName, 14, "scope asset class mismatch")
 )
 
 func NewErrCodeRegistryAlreadyExists(key string) error {
@@ -112,4 +114,12 @@ func NewErrCodeRegistryClassAssetMismatch(registryClassID, classAssetClassID, en
 	return cerrs.Wrapf(ErrRegistryClassAssetMismatch,
 		"registry class %q is for asset class %q, not %q",
 		registryClassID, classAssetClassID, entryAssetClassID)
+}
+
+// NewErrCodeScopeAssetClassMismatch reports that a registry key pairs a Provenance Metadata Scope with
+// an asset class id other than the scope's own specification id. A scope may only be registered
+// under its specification, so the same scope cannot have entries under several asset classes.
+func NewErrCodeScopeAssetClassMismatch(scopeID, scopeSpecID, assetClassID string) error {
+	return cerrs.Wrapf(ErrScopeAssetClassMismatch,
+		"scope %q has specification %q, not %q", scopeID, scopeSpecID, assetClassID)
 }

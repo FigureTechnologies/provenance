@@ -147,7 +147,7 @@ func TestGenesisState_Validate(t *testing.T) {
 			expErr: "must be between",
 		},
 		{
-			name: "invalid entry - nil roles",
+			name: "entry with nil roles",
 			genesis: &types.GenesisState{
 				Entries: []types.RegistryEntry{
 					{
@@ -159,10 +159,9 @@ func TestGenesisState_Validate(t *testing.T) {
 					},
 				},
 			},
-			expErr: "roles cannot be empty",
 		},
 		{
-			name: "invalid entry - empty roles",
+			name: "entry with empty roles",
 			genesis: &types.GenesisState{
 				Entries: []types.RegistryEntry{
 					{
@@ -174,7 +173,6 @@ func TestGenesisState_Validate(t *testing.T) {
 					},
 				},
 			},
-			expErr: "roles cannot be empty",
 		},
 		{
 			name: "invalid entry - unspecified role",

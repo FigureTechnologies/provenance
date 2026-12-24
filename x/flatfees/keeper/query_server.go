@@ -32,7 +32,8 @@ func (k queryServer) Params(ctx context.Context, _ *types.QueryParamsRequest) (*
 	return &types.QueryParamsResponse{Params: k.GetParams(c)}, nil
 }
 
-// AllMsgFees returns info on all msg types that have a customized msg fee.
+// AllMsgFees returns info on all msg types that have a customized msg fee in state. Msg types that have a
+// default msg fee defined in code are not included; use MsgFee to look those up.
 func (k queryServer) AllMsgFees(ctx context.Context, req *types.QueryAllMsgFeesRequest) (*types.QueryAllMsgFeesResponse, error) {
 	convert := true
 	var pageReq *query.PageRequest
@@ -71,7 +72,8 @@ func (k queryServer) MsgFee(ctx context.Context, req *types.QueryMsgFeeRequest) 
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	msgFee, err := k.GetMsgFee(sdkCtx, req.MsgTypeUrl)
+	params := k.GetParams(sdkCtx)
+	msgFee, err := k.getEffectiveMsgFee(sdkCtx, params, req.MsgTypeUrl)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -87,7 +89,6 @@ func (k queryServer) MsgFee(ctx context.Context, req *types.QueryMsgFeeRequest) 
 		}
 	}
 
-	params := k.GetParams(sdkCtx)
 	if msgFee == nil {
 		// If we don't have an entry, we know it's an actual msg type, so return the default cost.
 		msgFee = &types.MsgFee{

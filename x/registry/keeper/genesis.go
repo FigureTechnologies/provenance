@@ -14,8 +14,14 @@ func (k Keeper) InitGenesis(ctx context.Context, state *types.GenesisState) {
 			panic(err) // Genesis should not fail
 		}
 	}
+	if err := k.rebuildScopeEntries(ctx); err != nil {
+		panic(err) // Genesis should not fail
+	}
 	for _, change := range state.PendingRoleChanges {
-		if err := k.PendingRoleChanges.Set(ctx, change.Id, change); err != nil {
+		if err := k.resetBaseHash(ctx, &change); err != nil {
+			panic(err) // Genesis should not fail
+		}
+		if err := k.SetPendingRoleChange(ctx, change); err != nil {
 			panic(err) // Genesis should not fail
 		}
 	}
@@ -40,7 +46,15 @@ func (k Keeper) ExportGenesis(ctx context.Context) *types.GenesisState {
 		panic(err)
 	}
 
+	// Superseded changes are left out, since their base hash would be recalculated on import.
 	err = k.PendingRoleChanges.Walk(ctx, nil, func(_ string, value types.PendingRoleChange) (stop bool, err error) {
+		entry, err := k.GetRegistry(ctx, value.Key)
+		if err != nil {
+			return true, err
+		}
+		if superseded, err := k.isSuperseded(ctx, entry, &value); err != nil || superseded {
+			return err != nil, err
+		}
 		genesis.PendingRoleChanges = append(genesis.PendingRoleChanges, value)
 		return false, nil
 	})

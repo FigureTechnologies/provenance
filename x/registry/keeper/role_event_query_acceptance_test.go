@@ -19,9 +19,8 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// RoleEventAndQueryAcceptanceTestSuite covers Phase C4 (the comprehensive EventRoleUpdated, with
-// registry_class_id / previous_addresses / signers) and Phase C5 (the read-only ValidateRoleChange
-// dry-run query).
+// RoleEventAndQueryAcceptanceTestSuite verifies EventRoleUpdated (with registry_class_id,
+// previous_addresses, signers, and proposer) and the read-only ValidateRoleChange dry-run query.
 type RoleEventAndQueryAcceptanceTestSuite struct {
 	suite.Suite
 
@@ -99,7 +98,7 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) roleUpdatedEvents() []*types.Even
 	return out
 }
 
-// --- Phase C4: EventRoleUpdated -----------------------------------------------------------------
+// --- EventRoleUpdated ---------------------------------------------------------------------------
 
 // TestEventRoleUpdated_LegacyPath: a role change authorized by the NFT owner (no policy for the
 // role) emits EventRoleUpdated with the NFT-owner signer and an empty registry_class_id.
@@ -131,6 +130,7 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_LegacyPath()
 	s.Require().Equal("NFT_ROLE_NFT_OWNER", ev.Signers[0].Role)
 	s.Require().Equal("ASSIGNMENT_CURRENT", ev.Signers[0].Assignment)
 	s.Require().Equal([]string{s.nftOwner}, ev.Signers[0].Addresses)
+	s.Require().Equal(s.nftOwner, ev.Proposer, "a direct grant's proposer is the message signer")
 }
 
 // TestEventRoleUpdated_PolicyAccumulation: a CONTROLLER change applied via the propose/approve flow
@@ -178,6 +178,9 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_PolicyAccumu
 	s.Require().Equal([]string{s.currentController}, got["REGISTRY_ROLE_CONTROLLER|ASSIGNMENT_CURRENT"])
 	s.Require().Equal([]string{s.securedParty}, got["REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE|ASSIGNMENT_CURRENT"])
 	s.Require().Equal([]string{s.newController}, got["REGISTRY_ROLE_CONTROLLER|ASSIGNMENT_NEW"])
+
+	// The proposer is the account that opened the pending change, not the approver that applied it.
+	s.Require().Equal(s.currentController, ev.Proposer)
 }
 
 // TestEventRoleUpdated_Revoke: a revoke (removing an address from a role) emits EventRoleUpdated
@@ -209,6 +212,7 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_Revoke() {
 	s.Require().Len(ev.Signers, 1)
 	s.Require().Equal("NFT_ROLE_NFT_OWNER", ev.Signers[0].Role)
 	s.Require().Equal([]string{s.nftOwner}, ev.Signers[0].Addresses)
+	s.Require().Equal(s.nftOwner, ev.Proposer, "a direct revoke's proposer is the message signer")
 }
 
 // TestEventRoleUpdated_RegistryClassId: an entry registered under a class carries that class id on
@@ -216,11 +220,14 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_Revoke() {
 func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_RegistryClassId() {
 	maintainer := genAddr()
 	_, err := s.msgServer.CreateRegistryClass(s.ctx, &types.MsgCreateRegistryClass{
-		Signer:             maintainer,
-		RegistryClassId:    "evt-class",
-		AssetClassId:       s.nftClass.Id,
-		Maintainer:         maintainer,
-		RoleAuthorizations: []types.RoleAuthorization{servicerRoleAuthorization()},
+		Signer:          maintainer,
+		RegistryClassId: "evt-class",
+		AssetClassId:    s.nftClass.Id,
+		Maintainer:      maintainer,
+		RoleAuthorizations: []types.RoleAuthorization{
+			servicerRoleAuthorization(),
+			nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+		},
 	})
 	s.Require().NoError(err)
 
@@ -251,6 +258,7 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestEventRoleUpdated_RegistryClas
 	s.Require().Equal("REGISTRY_ROLE_CONTROLLER", ev.Signers[0].Role)
 	s.Require().Equal("ASSIGNMENT_CURRENT", ev.Signers[0].Assignment)
 	s.Require().Equal([]string{s.currentController}, ev.Signers[0].Addresses)
+	s.Require().Equal(s.currentController, ev.Proposer)
 }
 
 // TestSetRoles_AdditionsOnlyForNewAssignment: MsgSetRoles takes the full desired address set, but
@@ -314,9 +322,10 @@ func (s *RoleEventAndQueryAcceptanceTestSuite) TestSetRoles_AdditionsOnlyForNewA
 	s.Require().Equal("REGISTRY_ROLE_SERVICER", ev.Signers[0].Role)
 	s.Require().Equal("ASSIGNMENT_NEW", ev.Signers[0].Assignment)
 	s.Require().Equal([]string{newServicer}, ev.Signers[0].Addresses)
+	s.Require().Equal(newServicer, ev.Proposer, "a direct set's proposer is the message signer")
 }
 
-// --- Phase C5: ValidateRoleChange query ---------------------------------------------------------
+// --- ValidateRoleChange query -------------------------------------------------------------------
 
 func (s *RoleEventAndQueryAcceptanceTestSuite) controllerUpdate() []types.RoleUpdate {
 	return []types.RoleUpdate{{

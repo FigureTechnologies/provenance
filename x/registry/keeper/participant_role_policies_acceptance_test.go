@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -16,15 +17,15 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/app"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	"github.com/provenance-io/provenance/x/registry/keeper"
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// ParticipantRolePoliciesAcceptanceTestSuite proves that the participant role policies described in
-// the requirements (§"Participant Roles") are expressible as ordinary
-// RegistryClass.role_authorizations data and are correctly evaluated by the policy engine — without
-// any hard-coded, per-role chain logic. The same policies double as the example fixture shipped in
-// x/registry/spec/examples/example_registry_class.json.
+// ParticipantRolePoliciesAcceptanceTestSuite proves that the example participant role policies
+// are expressible as ordinary RegistryClass.role_authorizations data and are correctly evaluated by
+// the policy engine — without any hard-coded, per-role chain logic. The same policies double as the
+// example fixture shipped in x/registry/spec/examples/example_registry_class.json.
 type ParticipantRolePoliciesAcceptanceTestSuite struct {
 	suite.Suite
 
@@ -72,8 +73,8 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) SetupTest() {
 	s.Require().NoError(err)
 }
 
-// registerWithRoles mints an NFT owned by s.nftOwner, registers it under the participant class, and seeds
-// the given initial roles. It returns the registry key.
+// registerWithRoles mints an NFT owned by s.nftOwner, registers it under the participant class, and
+// seeds the given initial roles. It returns the registry key.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) registerWithRoles(id string, roles []types.RolesEntry) *types.RegistryKey {
 	n := nft.NFT{ClassId: s.nftClass.Id, Id: id}
 	ownerAddr, err := sdk.AccAddressFromBech32(s.nftOwner)
@@ -87,31 +88,41 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) registerWithRoles(id string
 
 // propose opens a pending role change and returns the change id and whether it applied immediately.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) propose(key *types.RegistryKey, signer string, role types.RegistryRole, addrs []string) (string, bool) {
+	return s.proposeWithReason(key, signer, role, addrs, "")
+}
+
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) proposeWithReason(key *types.RegistryKey, signer string, role types.RegistryRole, addrs []string, reason string) (string, bool) {
 	resp, err := s.msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
 		Signer:      signer,
 		Key:         key,
 		RoleUpdates: []types.RoleUpdate{{Role: role, Addresses: addrs}},
+		Reason:      reason,
 	})
 	s.Require().NoError(err)
 	return resp.ChangeId, resp.Applied
 }
 
-// proposeErr attempts a proposal expected to be rejected because the proposer is not an eligible
-// approver of the change, and returns the error.
-func (s *ParticipantRolePoliciesAcceptanceTestSuite) proposeErr(key *types.RegistryKey, signer string, role types.RegistryRole, addrs []string) error {
+// proposeErr attempts a proposal expected to be rejected and returns the error.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) proposeErr(key *types.RegistryKey, signer string, role types.RegistryRole, addrs []string, reason string) error {
 	_, err := s.msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
 		Signer:      signer,
 		Key:         key,
 		RoleUpdates: []types.RoleUpdate{{Role: role, Addresses: addrs}},
+		Reason:      reason,
 	})
 	return err
 }
 
 // approve records an approval for a pending change and returns whether it applied.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) approve(changeID, signer string) bool {
+	return s.approveWithReason(changeID, signer, "")
+}
+
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) approveWithReason(changeID, signer, reason string) bool {
 	resp, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
 		Signer:   signer,
 		ChangeId: changeID,
+		Reason:   reason,
 	})
 	s.Require().NoError(err)
 	return resp.Applied
@@ -132,8 +143,9 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) roleAddresses(key *types.Re
 
 // --- Consent-matrix tests -----------------------------------------------------------------------
 
-// TestOriginator: an originator update requires the current originator (or NFT owner if unset) plus
-// the incoming new originator.
+// TestOriginator: an originator update requires the current originator plus the incoming new
+// originator, or the maintainer (with reason) plus the incoming new originator. There is no
+// NFT-owner fallback when originator is unset.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestOriginator() {
 	role := types.RegistryRole_REGISTRY_ROLE_ORIGINATOR
 	currentOriginator := genAddr()
@@ -150,28 +162,31 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestOriginator() {
 		s.Require().Equal([]string{newOriginator}, s.roleAddresses(key, role))
 	})
 
-	s.Run("NFT owner acts as current originator when none is set", func() {
-		key := s.registerWithRoles("orig-nft-owner", nil)
+	s.Run("NFT owner cannot populate empty originator without maintainer", func() {
+		key := s.registerWithRoles("orig-no-fallback", nil)
 
-		changeID, applied := s.propose(key, s.nftOwner, role, []string{newOriginator})
-		s.Require().False(applied)
+		err := s.proposeErr(key, s.nftOwner, role, []string{newOriginator}, "")
+		s.Require().Error(err)
+	})
+
+	s.Run("maintainer + new originator onboarding error correction", func() {
+		key := s.registerWithRoles("orig-correct", []types.RolesEntry{{Role: role, Addresses: []string{currentOriginator}}})
+
+		err := s.proposeErr(key, s.maintainer, role, []string{newOriginator}, "")
+		s.Require().ErrorContains(err, "reason is required")
+
+		changeID, applied := s.proposeWithReason(key, s.maintainer, role, []string{newOriginator}, "correction:onboarding-orig")
+		s.Require().False(applied, "new originator must also consent")
 
 		applied = s.approve(changeID, newOriginator)
 		s.Require().True(applied)
 		s.Require().Equal([]string{newOriginator}, s.roleAddresses(key, role))
 	})
-
-	s.Run("stranger cannot originate", func() {
-		key := s.registerWithRoles("orig-stranger", []types.RolesEntry{{Role: role, Addresses: []string{currentOriginator}}})
-
-		err := s.proposeErr(key, genAddr(), role, []string{newOriginator})
-		s.Require().Error(err, "an ineligible proposer is rejected outright")
-		s.Require().Equal([]string{currentOriginator}, s.roleAddresses(key, role))
-	})
 }
 
 // TestLienOwnerStandard: a standard lien owner transfer requires the current lien owner, the current
-// Secured Party for Lien (if set), and the new lien owner.
+// Secured Party for Lien (if set), and the new lien owner. After deactivation (empty role), the NFT
+// owner cannot silently re-activate it.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestLienOwnerStandard() {
 	lienOwner := types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER
 	securedParty := types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN
@@ -209,11 +224,30 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestLienOwnerStandard() {
 		s.Require().False(applied, "secured party for lien must also approve")
 		s.Require().Equal([]string{currentLienOwner}, s.roleAddresses(key, lienOwner))
 	})
+
+	s.Run("deactivated lien cannot be re-activated by NFT owner", func() {
+		key := s.registerWithRoles("lien-deactivated", []types.RolesEntry{
+			{Role: lienOwner, Addresses: []string{currentLienOwner}},
+		})
+
+		// Current lien owner clears the role (deactivation).
+		_, err := s.msgServer.SetRoles(s.ctx, &types.MsgSetRoles{
+			Signer:      currentLienOwner,
+			Key:         key,
+			RoleUpdates: []types.RoleUpdate{{Role: lienOwner, Addresses: nil}},
+		})
+		s.Require().NoError(err)
+		s.Require().Empty(s.roleAddresses(key, lienOwner))
+
+		// NFT owner cannot silently re-activate it.
+		err = s.proposeErr(key, s.nftOwner, lienOwner, []string{newLienOwner}, "")
+		s.Require().Error(err, "NFT owner has no fallback on empty LIEN_OWNER")
+	})
 }
 
-// TestLienOwnerForeclosure: the Secured Party for Lien can unilaterally become the Lien Owner. A
-// single proposal by the secured party (assigning the lien owner role to itself) satisfies the
-// dedicated foreclosure authorization path.
+// TestLienOwnerForeclosure: foreclosure requires the current Secured Party for Lien, the registry
+// class maintainer (with non-blank reason), and the new Lien Owner. Neither Secured Party alone nor
+// Maintainer alone can foreclose.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestLienOwnerForeclosure() {
 	lienOwner := types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER
 	securedParty := types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN
@@ -221,61 +255,153 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestLienOwnerForeclosure() 
 	currentLienOwner := genAddr()
 	sp := genAddr()
 
-	s.Run("secured party unilaterally forecloses into lien owner", func() {
+	s.Run("secured party + maintainer (with reason) + new lien owner forecloses", func() {
 		key := s.registerWithRoles("lien-foreclose", []types.RolesEntry{
 			{Role: lienOwner, Addresses: []string{currentLienOwner}},
 			{Role: securedParty, Addresses: []string{sp}},
 		})
 
-		_, applied := s.propose(key, sp, lienOwner, []string{sp})
-		s.Require().True(applied, "foreclosure path: current secured party becomes the new lien owner")
+		// Secured party alone cannot foreclose.
+		changeID, applied := s.propose(key, sp, lienOwner, []string{sp})
+		s.Require().False(applied, "secured party alone must not foreclose without maintainer")
+
+		// Maintainer approval without reason is rejected.
+		_, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
+			Signer:   s.maintainer,
+			ChangeId: changeID,
+		})
+		s.Require().ErrorContains(err, "reason is required")
+
+		// Maintainer approval with reason completes the foreclosure.
+		applied = s.approveWithReason(changeID, s.maintainer, "foreclosure:NOD-lien-1")
+		s.Require().True(applied)
 		s.Require().Equal([]string{sp}, s.roleAddresses(key, lienOwner))
 	})
 
-	s.Run("stranger cannot foreclose", func() {
-		key := s.registerWithRoles("lien-foreclose-bad", []types.RolesEntry{
+	s.Run("maintainer alone cannot unilaterally seize lien owner", func() {
+		key := s.registerWithRoles("lien-foreclose-maint-only", []types.RolesEntry{
 			{Role: lienOwner, Addresses: []string{currentLienOwner}},
 			{Role: securedParty, Addresses: []string{sp}},
 		})
 
-		stranger := genAddr()
-		_, applied := s.propose(key, stranger, lienOwner, []string{stranger})
-		s.Require().False(applied)
-		s.Require().Equal([]string{currentLienOwner}, s.roleAddresses(key, lienOwner))
+		_, err := s.msgServer.SetRoles(s.ctx, &types.MsgSetRoles{
+			Signer:      s.maintainer,
+			Key:         key,
+			RoleUpdates: []types.RoleUpdate{{Role: lienOwner, Addresses: []string{sp}}},
+			Reason:      "attempted-unilateral",
+		})
+		s.Require().Error(err, "maintainer alone cannot set LIEN_OWNER without new holder co-signing")
 	})
 }
 
-// TestControllerForeclosure: the Secured Party for eNote can unilaterally become the Controller.
+// TestControllerForeclosure: foreclosure requires the current Secured Party for eNote, the
+// maintainer (with non-blank reason), and the incoming Controller.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestControllerForeclosure() {
 	controller := types.RegistryRole_REGISTRY_ROLE_CONTROLLER
 	securedParty := types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE
 
 	currentController := genAddr()
 	sp := genAddr()
+	thirdPartyBuyer := genAddr()
 
 	key := s.registerWithRoles("ctrl-foreclose", []types.RolesEntry{
 		{Role: controller, Addresses: []string{currentController}},
 		{Role: securedParty, Addresses: []string{sp}},
 	})
 
-	_, applied := s.propose(key, sp, controller, []string{sp})
-	s.Require().True(applied, "foreclosure path: current secured party for eNote becomes the controller")
-	s.Require().Equal([]string{sp}, s.roleAddresses(key, controller))
+	// Secured party proposes foreclosure transfer to a third-party buyer.
+	changeID, applied := s.propose(key, sp, controller, []string{thirdPartyBuyer})
+	s.Require().False(applied, "secured party alone cannot foreclose")
+
+	// Maintainer co-signs with reason; still awaits third-party buyer's acceptance.
+	applied = s.approveWithReason(changeID, s.maintainer, "foreclosure:NOD-enote-1")
+	s.Require().False(applied, "incoming third-party controller must still sign")
+
+	applied = s.approve(changeID, thirdPartyBuyer)
+	s.Require().True(applied)
+	s.Require().Equal([]string{thirdPartyBuyer}, s.roleAddresses(key, controller))
 }
 
-// TestServicer exercises a policy whose conditional requirement uses a role_priority selector
-// (Secured Party for eNote, falling back to Pledgee). Granting a servicer requires the current
-// controller, the conditional approver, and the new servicer.
-func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestServicer() {
+// TestControllerAndLienOwnerRecovery verifies the mistaken-transfer recovery path: Maintainer
+// (with non-blank reason) + incoming rightful holder can recover without the refusing current holder.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestControllerAndLienOwnerRecovery() {
+	for _, role := range []types.RegistryRole{
+		types.RegistryRole_REGISTRY_ROLE_CONTROLLER,
+		types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER,
+	} {
+		s.Run(role.ShortString(), func() {
+			refusingHolder := genAddr()
+			rightfulHolder := genAddr()
+			key := s.registerWithRoles("recover-"+role.ShortString(), []types.RolesEntry{
+				{Role: role, Addresses: []string{refusingHolder}},
+			})
+
+			changeID, applied := s.proposeWithReason(key, s.maintainer, role, []string{rightfulHolder}, "correction:sha256:abc123")
+			s.Require().False(applied, "maintainer alone must not apply recovery")
+
+			applied = s.approve(changeID, rightfulHolder)
+			s.Require().True(applied, "maintainer + rightful holder satisfies recovery without refusing holder")
+			s.Require().Equal([]string{rightfulHolder}, s.roleAddresses(key, role))
+		})
+	}
+}
+
+// TestSecuredPartyCorrection verifies that Secured Party for Lien and Secured Party for eNote each
+// support Maintainer error-correction paths requiring a non-blank reason.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestSecuredPartyCorrection() {
+	for _, role := range []types.RegistryRole{
+		types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN,
+		types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE,
+	} {
+		s.Run(role.ShortString(), func() {
+			wrongSP := genAddr()
+			rightSP := genAddr()
+			key := s.registerWithRoles("sp-correct-"+role.ShortString(), []types.RolesEntry{
+				{Role: role, Addresses: []string{wrongSP}},
+			})
+
+			// Clearing a mistaken secured party via maintainer requires non-blank reason.
+			_, err := s.msgServer.SetRoles(s.ctx, &types.MsgSetRoles{
+				Signer:      s.maintainer,
+				Key:         key,
+				RoleUpdates: []types.RoleUpdate{{Role: role, Addresses: nil}},
+			})
+			s.Require().ErrorContains(err, "reason is required")
+
+			_, err = s.msgServer.SetRoles(s.ctx, &types.MsgSetRoles{
+				Signer:      s.maintainer,
+				Key:         key,
+				RoleUpdates: []types.RoleUpdate{{Role: role, Addresses: nil}},
+				Reason:      "correction:clear-wrong-sp",
+			})
+			s.Require().NoError(err)
+			s.Require().Empty(s.roleAddresses(key, role))
+
+			// Reassigning requires maintainer (with reason) + new secured party.
+			changeID, applied := s.proposeWithReason(key, s.maintainer, role, []string{rightSP}, "correction:assign-right-sp")
+			s.Require().False(applied)
+			applied = s.approve(changeID, rightSP)
+			s.Require().True(applied)
+			s.Require().Equal([]string{rightSP}, s.roleAddresses(key, role))
+		})
+	}
+}
+
+// TestServicerAndSubservicer exercises standard and recovery paths for SERVICER and SUBSERVICER,
+// including recovery when the outgoing servicer is unresponsive (both unencumbered and encumbered).
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestServicerAndSubservicer() {
 	servicer := types.RegistryRole_REGISTRY_ROLE_SERVICER
+	subservicer := types.RegistryRole_REGISTRY_ROLE_SUBSERVICER
 	controller := types.RegistryRole_REGISTRY_ROLE_CONTROLLER
 	spEnote := types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE
 
 	currentController := genAddr()
 	sp := genAddr()
+	oldServicer := genAddr()
 	newServicer := genAddr()
+	newSub := genAddr()
 
-	s.Run("controller + secured party for eNote + new servicer", func() {
+	s.Run("standard: controller + secured party + new servicer", func() {
 		key := s.registerWithRoles("svc-happy", []types.RolesEntry{
 			{Role: controller, Addresses: []string{currentController}},
 			{Role: spEnote, Addresses: []string{sp}},
@@ -292,17 +418,146 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestServicer() {
 		s.Require().Equal([]string{newServicer}, s.roleAddresses(key, servicer))
 	})
 
-	s.Run("incomplete: missing conditional secured-party approval", func() {
-		key := s.registerWithRoles("svc-no-sp", []types.RolesEntry{
+	s.Run("unresponsive servicer recovery (encumbered): controller + SP + maintainer + new servicer", func() {
+		key := s.registerWithRoles("svc-recover-enc", []types.RolesEntry{
 			{Role: controller, Addresses: []string{currentController}},
 			{Role: spEnote, Addresses: []string{sp}},
+			{Role: servicer, Addresses: []string{oldServicer}},
 		})
 
-		changeID, _ := s.propose(key, currentController, servicer, []string{newServicer})
-		applied := s.approve(changeID, newServicer)
+		changeID, applied := s.propose(key, currentController, servicer, []string{newServicer})
 		s.Require().False(applied)
-		s.Require().Empty(s.roleAddresses(key, servicer))
+		applied = s.approve(changeID, sp)
+		s.Require().False(applied)
+		applied = s.approve(changeID, newServicer)
+		s.Require().False(applied, "missing outgoing servicer or maintainer")
+
+		applied = s.approveWithReason(changeID, s.maintainer, "servicer-recovery:TICKET-55")
+		s.Require().True(applied, "recovery succeeds without unresponsive oldServicer")
+		s.Require().Equal([]string{newServicer}, s.roleAddresses(key, servicer))
 	})
+
+	s.Run("unresponsive servicer recovery (unencumbered): controller + maintainer + new servicer", func() {
+		key := s.registerWithRoles("svc-recover-unenc", []types.RolesEntry{
+			{Role: controller, Addresses: []string{currentController}},
+			{Role: servicer, Addresses: []string{oldServicer}},
+		})
+
+		changeID, applied := s.propose(key, currentController, servicer, []string{newServicer})
+		s.Require().False(applied)
+		applied = s.approve(changeID, newServicer)
+		s.Require().False(applied)
+		applied = s.approveWithReason(changeID, s.maintainer, "servicer-recovery:TICKET-56")
+		s.Require().True(applied, "secured party is IF_SET so unencumbered recovery succeeds")
+		s.Require().Equal([]string{newServicer}, s.roleAddresses(key, servicer))
+	})
+
+	s.Run("sub-servicer standard path requires current servicer", func() {
+		key := s.registerWithRoles("subsvc-needs-svc", []types.RolesEntry{
+			{Role: controller, Addresses: []string{currentController}},
+		})
+
+		// Without a servicer set, controller + newSub alone cannot satisfy the standard path.
+		changeID, applied := s.propose(key, currentController, subservicer, []string{newSub})
+		s.Require().False(applied)
+		applied = s.approve(changeID, newSub)
+		s.Require().False(applied, "standard sub-servicer path requires current SERVICER to exist and sign")
+	})
+}
+
+// TestPooledLoanWaterfall verifies the [Controller, Lien Owner, NFT_ROLE_NFT_OWNER] role_priority
+// waterfall across pooled eNote loans, pooled HELOC (lien-only) loans, and unpooled loans with
+// neither set, using a non-signing marker/pool address as the scope value owner.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestPooledLoanWaterfall() {
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
+	poolMarkerAddr := genAddr() // stands in for a non-signing pool marker address
+
+	_, err := s.msgServer.CreateRegistryClass(s.ctx, &types.MsgCreateRegistryClass{
+		Signer:             s.maintainer,
+		RegistryClassId:    "scope-loan-class",
+		AssetClassId:       specID.String(),
+		Maintainer:         s.maintainer,
+		RoleAuthorizations: participantRoleAuthorizations(),
+	})
+	s.Require().NoError(err)
+
+	newScopeKey := func(valueOwner string, roles []types.RolesEntry) *types.RegistryKey {
+		scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+		dataOwner := genAddr()
+		scope := metadatatypes.Scope{
+			ScopeId:           scopeID,
+			SpecificationId:   specID,
+			Owners:            []metadatatypes.Party{{Address: dataOwner, Role: metadatatypes.PartyType_PARTY_TYPE_ORIGINATOR, Optional: false}},
+			ValueOwnerAddress: valueOwner,
+		}
+		s.app.MetadataKeeper.SetScope(s.ctx, scope)
+		key := &types.RegistryKey{AssetClassId: specID.String(), NftId: scopeID.String()}
+		s.Require().NoError(s.registryKeeper.CreateRegistry(s.ctx, key, roles, "scope-loan-class"))
+		return key
+	}
+
+	s.Run("pooled HELOC (lien-only): Lien Owner approves Servicer and Pledgee without marker signing", func() {
+		lienOwner := genAddr()
+		newServicer := genAddr()
+		pledgee := genAddr()
+		key := newScopeKey(poolMarkerAddr, []types.RolesEntry{
+			{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{lienOwner}},
+		})
+
+		cid, applied := s.propose(key, lienOwner, types.RegistryRole_REGISTRY_ROLE_SERVICER, []string{newServicer})
+		s.Require().False(applied)
+		s.Require().True(s.approve(cid, newServicer))
+		s.Require().Equal([]string{newServicer}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_SERVICER))
+
+		cid, applied = s.propose(key, lienOwner, types.RegistryRole_REGISTRY_ROLE_PLEDGEE, []string{pledgee})
+		s.Require().False(applied)
+		s.Require().True(s.approve(cid, pledgee))
+		s.Require().Equal([]string{pledgee}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_PLEDGEE))
+	})
+
+	s.Run("unpooled entry with neither Controller nor Lien Owner falls back to NFT_ROLE_NFT_OWNER", func() {
+		walletOwner := genAddr()
+		newServicer := genAddr()
+		key := newScopeKey(walletOwner, nil)
+
+		cid, applied := s.propose(key, walletOwner, types.RegistryRole_REGISTRY_ROLE_SERVICER, []string{newServicer})
+		s.Require().False(applied)
+		s.Require().True(s.approve(cid, newServicer))
+		s.Require().Equal([]string{newServicer}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_SERVICER))
+	})
+}
+
+// TestBehaviorsCombinedPaydownSaleRewarehouse executes a 4-party atomic multi-role proposal
+// (paydown WL1 + sale Inv1->Inv2 + re-warehouse with WL2) in one proposal, opened by the buyer.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestBehaviorsCombinedPaydownSaleRewarehouse() {
+	inv1, inv2, wl1, wl2 := genAddr(), genAddr(), genAddr(), genAddr()
+	key := s.registerWithRoles("combined-4party", []types.RolesEntry{
+		{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{inv1}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{wl1}},
+		{Role: types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, Addresses: []string{wl1}},
+	})
+
+	msg := &types.MsgProposeRoleChange{
+		Signer: inv2,
+		Key:    key,
+		RoleUpdates: []types.RoleUpdate{
+			{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{inv2}},
+			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{wl2}},
+			{Role: types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, Addresses: []string{wl2}},
+		},
+		Memo: "settlement:combined-deal-1",
+	}
+	resp, err := s.msgServer.ProposeRoleChange(s.ctx, msg)
+	s.Require().NoError(err)
+	s.Require().False(resp.Applied)
+
+	s.Require().False(s.approve(resp.ChangeId, inv1))
+	s.Require().False(s.approve(resp.ChangeId, wl1))
+	s.Require().True(s.approve(resp.ChangeId, wl2))
+
+	s.Require().Equal([]string{inv2}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER))
+	s.Require().Equal([]string{wl2}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
+	s.Require().Equal([]string{wl2}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN))
 }
 
 // TestAllParticipantPoliciesCoexist confirms the full set validates and persists together.
@@ -414,9 +669,14 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestExampleFixtureInSync() 
 		"example fixture is out of sync with code; run with REGEN_EXAMPLE_FIXTURE=1 to regenerate")
 }
 
-// --- Participant policy builders (mirror requirements.md §"Participant Roles") ---------------------
+// --- Participant policy builders (match the target production signing matrix) --------------------
 
-// participantRoleAuthorizations returns the full set of participant role policies.
+// participantRoleAuthorizations returns the full set of target participant role policies:
+//   - No unilateral maintainer paths on Controller or Lien Owner.
+//   - Co-signed foreclosure (Secured Party + Maintainer + New Holder).
+//   - Co-signed recovery for Servicer / Sub-servicer, Controller, Lien Owner, and Secured Parties.
+//   - 3-step waterfall [Controller, Lien Owner, NFT_ROLE_NFT_OWNER] on Servicer, Sub-servicer, and Pledgee.
+//   - No NFT-owner fallback on empty Originator, Lien Owner, Controller, or Secured Parties.
 func participantRoleAuthorizations() []types.RoleAuthorization {
 	return []types.RoleAuthorization{
 		originatorPolicy(),
@@ -430,19 +690,33 @@ func participantRoleAuthorizations() []types.RoleAuthorization {
 	}
 }
 
+func controllerLienOrOwnerPriority() *types.RoleAssignment {
+	return raPriority(types.Assignment_ASSIGNMENT_CURRENT,
+		rpRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+		rpRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER),
+		rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
+	)
+}
+
 func originatorPolicy() types.RoleAuthorization {
 	return types.RoleAuthorization{
 		Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR,
-		Authorizations: []*types.Authorization{{
-			Description: "Assign originator (requires current and new originator approval)",
-			Signatures: []*types.SignatureRequirement{
-				sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-					rpRegistry(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR),
-					rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-				)),
-				sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_NEW)),
+		Authorizations: []*types.Authorization{
+			{
+				Description: "Assign originator (requires current and new originator approval)",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(raRegistry(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_CURRENT)),
+					sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_NEW)),
+				},
 			},
-		}},
+			{
+				Description: "Onboarding error correction (maintainer + new originator if setting)",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT)),
+					sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, types.Assignment_ASSIGNMENT_NEW)),
+				},
+			},
+		},
 	}
 }
 
@@ -453,10 +727,7 @@ func lienOwnerPolicy() types.RoleAuthorization {
 			{
 				Description: "Transfer requiring current lien owner approval",
 				Signatures: []*types.SignatureRequirement{
-					sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER),
-						rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-					)),
+					sigReqAll(raRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, types.Assignment_ASSIGNMENT_CURRENT)),
 					sigReqAllIfSet(
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_CURRENT),
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, types.Assignment_ASSIGNMENT_NEW),
@@ -464,10 +735,20 @@ func lienOwnerPolicy() types.RoleAuthorization {
 				},
 			},
 			{
-				Description: "Foreclosure: Secured Party for Lien can unilaterally become Lien Owner in case of default",
+				Description: "Foreclosure: Secured Party for Lien + Maintainer + New Lien Owner",
 				Signatures: []*types.SignatureRequirement{
 					sigReqAll(
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_CURRENT),
+						raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, types.Assignment_ASSIGNMENT_NEW),
+					),
+				},
+			},
+			{
+				Description: "Recovery / mistaken transfer correction: Maintainer + New Lien Owner",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(
+						raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT),
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, types.Assignment_ASSIGNMENT_NEW),
 					),
 				},
@@ -483,10 +764,7 @@ func controllerPolicy() types.RoleAuthorization {
 			{
 				Description: "Transfer requiring current controller approval",
 				Signatures: []*types.SignatureRequirement{
-					sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
-						rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-					)),
+					sigReqAll(raRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_CURRENT)),
 					sigReqAllIfSet(
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_CURRENT),
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_NEW),
@@ -494,10 +772,20 @@ func controllerPolicy() types.RoleAuthorization {
 				},
 			},
 			{
-				Description: "Foreclosure: Secured Party for eNote can unilaterally become Controller in case of default",
+				Description: "Foreclosure: Secured Party for eNote + Maintainer + New Controller",
 				Signatures: []*types.SignatureRequirement{
 					sigReqAll(
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_CURRENT),
+						raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_NEW),
+					),
+				},
+			},
+			{
+				Description: "Recovery / mistaken transfer correction: Maintainer + New Controller",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(
+						raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT),
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_NEW),
 					),
 				},
@@ -513,10 +801,7 @@ func securedPartyForLienPolicy() types.RoleAuthorization {
 			{
 				Description: "Update by current lien owner",
 				Signatures: []*types.SignatureRequirement{
-					sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER),
-						rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-					)),
+					sigReqAll(raRegistry(types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, types.Assignment_ASSIGNMENT_CURRENT)),
 					sigReqAllIfSet(
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_CURRENT),
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_NEW),
@@ -527,6 +812,13 @@ func securedPartyForLienPolicy() types.RoleAuthorization {
 				Description: "Update by current secured party for lien",
 				Signatures: []*types.SignatureRequirement{
 					sigReqAll(raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_CURRENT)),
+					sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_NEW)),
+				},
+			},
+			{
+				Description: "Recovery / mistaken assignment correction: Maintainer + New Secured Party for Lien (if setting)",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT)),
 					sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_LIEN, types.Assignment_ASSIGNMENT_NEW)),
 				},
 			},
@@ -541,10 +833,7 @@ func securedPartyForEnotePolicy() types.RoleAuthorization {
 			{
 				Description: "Update by current controller",
 				Signatures: []*types.SignatureRequirement{
-					sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
-						rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-					)),
+					sigReqAll(raRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.Assignment_ASSIGNMENT_CURRENT)),
 					sigReqAllIfSet(
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_CURRENT),
 						raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_NEW),
@@ -558,6 +847,13 @@ func securedPartyForEnotePolicy() types.RoleAuthorization {
 					sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_NEW)),
 				},
 			},
+			{
+				Description: "Recovery / mistaken assignment correction: Maintainer + New Secured Party for eNote (if setting)",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT)),
+					sigReqAllIfSet(raRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE, types.Assignment_ASSIGNMENT_NEW)),
+				},
+			},
 		},
 	}
 }
@@ -566,9 +862,9 @@ func pledgeePolicy() types.RoleAuthorization {
 	return types.RoleAuthorization{
 		Role: types.RegistryRole_REGISTRY_ROLE_PLEDGEE,
 		Authorizations: []*types.Authorization{{
-			Description: "Update pledgee with value owner approval",
+			Description: "Update pledgee with controller, lien owner, or NFT owner approval",
 			Signatures: []*types.SignatureRequirement{
-				sigReqAll(raNft(types.NftRole_NFT_ROLE_NFT_OWNER, types.Assignment_ASSIGNMENT_CURRENT)),
+				sigReqAll(controllerLienOrOwnerPriority()),
 				sigReqAllIfSet(
 					raRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE, types.Assignment_ASSIGNMENT_CURRENT),
 					raRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE, types.Assignment_ASSIGNMENT_NEW),
@@ -581,47 +877,79 @@ func pledgeePolicy() types.RoleAuthorization {
 func servicerPolicy() types.RoleAuthorization {
 	return types.RoleAuthorization{
 		Role: types.RegistryRole_REGISTRY_ROLE_SERVICER,
-		Authorizations: []*types.Authorization{{
-			Description: "Update servicer with owner/controller approval",
-			Signatures: []*types.SignatureRequirement{
-				sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-					rpRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
-					rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-				)),
-				sigReqAllIfSet(
-					raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE),
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE),
+		Authorizations: []*types.Authorization{
+			{
+				Description: "Update servicer with controller/lien owner/NFT owner approval",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(controllerLienOrOwnerPriority()),
+					sigReqAllIfSet(
+						raPriority(types.Assignment_ASSIGNMENT_CURRENT,
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE),
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE),
+						),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_CURRENT),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_NEW),
 					),
-					raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_CURRENT),
-					raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_NEW),
-				),
+				},
 			},
-		}},
+			{
+				Description: "Recovery of unresponsive/terminated servicer (authority + secured party if set + maintainer + new servicer)",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(
+						controllerLienOrOwnerPriority(),
+						raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT),
+					),
+					sigReqAllIfSet(
+						raPriority(types.Assignment_ASSIGNMENT_CURRENT,
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE),
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE),
+						),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_NEW),
+					),
+				},
+			},
+		},
 	}
 }
 
 func subservicerPolicy() types.RoleAuthorization {
 	return types.RoleAuthorization{
 		Role: types.RegistryRole_REGISTRY_ROLE_SUBSERVICER,
-		Authorizations: []*types.Authorization{{
-			Description: "Update sub-servicer with owner/controller and servicer approval",
-			Signatures: []*types.SignatureRequirement{
-				sigReqAll(raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-					rpRegistry(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
-					rpNft(types.NftRole_NFT_ROLE_NFT_OWNER),
-				)),
-				sigReqAllIfSet(
-					raPriority(types.Assignment_ASSIGNMENT_CURRENT,
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE),
-						rpRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE),
+		Authorizations: []*types.Authorization{
+			{
+				Description: "Update sub-servicer with controller/lien owner/NFT owner and servicer approval",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(
+						controllerLienOrOwnerPriority(),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_CURRENT),
 					),
-					raRegistry(types.RegistryRole_REGISTRY_ROLE_SERVICER, types.Assignment_ASSIGNMENT_CURRENT),
-					raRegistry(types.RegistryRole_REGISTRY_ROLE_SUBSERVICER, types.Assignment_ASSIGNMENT_CURRENT),
-					raRegistry(types.RegistryRole_REGISTRY_ROLE_SUBSERVICER, types.Assignment_ASSIGNMENT_NEW),
-				),
+					sigReqAllIfSet(
+						raPriority(types.Assignment_ASSIGNMENT_CURRENT,
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE),
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE),
+						),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SUBSERVICER, types.Assignment_ASSIGNMENT_CURRENT),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SUBSERVICER, types.Assignment_ASSIGNMENT_NEW),
+					),
+				},
 			},
-		}},
+			{
+				Description: "Recovery of unresponsive servicer/sub-servicer (authority + secured party if set + maintainer + new sub-servicer)",
+				Signatures: []*types.SignatureRequirement{
+					sigReqAll(
+						controllerLienOrOwnerPriority(),
+						raRegistryClass(types.RegistryClassRole_REGISTRY_CLASS_ROLE_MAINTAINER, types.Assignment_ASSIGNMENT_CURRENT),
+					),
+					sigReqAllIfSet(
+						raPriority(types.Assignment_ASSIGNMENT_CURRENT,
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_SECURED_PARTY_FOR_ENOTE),
+							rpRegistry(types.RegistryRole_REGISTRY_ROLE_PLEDGEE),
+						),
+						raRegistry(types.RegistryRole_REGISTRY_ROLE_SUBSERVICER, types.Assignment_ASSIGNMENT_NEW),
+					),
+				},
+			},
+		},
 	}
 }
 
@@ -652,6 +980,13 @@ func raNft(nftRole types.NftRole, assignment types.Assignment) *types.RoleAssign
 func raPriority(assignment types.Assignment, entries ...*types.RolePriorityEntry) *types.RoleAssignment {
 	return &types.RoleAssignment{
 		RoleSelector: &types.RoleAssignment_RolePriority{RolePriority: &types.RolePriority{Entries: entries}},
+		Assignment:   assignment,
+	}
+}
+
+func raRegistryClass(classRole types.RegistryClassRole, assignment types.Assignment) *types.RoleAssignment {
+	return &types.RoleAssignment{
+		RoleSelector: &types.RoleAssignment_RegistryClassRole{RegistryClassRole: classRole},
 		Assignment:   assignment,
 	}
 }

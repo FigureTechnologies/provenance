@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
+	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 
 	"cosmossdk.io/x/nft"
@@ -21,9 +22,9 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// RoleChangeAccumulationAcceptanceTestSuite implements the Controller
-// authorization matrix using Option B: single-signer messages whose approvals accumulate in
-// registry state until the role's policy is satisfied, at which point the change auto-applies.
+// RoleChangeAccumulationAcceptanceTestSuite verifies the Controller authorization matrix using
+// single-signer messages whose approvals accumulate in registry state until the role's policy is
+// satisfied, at which point the change auto-applies.
 //
 // Required approvals for a Controller update:
 //   - Current Controller
@@ -111,6 +112,22 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) proposeNewController(key *ty
 	return resp.ChangeId, resp.Applied
 }
 
+// roleUpdatedEvents returns all EventRoleUpdated emitted on the suite's context.
+func (s *RoleChangeAccumulationAcceptanceTestSuite) roleUpdatedEvents() []*types.EventRoleUpdated {
+	var out []*types.EventRoleUpdated
+	for _, e := range s.ctx.EventManager().Events() {
+		if e.Type != "provenance.registry.v1.EventRoleUpdated" {
+			continue
+		}
+		msg, err := sdk.ParseTypedEvent(abci.Event{Type: e.Type, Attributes: e.Attributes})
+		s.Require().NoError(err)
+		ev, ok := msg.(*types.EventRoleUpdated)
+		s.Require().True(ok)
+		out = append(out, ev)
+	}
+	return out
+}
+
 // approve records an approval for the pending change, signed by signer.
 func (s *RoleChangeAccumulationAcceptanceTestSuite) approve(changeID, signer string) bool {
 	resp, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{
@@ -194,7 +211,7 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_NoSecuredP
 		s.setupRegistry(key, baseRoles())
 
 		_, applied := s.proposeNewController(key, s.newController)
-		s.Require().False(applied, "missing current controller approval")
+		s.Require().False(applied, "the new controller cannot take the role by itself")
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 }
@@ -289,7 +306,7 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_WithSecure
 		s.setupRegistry(key, baseRoles())
 
 		_, applied := s.proposeNewController(key, s.newController)
-		s.Require().False(applied, "missing current controller and secured party approvals")
+		s.Require().False(applied, "the new controller cannot take the role by itself")
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
@@ -309,11 +326,8 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_WithSecure
 
 // --- AuthZ delegation -----------------------------------------------------------------
 //
-// The single-signer accumulation model is the whole reason Option B satisfies the authz
-// requirement: because each MsgApproveRoleChange has exactly one signer, a party can grant another
-// account authority to submit its approval via authz MsgExec. This is impossible with the native
-// multi-signer MsgGrantRole (see authorization_acceptance_test.go,
-// TestControllerUpdate_ViaAuthzGrants).
+// Because each MsgApproveRoleChange has a single signer, a party can grant another account
+// authority to submit its approval via authz MsgExec.
 
 func (s *RoleChangeAccumulationAcceptanceTestSuite) mustAddr(addr string) sdk.AccAddress {
 	a, err := sdk.AccAddressFromBech32(addr)
@@ -415,6 +429,16 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_NoSecur
 	s.Require().Contains(s.roleAddresses(key, controllerRole), s.newController,
 		"current + new controller approvals (both authz-delegated) satisfy the policy")
 
+	/*
+	 * The proposal was submitted by the executor (grantee) on behalf of the current controller
+	 * (granter). The EventRoleUpdated proposer must be the granter, since that is the account the
+	 * change was made for; the grantee is only visible in the transaction's signer infos.
+	 */
+	evts := s.roleUpdatedEvents()
+	s.Require().Len(evts, 1)
+	s.Require().Equal(s.currentController, evts[0].Proposer)
+	s.Require().NotEqual(executor, evts[0].Proposer)
+
 	pending, err := s.registryKeeper.GetPendingRoleChange(s.ctx, changeID)
 	s.Require().NoError(err)
 	s.Require().Nil(pending, "pending change should be removed after it applies")
@@ -467,7 +491,6 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_RejectM
 
 	// Scenario 2: Controller and Secured Party for eNote set.
 	authzApprovers("sp_only_current_controller", true, []string{s.currentController})
-	authzApprovers("sp_only_new_controller", true, []string{s.newController})
 	authzApprovers("sp_only_secured_party", true, []string{s.securedParty})
 	authzApprovers("sp_current_controller_and_secured_party", true, []string{s.currentController, s.securedParty})
 	authzApprovers("sp_current_controller_and_new_controller", true, []string{s.currentController, s.newController})
@@ -508,13 +531,9 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerRevoke_Accumul
 	})
 }
 
-// --- Invalidation: stale approvals are voided when role holders change underneath ------
-//
-// The accumulation engine re-resolves roles against live registry state on every approval, so an
-// approval recorded by a party that is no longer the current role holder cannot satisfy the policy.
-// This is the invalidation guarantee without a separate expiry mechanism.
+// --- Invalidation: a change is superseded when the holders of its roles change ----------
 
-func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_InvalidationOnRoleChange() {
+func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_SupersededOnRoleChange() {
 	controllerRole := types.RegistryRole_REGISTRY_ROLE_CONTROLLER
 	rotatedController := genAddr()
 
@@ -523,25 +542,28 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_Invalid
 		{Role: controllerRole, Addresses: []string{s.currentController}},
 	})
 
-	// Current controller proposes; only their approval is recorded so far.
 	changeID, applied := s.proposeNewController(key, s.currentController)
 	s.Require().False(applied)
 
-	// The controller is rotated out from under the pending change (e.g. via a separate completed
-	// flow). The pending change still carries the now-stale currentController approval.
+	// The controller is replaced by a direct update while the change is pending.
 	s.Require().NoError(s.registryKeeper.RevokeRole(s.ctx, key, controllerRole, []string{s.currentController}))
 	s.Require().NoError(s.registryKeeper.GrantRole(s.ctx, key, controllerRole, []string{rotatedController}))
 
-	// The new controller approving is no longer enough: the stale approval no longer counts as the
-	// current controller, so the policy is not satisfied.
-	applied = s.approve(changeID, s.newController)
-	s.Require().False(applied, "stale current-controller approval is voided after the role holder changed")
-	s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
+	resp, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{Signer: s.newController, ChangeId: changeID})
+	s.Require().NoError(err)
+	s.Require().True(resp.Superseded)
+	s.Require().False(resp.Applied)
+	s.Require().Equal([]string{rotatedController}, s.roleAddresses(key, controllerRole))
+	pending, err := s.registryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	s.Require().NoError(err)
+	s.Require().Nil(pending, "the superseded change is removed")
 
-	// Once the live current controller approves, the policy is satisfied and the change applies.
-	applied = s.approve(changeID, rotatedController)
-	s.Require().True(applied, "the live current controller's approval re-satisfies the policy")
-	s.Require().Contains(s.roleAddresses(key, controllerRole), s.newController)
+	// The same change can be proposed again, and needs the approvals of the current parties.
+	newID, applied := s.proposeNewController(key, s.newController)
+	s.Require().Equal(changeID, newID)
+	s.Require().False(applied)
+	s.Require().True(s.approve(newID, rotatedController))
+	s.Require().Equal([]string{s.newController}, s.roleAddresses(key, controllerRole))
 }
 
 // --- Edge cases -----------------------------------------------------------------------
@@ -597,7 +619,7 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestPendingChange_EdgeCases(
 			}},
 		})
 		s.Require().Error(err)
-		s.Require().Contains(err.Error(), "not eligible")
+		s.Require().Contains(err.Error(), "not eligible to approve any affected role")
 		s.Require().Nil(resp)
 
 		// No pending change should have been persisted for this key.
@@ -690,9 +712,10 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestBatchRoleUpdate_AcrossRo
 	oldServicer := genAddr()
 	newServicer := genAddr()
 
+	// The NFT owner is also the controller, so it has existing authority over both roles.
 	key := s.mintNFT("acc-batch-roles")
 	s.setupRegistry(key, []types.RolesEntry{
-		{Role: controllerRole, Addresses: []string{s.currentController}},
+		{Role: controllerRole, Addresses: []string{s.nftOwner}},
 		{Role: servicerRole, Addresses: []string{oldServicer}},
 	})
 
@@ -703,19 +726,15 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestBatchRoleUpdate_AcrossRo
 		{Role: servicerRole, Addresses: []string{newServicer}},
 	}
 
-	changeID, applied := s.proposeBatch(key, s.currentController, batch)
-	s.Require().False(applied)
-
-	// Both controller approvals are present (no secured party set), but the servicer update still
-	// needs the NFT owner's approval, so the atomic batch must NOT apply.
-	applied = s.approve(changeID, s.newController)
-	s.Require().False(applied, "servicer update still requires the NFT owner's approval")
-	s.Require().Equal([]string{s.currentController}, s.roleAddresses(key, controllerRole))
+	// The NFT owner's approval satisfies the servicer (owner-fallback) gate, but the controller update
+	// still needs the new controller's approval, so the atomic batch must NOT apply.
+	changeID, applied := s.proposeBatch(key, s.nftOwner, batch)
+	s.Require().False(applied, "controller update still requires the new controller's approval")
+	s.Require().Equal([]string{s.nftOwner}, s.roleAddresses(key, controllerRole))
 	s.Require().Equal([]string{oldServicer}, s.roleAddresses(key, servicerRole))
 
-	// The NFT owner approves, satisfying the servicer (owner-fallback) gate. Now every gate is met
-	// and the whole batch applies atomically.
-	applied = s.approve(changeID, s.nftOwner)
+	// The new controller approves. Now every gate is met and the whole batch applies atomically.
+	applied = s.approve(changeID, s.newController)
 	s.Require().True(applied, "all gates satisfied: controller policy and servicer owner-fallback")
 	s.Require().Equal([]string{s.newController}, s.roleAddresses(key, controllerRole))
 	s.Require().Equal([]string{newServicer}, s.roleAddresses(key, servicerRole))

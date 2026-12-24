@@ -35,8 +35,9 @@ type Params struct {
 	// and finally roles without any policy fall back to legacy NFT-owner authorization.
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,1,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
 	// pending_change_expiry is how long a pending role change remains valid after it is proposed.
-	// Approvals received after the expiry are rejected and the change is cleaned up.
-	// Zero value (default) means pending changes never expire.
+	// Approvals received after the expiry are not recorded. An expired change is removed when someone
+	// approves it or proposes the same role updates again, or otherwise in BeginBlock.
+	// The default is 30 days. Zero means pending changes never expire.
 	PendingChangeExpiry time.Duration `protobuf:"bytes,2,opt,name=pending_change_expiry,json=pendingChangeExpiry,proto3,stdduration" json:"pending_change_expiry"`
 }
 

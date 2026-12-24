@@ -20,9 +20,9 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// ParamsAcceptanceTestSuite covers Phase C2: the registry module's governance-managed params.
-// The params hold the default role authorization policies, which form the middle tier of the
-// two-tier resolution (registry class policy -> module params default -> NFT-owner fallback).
+// ParamsAcceptanceTestSuite verifies the registry module's governance-managed params.
+// The params hold the default role authorization policies for classless entries, sitting between
+// registry class policies and the legacy NFT-owner fallback.
 type ParamsAcceptanceTestSuite struct {
 	suite.Suite
 

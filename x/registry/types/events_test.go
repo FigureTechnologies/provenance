@@ -53,11 +53,13 @@ func TestNewEventNFTRegistered(t *testing.T) {
 	exp := &EventNFTRegistered{
 		AssetClassId: "asset-clAss-id",
 		NftId:        "nFt-id",
+		Reason:       "onboarding",
+		Memo:         "tx-memo-1",
 	}
 
 	var act *EventNFTRegistered
 	testFunc := func() {
-		act = NewEventNFTRegistered(key)
+		act = NewEventNFTRegistered(key, "onboarding", "tx-memo-1")
 	}
 	require.NotPanics(t, testFunc, "NewEventNFTRegistered")
 	assert.Equal(t, exp, act, "NewEventNFTRegistered result")
@@ -403,11 +405,14 @@ func TestNewEventNFTUnregistered(t *testing.T) {
 	exp := &EventNFTUnregistered{
 		AssetClassId: "asset_class_id",
 		NftId:        "nft_id",
+		Signer:       "signer1",
+		Reason:       "cleanup",
+		Memo:         "tx-memo-2",
 	}
 
 	var act *EventNFTUnregistered
 	testFunc := func() {
-		act = NewEventNFTUnregistered(key)
+		act = NewEventNFTUnregistered(key, "signer1", "cleanup", "tx-memo-2")
 	}
 	require.NotPanics(t, testFunc, "NewEventNFTUnregistered")
 	assert.Equal(t, exp, act, "NewEventNFTUnregistered result")
@@ -419,11 +424,13 @@ func TestNewEventRegistryBulkUpdated(t *testing.T) {
 	exp := &EventRegistryBulkUpdated{
 		AssetClassId: "asset-CLASS-id",
 		NftId:        "NFT-id",
+		Reason:       "bulk-reason",
+		Memo:         "bulk-memo",
 	}
 
 	var act *EventRegistryBulkUpdated
 	testFunc := func() {
-		act = NewEventRegistryBulkUpdated(key)
+		act = NewEventRegistryBulkUpdated(key, "bulk-reason", "bulk-memo")
 	}
 	require.NotPanics(t, testFunc, "NewEventRegistryBulkUpdated")
 	assert.Equal(t, exp, act, "NewEventRegistryBulkUpdated result")
@@ -533,4 +540,30 @@ func TestGetChangeEvents_DifferentKeys(t *testing.T) {
 	oldReg := &RegistryEntry{Key: &RegistryKey{AssetClassId: "aclass", NftId: "nft1"}}
 	newReg := &RegistryEntry{Key: &RegistryKey{AssetClassId: "aclass", NftId: "nft2"}}
 	assert.Panics(t, func() { GetChangeEvents(oldReg, newReg) }, "GetChangeEvents with different keys")
+}
+
+func TestNewEventRoleUpdated(t *testing.T) {
+	key := &RegistryKey{AssetClassId: "asset-class-id", NftId: "nft-id"}
+	signers := []RoleSigner{NewNFTOwnerSigner("owner-addr")}
+	exp := &EventRoleUpdated{
+		NftId:             "nft-id",
+		AssetClassId:      "asset-class-id",
+		RegistryClassId:   "registry-class-id",
+		Role:              "SERVICER",
+		Addresses:         []string{"new-addr"},
+		PreviousAddresses: []string{"old-addr"},
+		Signers:           signers,
+		Proposer:          "proposer-addr",
+		Reason:            "servicer-recovery:TICKET-1",
+		Memo:              "settlement-tx-1",
+	}
+
+	var act *EventRoleUpdated
+	testFunc := func() {
+		act = NewEventRoleUpdated(key, "registry-class-id", RegistryRole_REGISTRY_ROLE_SERVICER,
+			[]string{"old-addr"}, []string{"new-addr"}, signers, "proposer-addr", "servicer-recovery:TICKET-1", "settlement-tx-1")
+	}
+	require.NotPanics(t, testFunc, "NewEventRoleUpdated")
+	assert.Equal(t, exp, act, "NewEventRoleUpdated result")
+	assertEverythingSet(t, act, "EventRoleUpdated")
 }

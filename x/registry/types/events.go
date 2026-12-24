@@ -5,10 +5,12 @@ import (
 )
 
 // NewEventNFTRegistered returns a new EventNFTRegistered.
-func NewEventNFTRegistered(key *RegistryKey) *EventNFTRegistered {
+func NewEventNFTRegistered(key *RegistryKey, reason, memo string) *EventNFTRegistered {
 	return &EventNFTRegistered{
 		NftId:        key.NftId,
 		AssetClassId: key.AssetClassId,
+		Reason:       reason,
+		Memo:         memo,
 	}
 }
 
@@ -33,18 +35,23 @@ func NewEventRoleRevoked(key *RegistryKey, role RegistryRole, addrs []string) *E
 }
 
 // NewEventNFTUnregistered returns a new EventNFTUnregistered.
-func NewEventNFTUnregistered(key *RegistryKey) *EventNFTUnregistered {
+func NewEventNFTUnregistered(key *RegistryKey, signer, reason, memo string) *EventNFTUnregistered {
 	return &EventNFTUnregistered{
 		NftId:        key.NftId,
 		AssetClassId: key.AssetClassId,
+		Signer:       signer,
+		Reason:       reason,
+		Memo:         memo,
 	}
 }
 
 // NewEventRegistryBulkUpdated returns a new EventRegistryBulkUpdated.
-func NewEventRegistryBulkUpdated(key *RegistryKey) *EventRegistryBulkUpdated {
+func NewEventRegistryBulkUpdated(key *RegistryKey, reason, memo string) *EventRegistryBulkUpdated {
 	return &EventRegistryBulkUpdated{
 		NftId:        key.NftId,
 		AssetClassId: key.AssetClassId,
+		Reason:       reason,
+		Memo:         memo,
 	}
 }
 
@@ -55,14 +62,18 @@ func NewEventRoleChangeProposed(change *PendingRoleChange) *EventRoleChangePropo
 		AssetClassId: change.Key.AssetClassId,
 		ChangeId:     change.Id,
 		Proposer:     change.Proposer,
+		Reason:       change.Reason,
+		Memo:         change.Memo,
 	}
 }
 
 // NewEventRoleChangeApproved returns a new EventRoleChangeApproved.
-func NewEventRoleChangeApproved(changeID, approver string) *EventRoleChangeApproved {
+func NewEventRoleChangeApproved(changeID, approver, reason, memo string) *EventRoleChangeApproved {
 	return &EventRoleChangeApproved{
 		ChangeId: changeID,
 		Approver: approver,
+		Reason:   reason,
+		Memo:     memo,
 	}
 }
 
@@ -72,42 +83,88 @@ func NewEventRoleChangeApplied(change *PendingRoleChange) *EventRoleChangeApplie
 		NftId:        change.Key.NftId,
 		AssetClassId: change.Key.AssetClassId,
 		ChangeId:     change.Id,
+		Reason:       change.Reason,
+		Memo:         change.Memo,
 	}
 }
 
 // NewEventRoleChangeCancelled returns a new EventRoleChangeCancelled.
-func NewEventRoleChangeCancelled(changeID, cancelledBy string) *EventRoleChangeCancelled {
+func NewEventRoleChangeCancelled(changeID, cancelledBy, reason, memo string) *EventRoleChangeCancelled {
 	return &EventRoleChangeCancelled{
 		ChangeId:    changeID,
 		CancelledBy: cancelledBy,
+		Reason:      reason,
+		Memo:        memo,
 	}
 }
 
+// NewEventRoleChangeExpired returns a new EventRoleChangeExpired.
+func NewEventRoleChangeExpired(changeID string) *EventRoleChangeExpired {
+	return &EventRoleChangeExpired{ChangeId: changeID}
+}
+
+// NewEventRoleChangeSuperseded returns a new EventRoleChangeSuperseded.
+func NewEventRoleChangeSuperseded(changeID string) *EventRoleChangeSuperseded {
+	return &EventRoleChangeSuperseded{ChangeId: changeID}
+}
+
 // NewEventRegistryClassCreated returns a new EventRegistryClassCreated.
-func NewEventRegistryClassCreated(class *RegistryClass) *EventRegistryClassCreated {
+func NewEventRegistryClassCreated(class *RegistryClass, reason, memo string) *EventRegistryClassCreated {
 	return &EventRegistryClassCreated{
 		RegistryClassId: class.RegistryClassId,
 		AssetClassId:    class.AssetClassId,
 		Maintainer:      class.Maintainer,
+		Reason:          reason,
+		Memo:            memo,
 	}
 }
 
 // NewEventRegistryClassUpdated returns a new EventRegistryClassUpdated.
-func NewEventRegistryClassUpdated(class *RegistryClass) *EventRegistryClassUpdated {
+func NewEventRegistryClassUpdated(class *RegistryClass, reason, memo string) *EventRegistryClassUpdated {
 	return &EventRegistryClassUpdated{
 		RegistryClassId: class.RegistryClassId,
 		Maintainer:      class.Maintainer,
+		Reason:          reason,
+		Memo:            memo,
+	}
+}
+
+// NewEventRegistryClassMaintainerUpdated returns a new EventRegistryClassMaintainerUpdated.
+func NewEventRegistryClassMaintainerUpdated(registryClassID, previousMaintainer, newMaintainer, reason, memo string) *EventRegistryClassMaintainerUpdated {
+	return &EventRegistryClassMaintainerUpdated{
+		RegistryClassId:    registryClassID,
+		PreviousMaintainer: previousMaintainer,
+		NewMaintainer:      newMaintainer,
+		Reason:             reason,
+		Memo:               memo,
+	}
+}
+
+// NewEventRegistryClassAssociated returns a new EventRegistryClassAssociated.
+func NewEventRegistryClassAssociated(key *RegistryKey, registryClassID, previousRegistryClassID, signer, reason, memo string) *EventRegistryClassAssociated {
+	return &EventRegistryClassAssociated{
+		NftId:                   key.NftId,
+		AssetClassId:            key.AssetClassId,
+		RegistryClassId:         registryClassID,
+		PreviousRegistryClassId: previousRegistryClassID,
+		Signer:                  signer,
+		Reason:                  reason,
+		Memo:                    memo,
 	}
 }
 
 // NewEventParamsUpdated returns a new EventParamsUpdated.
-func NewEventParamsUpdated() *EventParamsUpdated {
-	return &EventParamsUpdated{}
+func NewEventParamsUpdated(reason, memo string) *EventParamsUpdated {
+	return &EventParamsUpdated{
+		Reason: reason,
+		Memo:   memo,
+	}
 }
 
 // NewEventRoleUpdated returns a new EventRoleUpdated describing the full state transition for a
-// single role, including the addresses before and after and the signers that authorized it.
-func NewEventRoleUpdated(key *RegistryKey, registryClassID string, role RegistryRole, previousAddrs, currentAddrs []string, signers []RoleSigner) *EventRoleUpdated {
+// single role, including the addresses before and after, the signers that authorized it, the
+// address that proposed it, and any audit reason and cross-reference memo.
+func NewEventRoleUpdated(key *RegistryKey, registryClassID string, role RegistryRole, previousAddrs, currentAddrs []string, signers []RoleSigner, proposer, reason, memo string) *EventRoleUpdated {
 	return &EventRoleUpdated{
 		NftId:             key.NftId,
 		AssetClassId:      key.AssetClassId,
@@ -116,6 +173,9 @@ func NewEventRoleUpdated(key *RegistryKey, registryClassID string, role Registry
 		Addresses:         currentAddrs,
 		PreviousAddresses: previousAddrs,
 		Signers:           signers,
+		Proposer:          proposer,
+		Reason:            reason,
+		Memo:              memo,
 	}
 }
 

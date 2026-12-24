@@ -45,6 +45,10 @@ type MsgRegisterNFT struct {
 	// registry_class_id optionally associates the new registry entry with a registry class whose
 	// authorization rules govern subsequent role updates. If set, the referenced class must exist.
 	RegistryClassId string `protobuf:"bytes,4,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,6,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgRegisterNFT) Reset()         { *m = MsgRegisterNFT{} }
@@ -108,6 +112,20 @@ func (m *MsgRegisterNFT) GetRegistryClassId() string {
 	return ""
 }
 
+func (m *MsgRegisterNFT) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgRegisterNFT) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgRegisterNFTResponse defines the response for RegisterNFT.
 // This is an empty response indicating successful registration.
 type MsgRegisterNFTResponse struct {
@@ -162,6 +180,11 @@ type MsgGrantRole struct {
 	// addresses is the list of addresses to grant the role to.
 	// These addresses will be added to the specified role for the registry key.
 	Addresses []string `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,6,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgGrantRole) Reset()         { *m = MsgGrantRole{} }
@@ -225,6 +248,20 @@ func (m *MsgGrantRole) GetAddresses() []string {
 	return nil
 }
 
+func (m *MsgGrantRole) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgGrantRole) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgGrantRoleResponse defines the response for GrantRole.
 // This is an empty response indicating successful role grant.
 type MsgGrantRoleResponse struct {
@@ -279,6 +316,11 @@ type MsgRevokeRole struct {
 	// addresses is the list of addresses to revoke the role from.
 	// These addresses will be removed from the specified role for the registry key.
 	Addresses []string `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,6,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgRevokeRole) Reset()         { *m = MsgRevokeRole{} }
@@ -342,6 +384,20 @@ func (m *MsgRevokeRole) GetAddresses() []string {
 	return nil
 }
 
+func (m *MsgRevokeRole) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgRevokeRole) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgRevokeRoleResponse defines the response for RevokeRole.
 // This is an empty response indicating successful role revocation.
 type MsgRevokeRoleResponse struct {
@@ -384,11 +440,18 @@ var xxx_messageInfo_MsgRevokeRoleResponse proto.InternalMessageInfo
 // This message removes the entire registry entry for the specified key.
 type MsgUnregisterNFT struct {
 	// signer is the address that is authorized to unregister NFTs.
-	// This address must have the appropriate permissions to remove registry entries.
+	// If the entry has a registry class, the signer must be that class's maintainer. Otherwise, for a
+	// Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key is the registry key to remove.
 	// This identifies the specific registry entry to delete.
 	Key *RegistryKey `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when
+	// unregistering a class-governed entry (maintainer action); optional for classless entries.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUnregisterNFT) Reset()         { *m = MsgUnregisterNFT{} }
@@ -438,6 +501,20 @@ func (m *MsgUnregisterNFT) GetKey() *RegistryKey {
 	return nil
 }
 
+func (m *MsgUnregisterNFT) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUnregisterNFT) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgUnregisterNFTResponse defines the response for UnregisterNFT.
 // This is an empty response indicating successful unregistration.
 type MsgUnregisterNFTResponse struct {
@@ -485,6 +562,11 @@ type MsgRegistryBulkUpdate struct {
 	// entries is the list of bulk update entries to be processed.
 	// Each entry contains the registry entry to be updated.
 	Entries []RegistryEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// entry performs a maintainer-privileged operation; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgRegistryBulkUpdate) Reset()         { *m = MsgRegistryBulkUpdate{} }
@@ -532,6 +614,20 @@ func (m *MsgRegistryBulkUpdate) GetEntries() []RegistryEntry {
 		return m.Entries
 	}
 	return nil
+}
+
+func (m *MsgRegistryBulkUpdate) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgRegistryBulkUpdate) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
 }
 
 // MsgRegistryBulkUpdateResponse defines the response for RegistryBulkUpdate.
@@ -586,6 +682,11 @@ type MsgSetRoles struct {
 	// role_updates contains the desired state for each role to update.
 	// At least one entry is required. Roles not listed here are unchanged.
 	RoleUpdates []RoleUpdate `protobuf:"bytes,3,rep,name=role_updates,json=roleUpdates,proto3" json:"role_updates"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// role update is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgSetRoles) Reset()         { *m = MsgSetRoles{} }
@@ -642,6 +743,20 @@ func (m *MsgSetRoles) GetRoleUpdates() []RoleUpdate {
 	return nil
 }
 
+func (m *MsgSetRoles) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgSetRoles) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgSetRolesResponse defines the response for SetRoles.
 type MsgSetRolesResponse struct {
 }
@@ -692,6 +807,11 @@ type MsgProposeRoleChange struct {
 	// role_updates contains the desired state for each role to set when the change is applied.
 	// At least one entry is required. Roles not listed here are unchanged.
 	RoleUpdates []RoleUpdate `protobuf:"bytes,3,rep,name=role_updates,json=roleUpdates,proto3" json:"role_updates"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// change is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgProposeRoleChange) Reset()         { *m = MsgProposeRoleChange{} }
@@ -746,6 +866,20 @@ func (m *MsgProposeRoleChange) GetRoleUpdates() []RoleUpdate {
 		return m.RoleUpdates
 	}
 	return nil
+}
+
+func (m *MsgProposeRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgProposeRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
 }
 
 // MsgProposeRoleChangeResponse defines the response for ProposeRoleChange.
@@ -810,6 +944,11 @@ type MsgApproveRoleChange struct {
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// change_id is the identifier of the pending change to approve.
 	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// approval authorizes a change via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgApproveRoleChange) Reset()         { *m = MsgApproveRoleChange{} }
@@ -859,10 +998,30 @@ func (m *MsgApproveRoleChange) GetChangeId() string {
 	return ""
 }
 
+func (m *MsgApproveRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgApproveRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgApproveRoleChangeResponse defines the response for ApproveRoleChange.
 type MsgApproveRoleChangeResponse struct {
 	// applied is true if this approval satisfied the policy and the change was applied.
 	Applied bool `protobuf:"varint,1,opt,name=applied,proto3" json:"applied,omitempty"`
+	// expired is true if the pending change had expired. The approval was not recorded, and the
+	// expired change was removed from state.
+	Expired bool `protobuf:"varint,2,opt,name=expired,proto3" json:"expired,omitempty"`
+	// superseded is true if the holders of the pending change's roles were different than when it was
+	// opened. The approval was not recorded, and the change was removed from state.
+	Superseded bool `protobuf:"varint,3,opt,name=superseded,proto3" json:"superseded,omitempty"`
 }
 
 func (m *MsgApproveRoleChangeResponse) Reset()         { *m = MsgApproveRoleChangeResponse{} }
@@ -905,13 +1064,33 @@ func (m *MsgApproveRoleChangeResponse) GetApplied() bool {
 	return false
 }
 
+func (m *MsgApproveRoleChangeResponse) GetExpired() bool {
+	if m != nil {
+		return m.Expired
+	}
+	return false
+}
+
+func (m *MsgApproveRoleChangeResponse) GetSuperseded() bool {
+	if m != nil {
+		return m.Superseded
+	}
+	return false
+}
+
 // MsgCancelRoleChange cancels an open pending role change.
-// Only the original proposer may cancel.
+// The original proposer or the maintainer of the entry's registry class may cancel.
 type MsgCancelRoleChange struct {
-	// signer must be the original proposer of the pending change.
+	// signer must be the original proposer of the pending change, or the maintainer of the registry
+	// class associated with the change's registry entry.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// change_id is the identifier of the pending change to cancel.
 	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// registry class maintainer cancels another proposer's pending change; optional for self-cancel.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgCancelRoleChange) Reset()         { *m = MsgCancelRoleChange{} }
@@ -961,6 +1140,20 @@ func (m *MsgCancelRoleChange) GetChangeId() string {
 	return ""
 }
 
+func (m *MsgCancelRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgCancelRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgCancelRoleChangeResponse defines the response for CancelRoleChange.
 type MsgCancelRoleChangeResponse struct {
 }
@@ -1002,20 +1195,24 @@ var xxx_messageInfo_MsgCancelRoleChangeResponse proto.InternalMessageInfo
 // entry without modifying any roles. This is the upgrade path from legacy (no-class) registration
 // to class-governed authorization.
 //
-// Authorization priority:
-//  1. CONTROLLER: if the entry has a CONTROLLER role set, the signer must be one of those
-//     controllers.
-//  2. Scope data owner: if the NFT is a Provenance Metadata Scope, the signer must be one of
-//     the scope's data-owner parties.
-//  3. NFT owner: for all other NFTs with no controller set, the signer must own the NFT.
+// Authorization: if the entry already has a different registry class, the signer must be that
+// class's maintainer. Otherwise:
+//   - Scope: if the NFT is a Provenance Metadata Scope, the signer is the scope's value owner or any
+//     of its required (non-optional) data owners, whatever their party role.
+//   - NFT owner: for all other NFTs, the signer owns the NFT.
 type MsgAssociateRegistryClass struct {
 	// signer is the address authorizing this association.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
 	// key identifies the existing registry entry to update.
 	Key *RegistryKey `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
-	// registry_class_id is the ID of the registry class to associate. Pass an empty string to
-	// remove the current association and fall back to module-level authorization.
+	// registry_class_id is the ID of the registry class to associate. Must be non-empty; the
+	// referenced class must exist and its asset_class_id must match the entry's asset_class_id.
 	RegistryClassId string `protobuf:"bytes,3,opt,name=registry_class_id,json=registryClassId,proto3" json:"registryClassId,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when the
+	// maintainer replaces an entry's existing registry class; optional for initial association.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgAssociateRegistryClass) Reset()         { *m = MsgAssociateRegistryClass{} }
@@ -1072,6 +1269,20 @@ func (m *MsgAssociateRegistryClass) GetRegistryClassId() string {
 	return ""
 }
 
+func (m *MsgAssociateRegistryClass) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgAssociateRegistryClass) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgAssociateRegistryClassResponse defines the response for AssociateRegistryClass.
 type MsgAssociateRegistryClassResponse struct {
 }
@@ -1119,11 +1330,15 @@ type MsgCreateRegistryClass struct {
 	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
 	// asset_class_id is the Scope Specification ID or NFT Class ID this registry class governs.
 	AssetClassId string `protobuf:"bytes,3,opt,name=asset_class_id,json=assetClassId,proto3" json:"asset_class_id,omitempty"`
-	// maintainer is the address authorized to manage this registry class. It is permanent and
-	// cannot be changed after creation.
+	// maintainer is the address authorized to manage this registry class. It can only be changed with
+	// MsgUpdateRegistryClassMaintainer or MsgGovUpdateRegistryClassMaintainer.
 	Maintainer string `protobuf:"bytes,4,opt,name=maintainer,proto3" json:"maintainer,omitempty"`
 	// role_authorizations are the initial authorization rules for this asset class.
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,5,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,7,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgCreateRegistryClass) Reset()         { *m = MsgCreateRegistryClass{} }
@@ -1194,6 +1409,20 @@ func (m *MsgCreateRegistryClass) GetRoleAuthorizations() []RoleAuthorization {
 	return nil
 }
 
+func (m *MsgCreateRegistryClass) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgCreateRegistryClass) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgCreateRegistryClassResponse defines the response for CreateRegistryClass.
 type MsgCreateRegistryClassResponse struct {
 }
@@ -1240,6 +1469,10 @@ type MsgUpdateRegistryClassRoleAuthorization struct {
 	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
 	// role_authorizations are the updated authorization rules (replaces existing rules).
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,3,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
+	// reason is a required non-blank audit reason (plain reference or hash/checksum) for the policy update.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUpdateRegistryClassRoleAuthorization) Reset() {
@@ -1298,6 +1531,20 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) GetRoleAuthorizations() []Role
 	return nil
 }
 
+func (m *MsgUpdateRegistryClassRoleAuthorization) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassRoleAuthorization) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgUpdateRegistryClassRoleAuthorizationResponse defines the response for
 // UpdateRegistryClassRoleAuthorization.
 type MsgUpdateRegistryClassRoleAuthorizationResponse struct {
@@ -1340,19 +1587,271 @@ func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgUpdateRegistryClassRoleAuthorizationResponse proto.InternalMessageInfo
 
+// MsgUpdateRegistryClassMaintainer transfers a registry class to a new maintainer.
+type MsgUpdateRegistryClassMaintainer struct {
+	// signer must be the current maintainer address.
+	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	// registry_class_id identifies the registry class to update.
+	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
+	// new_maintainer is the address that becomes the maintainer. It must differ from the current
+	// maintainer.
+	NewMaintainer string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+	// reason is a required non-blank audit reason (plain reference or hash/checksum) for rotating the maintainer.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) Reset()         { *m = MsgUpdateRegistryClassMaintainer{} }
+func (m *MsgUpdateRegistryClassMaintainer) String() string { return proto.CompactTextString(m) }
+func (*MsgUpdateRegistryClassMaintainer) ProtoMessage()    {}
+func (*MsgUpdateRegistryClassMaintainer) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{24}
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgUpdateRegistryClassMaintainer.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainer.Merge(m, src)
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgUpdateRegistryClassMaintainer) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainer.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgUpdateRegistryClassMaintainer proto.InternalMessageInfo
+
+func (m *MsgUpdateRegistryClassMaintainer) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetRegistryClassId() string {
+	if m != nil {
+		return m.RegistryClassId
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetNewMaintainer() string {
+	if m != nil {
+		return m.NewMaintainer
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
+// MsgUpdateRegistryClassMaintainerResponse defines the response for UpdateRegistryClassMaintainer.
+type MsgUpdateRegistryClassMaintainerResponse struct {
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) Reset() {
+	*m = MsgUpdateRegistryClassMaintainerResponse{}
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgUpdateRegistryClassMaintainerResponse) ProtoMessage()    {}
+func (*MsgUpdateRegistryClassMaintainerResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{25}
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse.Merge(m, src)
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgUpdateRegistryClassMaintainerResponse proto.InternalMessageInfo
+
+// MsgGovUpdateRegistryClassMaintainer is a governance proposal message that transfers a registry
+// class to a new maintainer without the current maintainer's signature.
+type MsgGovUpdateRegistryClassMaintainer struct {
+	// authority should be the governance module account address.
+	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
+	// registry_class_id identifies the registry class to update.
+	RegistryClassId string `protobuf:"bytes,2,opt,name=registry_class_id,json=registryClassId,proto3" json:"registry_class_id,omitempty"`
+	// new_maintainer is the address that becomes the maintainer. It must differ from the current
+	// maintainer.
+	NewMaintainer string `protobuf:"bytes,3,opt,name=new_maintainer,json=newMaintainer,proto3" json:"new_maintainer,omitempty"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,5,opt,name=memo,proto3" json:"memo,omitempty"`
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) Reset()         { *m = MsgGovUpdateRegistryClassMaintainer{} }
+func (m *MsgGovUpdateRegistryClassMaintainer) String() string { return proto.CompactTextString(m) }
+func (*MsgGovUpdateRegistryClassMaintainer) ProtoMessage()    {}
+func (*MsgGovUpdateRegistryClassMaintainer) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{26}
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer.Merge(m, src)
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgGovUpdateRegistryClassMaintainer proto.InternalMessageInfo
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetAuthority() string {
+	if m != nil {
+		return m.Authority
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetRegistryClassId() string {
+	if m != nil {
+		return m.RegistryClassId
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetNewMaintainer() string {
+	if m != nil {
+		return m.NewMaintainer
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
+// MsgGovUpdateRegistryClassMaintainerResponse defines the response for
+// GovUpdateRegistryClassMaintainer.
+type MsgGovUpdateRegistryClassMaintainerResponse struct {
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Reset() {
+	*m = MsgGovUpdateRegistryClassMaintainerResponse{}
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) String() string {
+	return proto.CompactTextString(m)
+}
+func (*MsgGovUpdateRegistryClassMaintainerResponse) ProtoMessage() {}
+func (*MsgGovUpdateRegistryClassMaintainerResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{27}
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse.Merge(m, src)
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgGovUpdateRegistryClassMaintainerResponse proto.InternalMessageInfo
+
 // MsgUpdateParams is a request to update the registry module's params.
 type MsgUpdateParams struct {
 	// authority should be the governance module account address.
 	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
 	// params are the new registry module params to set.
 	Params Params `protobuf:"bytes,2,opt,name=params,proto3" json:"params"`
+	// reason is an optional audit reason (plain reference or hash/checksum) recorded on emitted events.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
 }
 
 func (m *MsgUpdateParams) Reset()         { *m = MsgUpdateParams{} }
 func (m *MsgUpdateParams) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParams) ProtoMessage()    {}
 func (*MsgUpdateParams) Descriptor() ([]byte, []int) {
-	return fileDescriptor_afab3f18b6d8353c, []int{24}
+	return fileDescriptor_afab3f18b6d8353c, []int{28}
 }
 func (m *MsgUpdateParams) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -1395,6 +1894,20 @@ func (m *MsgUpdateParams) GetParams() Params {
 	return Params{}
 }
 
+func (m *MsgUpdateParams) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgUpdateParams) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
 // MsgUpdateParamsResponse defines the response for UpdateParams.
 type MsgUpdateParamsResponse struct {
 }
@@ -1403,7 +1916,7 @@ func (m *MsgUpdateParamsResponse) Reset()         { *m = MsgUpdateParamsResponse
 func (m *MsgUpdateParamsResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParamsResponse) ProtoMessage()    {}
 func (*MsgUpdateParamsResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_afab3f18b6d8353c, []int{25}
+	return fileDescriptor_afab3f18b6d8353c, []int{29}
 }
 func (m *MsgUpdateParamsResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -1432,6 +1945,553 @@ func (m *MsgUpdateParamsResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgUpdateParamsResponse proto.InternalMessageInfo
 
+// BatchRoleUpdateItem pairs a registry entry key with the desired-state role updates for that entry.
+type BatchRoleUpdateItem struct {
+	// key identifies the registry entry to update.
+	Key *RegistryKey `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// role_updates contains the desired state for each role to update on this entry.
+	RoleUpdates []RoleUpdate `protobuf:"bytes,2,rep,name=role_updates,json=roleUpdates,proto3" json:"role_updates"`
+}
+
+func (m *BatchRoleUpdateItem) Reset()         { *m = BatchRoleUpdateItem{} }
+func (m *BatchRoleUpdateItem) String() string { return proto.CompactTextString(m) }
+func (*BatchRoleUpdateItem) ProtoMessage()    {}
+func (*BatchRoleUpdateItem) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{30}
+}
+func (m *BatchRoleUpdateItem) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *BatchRoleUpdateItem) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_BatchRoleUpdateItem.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *BatchRoleUpdateItem) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_BatchRoleUpdateItem.Merge(m, src)
+}
+func (m *BatchRoleUpdateItem) XXX_Size() int {
+	return m.Size()
+}
+func (m *BatchRoleUpdateItem) XXX_DiscardUnknown() {
+	xxx_messageInfo_BatchRoleUpdateItem.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_BatchRoleUpdateItem proto.InternalMessageInfo
+
+func (m *BatchRoleUpdateItem) GetKey() *RegistryKey {
+	if m != nil {
+		return m.Key
+	}
+	return nil
+}
+
+func (m *BatchRoleUpdateItem) GetRoleUpdates() []RoleUpdate {
+	if m != nil {
+		return m.RoleUpdates
+	}
+	return nil
+}
+
+// MsgBatchSetRoles atomically sets roles across multiple registry entries in a single message.
+// All items succeed or the entire message fails.
+type MsgBatchSetRoles struct {
+	// signer is the address authorizing every role update in the batch.
+	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	// items lists the registry entries and desired role updates to apply.
+	Items []BatchRoleUpdateItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// item is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
+}
+
+func (m *MsgBatchSetRoles) Reset()         { *m = MsgBatchSetRoles{} }
+func (m *MsgBatchSetRoles) String() string { return proto.CompactTextString(m) }
+func (*MsgBatchSetRoles) ProtoMessage()    {}
+func (*MsgBatchSetRoles) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{31}
+}
+func (m *MsgBatchSetRoles) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBatchSetRoles) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBatchSetRoles.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBatchSetRoles) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBatchSetRoles.Merge(m, src)
+}
+func (m *MsgBatchSetRoles) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBatchSetRoles) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBatchSetRoles.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBatchSetRoles proto.InternalMessageInfo
+
+func (m *MsgBatchSetRoles) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgBatchSetRoles) GetItems() []BatchRoleUpdateItem {
+	if m != nil {
+		return m.Items
+	}
+	return nil
+}
+
+func (m *MsgBatchSetRoles) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgBatchSetRoles) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
+// MsgBatchSetRolesResponse defines the response for BatchSetRoles.
+type MsgBatchSetRolesResponse struct {
+}
+
+func (m *MsgBatchSetRolesResponse) Reset()         { *m = MsgBatchSetRolesResponse{} }
+func (m *MsgBatchSetRolesResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgBatchSetRolesResponse) ProtoMessage()    {}
+func (*MsgBatchSetRolesResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{32}
+}
+func (m *MsgBatchSetRolesResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBatchSetRolesResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBatchSetRolesResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBatchSetRolesResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBatchSetRolesResponse.Merge(m, src)
+}
+func (m *MsgBatchSetRolesResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBatchSetRolesResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBatchSetRolesResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBatchSetRolesResponse proto.InternalMessageInfo
+
+// MsgBatchProposeRoleChange atomically opens (or co-approves) pending role changes across multiple
+// registry entries in a single message. All items succeed or the entire message fails.
+type MsgBatchProposeRoleChange struct {
+	// signer is the address proposing every change in the batch.
+	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	// items lists the registry entries and desired role updates to propose.
+	Items []BatchRoleUpdateItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// item is authorized via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo (e.g. settlement transaction reference) recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
+}
+
+func (m *MsgBatchProposeRoleChange) Reset()         { *m = MsgBatchProposeRoleChange{} }
+func (m *MsgBatchProposeRoleChange) String() string { return proto.CompactTextString(m) }
+func (*MsgBatchProposeRoleChange) ProtoMessage()    {}
+func (*MsgBatchProposeRoleChange) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{33}
+}
+func (m *MsgBatchProposeRoleChange) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBatchProposeRoleChange) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBatchProposeRoleChange.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBatchProposeRoleChange) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBatchProposeRoleChange.Merge(m, src)
+}
+func (m *MsgBatchProposeRoleChange) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBatchProposeRoleChange) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBatchProposeRoleChange.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBatchProposeRoleChange proto.InternalMessageInfo
+
+func (m *MsgBatchProposeRoleChange) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgBatchProposeRoleChange) GetItems() []BatchRoleUpdateItem {
+	if m != nil {
+		return m.Items
+	}
+	return nil
+}
+
+func (m *MsgBatchProposeRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgBatchProposeRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
+// BatchProposeRoleChangeResult reports the outcome for a single item in MsgBatchProposeRoleChange.
+type BatchProposeRoleChangeResult struct {
+	// key identifies the registry entry for this result.
+	Key *RegistryKey `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// change_id is the deterministic identifier of the pending change.
+	ChangeId string `protobuf:"bytes,2,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	// applied is true if the proposal alone satisfied the policy and the change was applied.
+	Applied bool `protobuf:"varint,3,opt,name=applied,proto3" json:"applied,omitempty"`
+}
+
+func (m *BatchProposeRoleChangeResult) Reset()         { *m = BatchProposeRoleChangeResult{} }
+func (m *BatchProposeRoleChangeResult) String() string { return proto.CompactTextString(m) }
+func (*BatchProposeRoleChangeResult) ProtoMessage()    {}
+func (*BatchProposeRoleChangeResult) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{34}
+}
+func (m *BatchProposeRoleChangeResult) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *BatchProposeRoleChangeResult) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_BatchProposeRoleChangeResult.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *BatchProposeRoleChangeResult) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_BatchProposeRoleChangeResult.Merge(m, src)
+}
+func (m *BatchProposeRoleChangeResult) XXX_Size() int {
+	return m.Size()
+}
+func (m *BatchProposeRoleChangeResult) XXX_DiscardUnknown() {
+	xxx_messageInfo_BatchProposeRoleChangeResult.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_BatchProposeRoleChangeResult proto.InternalMessageInfo
+
+func (m *BatchProposeRoleChangeResult) GetKey() *RegistryKey {
+	if m != nil {
+		return m.Key
+	}
+	return nil
+}
+
+func (m *BatchProposeRoleChangeResult) GetChangeId() string {
+	if m != nil {
+		return m.ChangeId
+	}
+	return ""
+}
+
+func (m *BatchProposeRoleChangeResult) GetApplied() bool {
+	if m != nil {
+		return m.Applied
+	}
+	return false
+}
+
+// MsgBatchProposeRoleChangeResponse defines the response for BatchProposeRoleChange.
+type MsgBatchProposeRoleChangeResponse struct {
+	// results contains one entry per input item, in the same order.
+	Results []BatchProposeRoleChangeResult `protobuf:"bytes,1,rep,name=results,proto3" json:"results"`
+}
+
+func (m *MsgBatchProposeRoleChangeResponse) Reset()         { *m = MsgBatchProposeRoleChangeResponse{} }
+func (m *MsgBatchProposeRoleChangeResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgBatchProposeRoleChangeResponse) ProtoMessage()    {}
+func (*MsgBatchProposeRoleChangeResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{35}
+}
+func (m *MsgBatchProposeRoleChangeResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBatchProposeRoleChangeResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBatchProposeRoleChangeResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBatchProposeRoleChangeResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBatchProposeRoleChangeResponse.Merge(m, src)
+}
+func (m *MsgBatchProposeRoleChangeResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBatchProposeRoleChangeResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBatchProposeRoleChangeResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBatchProposeRoleChangeResponse proto.InternalMessageInfo
+
+func (m *MsgBatchProposeRoleChangeResponse) GetResults() []BatchProposeRoleChangeResult {
+	if m != nil {
+		return m.Results
+	}
+	return nil
+}
+
+// MsgBatchApproveRoleChange atomically records single-signer approvals across multiple pending
+// role changes in a single message. All items succeed or the entire message fails.
+type MsgBatchApproveRoleChange struct {
+	// signer is the approving party for every pending change in the batch.
+	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	// change_ids lists the identifiers of the pending changes to approve.
+	ChangeIds []string `protobuf:"bytes,2,rep,name=change_ids,json=changeIds,proto3" json:"change_ids,omitempty"`
+	// reason is an audit reason (plain reference or hash/checksum). Required non-blank when any
+	// approval authorizes a change via REGISTRY_CLASS_ROLE_MAINTAINER; optional otherwise.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// memo is an optional cross-reference memo recorded on emitted events.
+	Memo string `protobuf:"bytes,4,opt,name=memo,proto3" json:"memo,omitempty"`
+}
+
+func (m *MsgBatchApproveRoleChange) Reset()         { *m = MsgBatchApproveRoleChange{} }
+func (m *MsgBatchApproveRoleChange) String() string { return proto.CompactTextString(m) }
+func (*MsgBatchApproveRoleChange) ProtoMessage()    {}
+func (*MsgBatchApproveRoleChange) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{36}
+}
+func (m *MsgBatchApproveRoleChange) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBatchApproveRoleChange) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBatchApproveRoleChange.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBatchApproveRoleChange) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBatchApproveRoleChange.Merge(m, src)
+}
+func (m *MsgBatchApproveRoleChange) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBatchApproveRoleChange) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBatchApproveRoleChange.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBatchApproveRoleChange proto.InternalMessageInfo
+
+func (m *MsgBatchApproveRoleChange) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgBatchApproveRoleChange) GetChangeIds() []string {
+	if m != nil {
+		return m.ChangeIds
+	}
+	return nil
+}
+
+func (m *MsgBatchApproveRoleChange) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+func (m *MsgBatchApproveRoleChange) GetMemo() string {
+	if m != nil {
+		return m.Memo
+	}
+	return ""
+}
+
+// BatchApproveRoleChangeResult reports the outcome for a single change id in MsgBatchApproveRoleChange.
+type BatchApproveRoleChangeResult struct {
+	// change_id is the identifier of the pending change.
+	ChangeId string `protobuf:"bytes,1,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	// applied is true if this approval satisfied the policy and the change was applied.
+	Applied bool `protobuf:"varint,2,opt,name=applied,proto3" json:"applied,omitempty"`
+	// expired is true if the pending change had expired and was removed without applying.
+	Expired bool `protobuf:"varint,3,opt,name=expired,proto3" json:"expired,omitempty"`
+	// superseded is true if the holders of the pending change's roles were different than when it was
+	// opened, so it was removed without applying.
+	Superseded bool `protobuf:"varint,4,opt,name=superseded,proto3" json:"superseded,omitempty"`
+}
+
+func (m *BatchApproveRoleChangeResult) Reset()         { *m = BatchApproveRoleChangeResult{} }
+func (m *BatchApproveRoleChangeResult) String() string { return proto.CompactTextString(m) }
+func (*BatchApproveRoleChangeResult) ProtoMessage()    {}
+func (*BatchApproveRoleChangeResult) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{37}
+}
+func (m *BatchApproveRoleChangeResult) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *BatchApproveRoleChangeResult) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_BatchApproveRoleChangeResult.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *BatchApproveRoleChangeResult) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_BatchApproveRoleChangeResult.Merge(m, src)
+}
+func (m *BatchApproveRoleChangeResult) XXX_Size() int {
+	return m.Size()
+}
+func (m *BatchApproveRoleChangeResult) XXX_DiscardUnknown() {
+	xxx_messageInfo_BatchApproveRoleChangeResult.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_BatchApproveRoleChangeResult proto.InternalMessageInfo
+
+func (m *BatchApproveRoleChangeResult) GetChangeId() string {
+	if m != nil {
+		return m.ChangeId
+	}
+	return ""
+}
+
+func (m *BatchApproveRoleChangeResult) GetApplied() bool {
+	if m != nil {
+		return m.Applied
+	}
+	return false
+}
+
+func (m *BatchApproveRoleChangeResult) GetExpired() bool {
+	if m != nil {
+		return m.Expired
+	}
+	return false
+}
+
+func (m *BatchApproveRoleChangeResult) GetSuperseded() bool {
+	if m != nil {
+		return m.Superseded
+	}
+	return false
+}
+
+// MsgBatchApproveRoleChangeResponse defines the response for BatchApproveRoleChange.
+type MsgBatchApproveRoleChangeResponse struct {
+	// results contains one entry per input change_id, in the same order.
+	Results []BatchApproveRoleChangeResult `protobuf:"bytes,1,rep,name=results,proto3" json:"results"`
+}
+
+func (m *MsgBatchApproveRoleChangeResponse) Reset()         { *m = MsgBatchApproveRoleChangeResponse{} }
+func (m *MsgBatchApproveRoleChangeResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgBatchApproveRoleChangeResponse) ProtoMessage()    {}
+func (*MsgBatchApproveRoleChangeResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_afab3f18b6d8353c, []int{38}
+}
+func (m *MsgBatchApproveRoleChangeResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBatchApproveRoleChangeResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBatchApproveRoleChangeResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBatchApproveRoleChangeResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBatchApproveRoleChangeResponse.Merge(m, src)
+}
+func (m *MsgBatchApproveRoleChangeResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBatchApproveRoleChangeResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBatchApproveRoleChangeResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBatchApproveRoleChangeResponse proto.InternalMessageInfo
+
+func (m *MsgBatchApproveRoleChangeResponse) GetResults() []BatchApproveRoleChangeResult {
+	if m != nil {
+		return m.Results
+	}
+	return nil
+}
+
 func init() {
 	proto.RegisterType((*MsgRegisterNFT)(nil), "provenance.registry.v1.MsgRegisterNFT")
 	proto.RegisterType((*MsgRegisterNFTResponse)(nil), "provenance.registry.v1.MsgRegisterNFTResponse")
@@ -1457,85 +2517,124 @@ func init() {
 	proto.RegisterType((*MsgCreateRegistryClassResponse)(nil), "provenance.registry.v1.MsgCreateRegistryClassResponse")
 	proto.RegisterType((*MsgUpdateRegistryClassRoleAuthorization)(nil), "provenance.registry.v1.MsgUpdateRegistryClassRoleAuthorization")
 	proto.RegisterType((*MsgUpdateRegistryClassRoleAuthorizationResponse)(nil), "provenance.registry.v1.MsgUpdateRegistryClassRoleAuthorizationResponse")
+	proto.RegisterType((*MsgUpdateRegistryClassMaintainer)(nil), "provenance.registry.v1.MsgUpdateRegistryClassMaintainer")
+	proto.RegisterType((*MsgUpdateRegistryClassMaintainerResponse)(nil), "provenance.registry.v1.MsgUpdateRegistryClassMaintainerResponse")
+	proto.RegisterType((*MsgGovUpdateRegistryClassMaintainer)(nil), "provenance.registry.v1.MsgGovUpdateRegistryClassMaintainer")
+	proto.RegisterType((*MsgGovUpdateRegistryClassMaintainerResponse)(nil), "provenance.registry.v1.MsgGovUpdateRegistryClassMaintainerResponse")
 	proto.RegisterType((*MsgUpdateParams)(nil), "provenance.registry.v1.MsgUpdateParams")
 	proto.RegisterType((*MsgUpdateParamsResponse)(nil), "provenance.registry.v1.MsgUpdateParamsResponse")
+	proto.RegisterType((*BatchRoleUpdateItem)(nil), "provenance.registry.v1.BatchRoleUpdateItem")
+	proto.RegisterType((*MsgBatchSetRoles)(nil), "provenance.registry.v1.MsgBatchSetRoles")
+	proto.RegisterType((*MsgBatchSetRolesResponse)(nil), "provenance.registry.v1.MsgBatchSetRolesResponse")
+	proto.RegisterType((*MsgBatchProposeRoleChange)(nil), "provenance.registry.v1.MsgBatchProposeRoleChange")
+	proto.RegisterType((*BatchProposeRoleChangeResult)(nil), "provenance.registry.v1.BatchProposeRoleChangeResult")
+	proto.RegisterType((*MsgBatchProposeRoleChangeResponse)(nil), "provenance.registry.v1.MsgBatchProposeRoleChangeResponse")
+	proto.RegisterType((*MsgBatchApproveRoleChange)(nil), "provenance.registry.v1.MsgBatchApproveRoleChange")
+	proto.RegisterType((*BatchApproveRoleChangeResult)(nil), "provenance.registry.v1.BatchApproveRoleChangeResult")
+	proto.RegisterType((*MsgBatchApproveRoleChangeResponse)(nil), "provenance.registry.v1.MsgBatchApproveRoleChangeResponse")
 }
 
 func init() { proto.RegisterFile("provenance/registry/v1/tx.proto", fileDescriptor_afab3f18b6d8353c) }
 
 var fileDescriptor_afab3f18b6d8353c = []byte{
-	// 1132 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xe4, 0x58, 0x4f, 0x6f, 0xe3, 0xc4,
-	0x1b, 0xee, 0x34, 0x6d, 0xb7, 0x7d, 0xd3, 0xed, 0xee, 0xba, 0xdd, 0xd6, 0xf1, 0xfe, 0x9a, 0xe6,
-	0x97, 0xb6, 0x6c, 0x28, 0xdb, 0x64, 0xdb, 0xfd, 0xa3, 0xb2, 0x42, 0xa0, 0xb6, 0x5a, 0x56, 0xd5,
-	0x2a, 0xa8, 0xf2, 0xd2, 0x0b, 0x42, 0x0a, 0x6e, 0x32, 0x72, 0xad, 0x24, 0xb6, 0x99, 0x71, 0xcb,
-	0x66, 0x25, 0x24, 0xc4, 0x01, 0x71, 0xe0, 0x00, 0x27, 0x4e, 0x7c, 0x87, 0x1e, 0xf8, 0x0a, 0x48,
-	0x7b, 0xac, 0x38, 0x81, 0x84, 0x56, 0xa8, 0x3d, 0xac, 0xc4, 0x07, 0x80, 0x2b, 0xf2, 0xd8, 0x9e,
-	0xd8, 0x8e, 0xed, 0x38, 0x94, 0x2d, 0x12, 0xdc, 0x62, 0xcf, 0xf3, 0xce, 0xfb, 0x3c, 0xcf, 0xcc,
-	0x3b, 0xf3, 0xc6, 0xb0, 0x60, 0x12, 0xe3, 0x08, 0xeb, 0x8a, 0x5e, 0xc7, 0x15, 0x82, 0x55, 0x8d,
-	0x5a, 0xa4, 0x53, 0x39, 0x5a, 0xab, 0x58, 0x4f, 0xcb, 0x26, 0x31, 0x2c, 0x43, 0x98, 0xed, 0x02,
-	0xca, 0x1e, 0xa0, 0x7c, 0xb4, 0x26, 0xcd, 0xa8, 0x86, 0x6a, 0x30, 0x48, 0xc5, 0xfe, 0xe5, 0xa0,
-	0xa5, 0x5c, 0xdd, 0xa0, 0x6d, 0x83, 0xd6, 0x9c, 0x01, 0xe7, 0xc1, 0x1d, 0x9a, 0x73, 0x9e, 0x2a,
-	0x6d, 0xaa, 0xda, 0x09, 0xda, 0x54, 0x75, 0x07, 0x96, 0x63, 0x28, 0xf0, 0x6c, 0x0e, 0x6c, 0x25,
-	0x06, 0xa6, 0x1c, 0x5a, 0x07, 0x06, 0xd1, 0x9e, 0x29, 0x96, 0x66, 0xe8, 0x2e, 0x76, 0x31, 0x06,
-	0x6b, 0x2a, 0x44, 0x69, 0xbb, 0x84, 0x8a, 0xdf, 0x0c, 0xc3, 0x54, 0x95, 0xaa, 0x32, 0x1b, 0xc7,
-	0xe4, 0xbd, 0x77, 0xdf, 0x17, 0x6e, 0xc3, 0x18, 0xd5, 0x54, 0x1d, 0x13, 0x11, 0x15, 0x50, 0x69,
-	0x62, 0x4b, 0xfc, 0xf1, 0xfb, 0xd5, 0x19, 0x57, 0xc5, 0x66, 0xa3, 0x41, 0x30, 0xa5, 0x4f, 0x2c,
-	0xa2, 0xe9, 0xaa, 0xec, 0xe2, 0x84, 0x7b, 0x90, 0x69, 0xe2, 0x8e, 0x38, 0x5c, 0x40, 0xa5, 0xec,
-	0xfa, 0x62, 0x39, 0xda, 0xac, 0xb2, 0xec, 0xfe, 0x7e, 0x8c, 0x3b, 0xb2, 0x8d, 0x17, 0xde, 0x86,
-	0x51, 0x62, 0xb4, 0x30, 0x15, 0x33, 0x85, 0x4c, 0x29, 0xbb, 0x5e, 0x8c, 0x0d, 0xb4, 0x41, 0x0f,
-	0x75, 0x8b, 0x74, 0xb6, 0x46, 0x9e, 0xbf, 0x58, 0x18, 0x92, 0x9d, 0x30, 0x61, 0x07, 0xae, 0x79,
-	0xb0, 0x5a, 0xbd, 0xa5, 0x50, 0x5a, 0xd3, 0x1a, 0xe2, 0x08, 0xe3, 0x3c, 0xff, 0xdb, 0x8b, 0x85,
-	0x9c, 0x37, 0xb8, 0x6d, 0x8f, 0xed, 0x34, 0x6e, 0x19, 0x6d, 0xcd, 0xc2, 0x6d, 0xd3, 0xea, 0xc8,
-	0x57, 0x42, 0x43, 0x0f, 0xb2, 0x9f, 0xbf, 0x3c, 0x5e, 0x71, 0xe5, 0x14, 0x45, 0x98, 0x0d, 0x5a,
-	0x22, 0x63, 0x6a, 0x1a, 0x3a, 0xc5, 0xc5, 0xdf, 0x11, 0x4c, 0x56, 0xa9, 0xfa, 0x88, 0x28, 0xba,
-	0x65, 0xb3, 0xba, 0x38, 0xaf, 0x36, 0x60, 0xc4, 0x16, 0x2d, 0x66, 0x0a, 0xa8, 0x34, 0xb5, 0xbe,
-	0xd4, 0x2f, 0xce, 0x26, 0x27, 0xb3, 0x08, 0xe1, 0x3e, 0x4c, 0x28, 0x0e, 0x13, 0x4c, 0xc5, 0x91,
-	0x42, 0x26, 0x91, 0x65, 0x17, 0x1a, 0xb4, 0x64, 0x16, 0x66, 0xfc, 0xba, 0xb9, 0x21, 0x7f, 0x20,
-	0xb8, 0xcc, 0xbc, 0x3a, 0x32, 0x9a, 0xf8, 0x3f, 0xe5, 0xc8, 0x1c, 0x5c, 0x0f, 0x08, 0xe7, 0x96,
-	0x7c, 0x89, 0xe0, 0x6a, 0x95, 0xaa, 0x7b, 0x3a, 0xf9, 0x07, 0x6a, 0x2a, 0xc8, 0x51, 0x02, 0x31,
-	0xcc, 0x84, 0xd3, 0xfc, 0x0e, 0xb9, 0x02, 0x9c, 0x09, 0xb6, 0x0e, 0x5b, 0xcd, 0x3d, 0xb3, 0xa1,
-	0x58, 0x7f, 0x65, 0x05, 0x1f, 0xc2, 0x25, 0xac, 0x5b, 0x44, 0xc3, 0x54, 0x1c, 0x66, 0xa5, 0xbc,
-	0xdc, 0x8f, 0xaf, 0xbf, 0x9a, 0xbd, 0xd8, 0x20, 0xf7, 0x05, 0x98, 0x8f, 0xa4, 0xc7, 0x05, 0x9c,
-	0x20, 0xc8, 0x56, 0xa9, 0xfa, 0x04, 0xb3, 0x1d, 0x49, 0x2f, 0x6e, 0xe3, 0x3d, 0x86, 0x49, 0x7b,
-	0x1b, 0xd5, 0x0e, 0x19, 0x9f, 0x54, 0xa7, 0x97, 0x43, 0xdd, 0xd5, 0x9b, 0x25, 0xfc, 0x4d, 0x48,
-	0xf3, 0x75, 0x98, 0xf6, 0x29, 0xe2, 0x4a, 0x7f, 0x46, 0xac, 0xfa, 0x76, 0x89, 0x61, 0x1a, 0x94,
-	0x6d, 0xb6, 0xed, 0x03, 0x45, 0x57, 0xf1, 0xbf, 0x41, 0xf2, 0x1e, 0xfc, 0x2f, 0x4a, 0x9a, 0xa7,
-	0x5d, 0xb8, 0x01, 0x13, 0x75, 0xf6, 0xc6, 0x3e, 0xdb, 0x99, 0x4a, 0x79, 0xdc, 0x79, 0xb1, 0xd3,
-	0x10, 0x44, 0xb8, 0xa4, 0x98, 0x66, 0x4b, 0xc3, 0x0d, 0xa6, 0x68, 0x5c, 0xf6, 0x1e, 0x8b, 0x84,
-	0x39, 0xb6, 0x69, 0x32, 0x82, 0xe7, 0x72, 0x2c, 0x40, 0x60, 0x38, 0x48, 0x20, 0x28, 0x65, 0x83,
-	0x49, 0xe9, 0xc9, 0xc9, 0xa5, 0xf8, 0xd8, 0xa2, 0x20, 0xdb, 0x8f, 0xd9, 0xba, 0x6f, 0xdb, 0x3e,
-	0xb6, 0x2e, 0x88, 0xec, 0x3c, 0xdc, 0x88, 0x48, 0xc9, 0xb7, 0xdc, 0x2f, 0x08, 0x72, 0xb6, 0x18,
-	0x4a, 0x8d, 0xba, 0xc6, 0xaa, 0xce, 0x77, 0x5f, 0x5e, 0xdc, 0xbe, 0x8b, 0xbc, 0xe1, 0x33, 0xe7,
-	0xbf, 0xe1, 0x17, 0xe1, 0xff, 0xb1, 0xea, 0xb8, 0x07, 0x3f, 0x0c, 0xb3, 0x3e, 0x60, 0x9b, 0xe0,
-	0xbf, 0xc1, 0x80, 0x95, 0x28, 0x25, 0xce, 0x0a, 0x85, 0xa9, 0x0a, 0x4b, 0x30, 0xa5, 0x50, 0x8a,
-	0xad, 0x90, 0x64, 0x79, 0x92, 0xbd, 0xf5, 0x50, 0x1b, 0x00, 0x6d, 0x45, 0xd3, 0x2d, 0x45, 0xb3,
-	0x79, 0x8c, 0xf4, 0xe1, 0xe1, 0xc3, 0x0a, 0x1f, 0xc1, 0x34, 0xab, 0xe6, 0x40, 0xd3, 0x48, 0xc5,
-	0x51, 0x56, 0xd4, 0xaf, 0x27, 0x15, 0xf5, 0xa6, 0x3f, 0xc2, 0xad, 0x6d, 0x81, 0x84, 0x07, 0x42,
-	0x25, 0x5e, 0x80, 0x7c, 0xb4, 0x8d, 0xfe, 0xb6, 0xea, 0xa6, 0x7d, 0x51, 0xb9, 0x07, 0xbc, 0x1f,
-	0x12, 0x9e, 0xfb, 0x15, 0x5b, 0x1f, 0x63, 0x4d, 0xe6, 0x15, 0x59, 0xb3, 0x06, 0x95, 0x94, 0xba,
-	0xb9, 0x57, 0xdf, 0x22, 0xb8, 0xc2, 0x63, 0x76, 0x59, 0x2b, 0xcf, 0x1a, 0x1a, 0x07, 0x6c, 0x75,
-	0xfa, 0xda, 0xd2, 0x85, 0x0a, 0x6f, 0xc1, 0x98, 0xf3, 0x67, 0xc0, 0x2d, 0xcc, 0x7c, 0x9c, 0x40,
-	0x27, 0x8f, 0xab, 0xca, 0x8d, 0x79, 0x30, 0x65, 0x2b, 0xe9, 0xce, 0x56, 0xcc, 0xc1, 0x5c, 0x88,
-	0x98, 0x47, 0x7a, 0xfd, 0xab, 0x49, 0xc8, 0x54, 0xa9, 0x2a, 0x60, 0xc8, 0xfa, 0xff, 0x69, 0xbc,
-	0x16, 0x97, 0x2f, 0xd8, 0x7e, 0x4b, 0xe5, 0x74, 0x38, 0x7e, 0xd2, 0xd6, 0x60, 0xa2, 0xdb, 0xa2,
-	0x2f, 0x25, 0x04, 0x73, 0x94, 0x74, 0x2b, 0x0d, 0x8a, 0x27, 0xd8, 0x07, 0xf0, 0xb5, 0xbc, 0xcb,
-	0x89, 0xf4, 0x3c, 0x98, 0xb4, 0x9a, 0x0a, 0xc6, 0x73, 0x34, 0xe1, 0x72, 0xb0, 0x87, 0x2c, 0x25,
-	0xc4, 0x07, 0x90, 0xd2, 0xed, 0xb4, 0x48, 0x9e, 0xec, 0x19, 0x08, 0x11, 0x9d, 0xe0, 0x6a, 0x5f,
-	0xdf, 0xfd, 0x70, 0xe9, 0xde, 0x40, 0x70, 0x9e, 0xfb, 0x43, 0x18, 0xe7, 0x4d, 0xdc, 0x62, 0xc2,
-	0x14, 0x1e, 0x48, 0x7a, 0x23, 0x05, 0x88, 0xcf, 0xfe, 0x09, 0x5c, 0xeb, 0x6d, 0x9c, 0x92, 0x56,
-	0xbb, 0x07, 0x2d, 0xdd, 0x1d, 0x04, 0xed, 0x4f, 0xdc, 0xdb, 0x7f, 0x24, 0x25, 0xee, 0x41, 0x27,
-	0x26, 0x8e, 0xef, 0x33, 0x3e, 0x85, 0xe9, 0xa8, 0x3b, 0x2b, 0xa9, 0x88, 0x22, 0xf0, 0xd2, 0xfd,
-	0xc1, 0xf0, 0x3c, 0xfd, 0x31, 0x82, 0xa5, 0x54, 0x27, 0xf9, 0x3b, 0x49, 0xbb, 0x34, 0xc5, 0x04,
-	0xd2, 0xa3, 0x73, 0x4e, 0xc0, 0x29, 0x5b, 0x70, 0xb5, 0xa7, 0xf9, 0x4a, 0xda, 0x64, 0x61, 0xb0,
-	0x74, 0x67, 0x00, 0x30, 0xcf, 0xfa, 0x05, 0x82, 0xd9, 0x98, 0x06, 0x6b, 0x2d, 0x69, 0xe1, 0x23,
-	0x43, 0xa4, 0x37, 0x07, 0x0e, 0xe1, 0x44, 0x0e, 0x60, 0x32, 0x70, 0x9d, 0xdc, 0xec, 0xeb, 0xab,
-	0x03, 0x94, 0x2a, 0x29, 0x81, 0x5e, 0x26, 0x69, 0xf4, 0xb3, 0x97, 0xc7, 0x2b, 0x68, 0xab, 0xf9,
-	0xfc, 0x34, 0x8f, 0x4e, 0x4e, 0xf3, 0xe8, 0xd7, 0xd3, 0x3c, 0xfa, 0xfa, 0x2c, 0x3f, 0x74, 0x72,
-	0x96, 0x1f, 0xfa, 0xe9, 0x2c, 0x3f, 0x04, 0x39, 0xcd, 0x88, 0x99, 0x73, 0x17, 0x7d, 0x70, 0x57,
-	0xd5, 0xac, 0x83, 0xc3, 0xfd, 0x72, 0xdd, 0x68, 0x57, 0xba, 0xa0, 0x55, 0xcd, 0xf0, 0x3d, 0x55,
-	0x9e, 0x76, 0xbf, 0x75, 0x59, 0x1d, 0x13, 0xd3, 0xfd, 0x31, 0xf6, 0xa1, 0xeb, 0xce, 0x9f, 0x01,
-	0x00, 0x00, 0xff, 0xff, 0x75, 0x7b, 0xef, 0x18, 0xe5, 0x13, 0x00, 0x00,
+	// 1543 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xec, 0x59, 0x4b, 0x6c, 0xd4, 0x46,
+	0x18, 0xce, 0xec, 0x6e, 0x5e, 0x7f, 0x42, 0x00, 0x07, 0x82, 0x63, 0xc8, 0x66, 0xbb, 0x09, 0x25,
+	0x0d, 0x64, 0x97, 0x84, 0x87, 0xa0, 0xad, 0x4a, 0x49, 0x44, 0x51, 0x84, 0x52, 0x21, 0x03, 0x97,
+	0xaa, 0x52, 0x6a, 0x76, 0x47, 0x8e, 0x95, 0xac, 0x6d, 0xcd, 0x38, 0x81, 0x45, 0xaa, 0x54, 0x55,
+	0x2a, 0xea, 0xa1, 0x52, 0x7b, 0xad, 0xaa, 0xf6, 0xd0, 0xc7, 0x9d, 0x03, 0xd7, 0x9e, 0x2a, 0x55,
+	0xf4, 0x54, 0xd4, 0x53, 0x4f, 0xa8, 0x82, 0x03, 0x52, 0x6f, 0xbd, 0x56, 0x3d, 0x54, 0x1e, 0xdb,
+	0xb3, 0xe3, 0x5d, 0xdb, 0xbb, 0xde, 0x85, 0x80, 0xd4, 0xde, 0xd6, 0x9e, 0xef, 0xf7, 0x7c, 0xdf,
+	0x37, 0xaf, 0xff, 0x9f, 0x85, 0x69, 0x9b, 0x58, 0x3b, 0xd8, 0xd4, 0xcc, 0x0a, 0x2e, 0x13, 0xac,
+	0x1b, 0xd4, 0x21, 0xf5, 0xf2, 0xce, 0x62, 0xd9, 0xb9, 0x5d, 0xb2, 0x89, 0xe5, 0x58, 0xd2, 0x44,
+	0x03, 0x50, 0x0a, 0x00, 0xa5, 0x9d, 0x45, 0xe5, 0x80, 0x6e, 0xe9, 0x16, 0x83, 0x94, 0xdd, 0x5f,
+	0x1e, 0x5a, 0x99, 0xac, 0x58, 0xb4, 0x66, 0xd1, 0x75, 0xaf, 0xc1, 0x7b, 0xf0, 0x9b, 0x0e, 0x79,
+	0x4f, 0xe5, 0x1a, 0xd5, 0xdd, 0x0e, 0x6a, 0x54, 0xf7, 0x1b, 0x8e, 0xc6, 0x50, 0xe0, 0xbd, 0x79,
+	0xb0, 0xf9, 0x18, 0x98, 0xb6, 0xed, 0x6c, 0x58, 0xc4, 0xb8, 0xa3, 0x39, 0x86, 0x65, 0xfa, 0xd8,
+	0x99, 0x18, 0xac, 0xad, 0x11, 0xad, 0xe6, 0x13, 0x2a, 0xfe, 0x98, 0x81, 0xb1, 0x35, 0xaa, 0xab,
+	0xac, 0x1d, 0x93, 0x77, 0xdf, 0xb9, 0x2e, 0x9d, 0x84, 0x01, 0x6a, 0xe8, 0x26, 0x26, 0x32, 0x2a,
+	0xa0, 0xb9, 0xe1, 0x65, 0xf9, 0xb7, 0xfb, 0x0b, 0x07, 0x7c, 0x15, 0x17, 0xab, 0x55, 0x82, 0x29,
+	0xbd, 0xe6, 0x10, 0xc3, 0xd4, 0x55, 0x1f, 0x27, 0x9d, 0x81, 0xec, 0x26, 0xae, 0xcb, 0x99, 0x02,
+	0x9a, 0x1b, 0x59, 0x9a, 0x29, 0x45, 0x9b, 0x55, 0x52, 0xfd, 0xdf, 0x57, 0x70, 0x5d, 0x75, 0xf1,
+	0xd2, 0x5b, 0xd0, 0x4f, 0xac, 0x2d, 0x4c, 0xe5, 0x6c, 0x21, 0x3b, 0x37, 0xb2, 0x54, 0x8c, 0x0d,
+	0x74, 0x41, 0x97, 0x4c, 0x87, 0xd4, 0x97, 0x73, 0x0f, 0x1e, 0x4d, 0xf7, 0xa9, 0x5e, 0x98, 0xb4,
+	0x0a, 0xfb, 0x03, 0xd8, 0x7a, 0x65, 0x4b, 0xa3, 0x74, 0xdd, 0xa8, 0xca, 0x39, 0xc6, 0x79, 0xea,
+	0xcf, 0x47, 0xd3, 0x93, 0x41, 0xe3, 0x8a, 0xdb, 0xb6, 0x5a, 0x3d, 0x61, 0xd5, 0x0c, 0x07, 0xd7,
+	0x6c, 0xa7, 0xae, 0xee, 0x6d, 0x6a, 0x92, 0x26, 0x60, 0x80, 0x60, 0x8d, 0x5a, 0xa6, 0xdc, 0xef,
+	0xc6, 0xab, 0xfe, 0x93, 0x24, 0x41, 0xae, 0x86, 0x6b, 0x96, 0x3c, 0xc0, 0xde, 0xb2, 0xdf, 0xaf,
+	0x8f, 0x7c, 0xfc, 0xf4, 0xde, 0xbc, 0x2f, 0xbd, 0x28, 0xc3, 0x44, 0xd8, 0x3e, 0x15, 0x53, 0xdb,
+	0x32, 0x29, 0x2e, 0x7e, 0x9b, 0x81, 0xd1, 0x35, 0xaa, 0x5f, 0x26, 0x9a, 0xe9, 0xb8, 0x0a, 0x76,
+	0xcf, 0xd7, 0x73, 0x90, 0x73, 0x0d, 0x92, 0xb3, 0x05, 0x34, 0x37, 0xb6, 0x34, 0xdb, 0x2e, 0xce,
+	0x25, 0xa7, 0xb2, 0x08, 0xe9, 0x2c, 0x0c, 0x6b, 0x1e, 0x13, 0x4c, 0xe5, 0x5c, 0x21, 0x9b, 0xc8,
+	0xb2, 0x01, 0xed, 0xde, 0xbe, 0x09, 0x38, 0x20, 0x7a, 0xc4, 0xcd, 0xfb, 0x2e, 0x03, 0x7b, 0x98,
+	0xaf, 0x3b, 0xd6, 0x26, 0xfe, 0xdf, 0xbd, 0x18, 0xf7, 0x0e, 0xc1, 0xc1, 0x90, 0x49, 0xdc, 0xbe,
+	0xfb, 0x08, 0xf6, 0xad, 0x51, 0xfd, 0x86, 0x49, 0x5e, 0xc4, 0xba, 0x6e, 0xe8, 0xc9, 0x46, 0xea,
+	0xc9, 0xc5, 0xe9, 0x51, 0x40, 0x6e, 0x66, 0xcd, 0x25, 0xfd, 0x82, 0x7c, 0xb1, 0x5e, 0x67, 0xcb,
+	0xdb, 0x5b, 0x9b, 0x37, 0xec, 0xaa, 0xe6, 0x74, 0x33, 0x33, 0x2e, 0xc1, 0x20, 0x36, 0x1d, 0x62,
+	0x60, 0x2a, 0x67, 0xd8, 0xd6, 0x73, 0xb4, 0x9d, 0x36, 0x71, 0xf7, 0x09, 0x62, 0xbb, 0xd7, 0x39,
+	0x0d, 0x53, 0x91, 0x52, 0xb8, 0xd8, 0x7f, 0x10, 0x8c, 0xac, 0x51, 0xfd, 0x1a, 0x66, 0xab, 0x82,
+	0xee, 0xde, 0xd0, 0x5d, 0x81, 0x51, 0x77, 0x2a, 0xaf, 0x6f, 0x33, 0x3e, 0x1d, 0xed, 0xcc, 0x1e,
+	0x75, 0xdf, 0x9b, 0x11, 0xc2, 0xdf, 0x88, 0xfe, 0xe4, 0x22, 0xfd, 0xe9, 0x8f, 0xf3, 0xe7, 0x20,
+	0x8c, 0x0b, 0xea, 0xb9, 0x2b, 0x9f, 0x64, 0xd8, 0x6e, 0x71, 0x95, 0x58, 0xb6, 0x45, 0xd9, 0x84,
+	0x5f, 0xd9, 0xd0, 0x4c, 0x1d, 0xff, 0xd7, 0xec, 0xb9, 0x01, 0x47, 0xa2, 0x6c, 0x08, 0x7c, 0x92,
+	0x0e, 0xc3, 0x70, 0x85, 0xbd, 0x71, 0xcf, 0x43, 0xe6, 0x88, 0x3a, 0xe4, 0xbd, 0x58, 0xad, 0x4a,
+	0x32, 0x0c, 0x6a, 0xb6, 0xbd, 0x65, 0xe0, 0x2a, 0x53, 0x3f, 0xa4, 0x06, 0x8f, 0xc5, 0x6f, 0x10,
+	0xb3, 0xf7, 0xa2, 0xcd, 0xd4, 0xf4, 0x64, 0x6f, 0x88, 0x41, 0xa6, 0x89, 0x41, 0xd7, 0xcb, 0x86,
+	0x30, 0xdd, 0x2d, 0xfc, 0xb8, 0x6e, 0x41, 0x1a, 0x0a, 0x49, 0x73, 0x5b, 0xf0, 0x6d, 0xdb, 0x20,
+	0x0d, 0xd1, 0xfe, 0xa3, 0x94, 0x07, 0xa0, 0xdb, 0x36, 0x26, 0x14, 0x57, 0x71, 0x95, 0x11, 0x1a,
+	0x52, 0x85, 0x37, 0xc5, 0xaf, 0x11, 0x9b, 0x8b, 0x2b, 0xee, 0xd8, 0x6e, 0xbd, 0x84, 0x9e, 0x4c,
+	0xc1, 0xe1, 0x08, 0x7a, 0x7c, 0xc9, 0x7c, 0x9a, 0x81, 0x49, 0xd7, 0x33, 0x4a, 0xad, 0x8a, 0xc1,
+	0x76, 0x18, 0x21, 0xef, 0xd9, 0xbd, 0x75, 0x13, 0x99, 0xa9, 0x65, 0x7b, 0xcc, 0xd4, 0x52, 0xae,
+	0x9a, 0x19, 0x78, 0x25, 0xd6, 0x09, 0xee, 0xd7, 0x5f, 0x19, 0x96, 0xcf, 0xad, 0x10, 0xfc, 0x0c,
+	0xcc, 0x9a, 0x8f, 0x52, 0xed, 0x8d, 0x7c, 0x8b, 0xac, 0x59, 0x18, 0xd3, 0x28, 0xc5, 0x4e, 0x93,
+	0x3d, 0xea, 0x28, 0x7b, 0x1b, 0xa0, 0xce, 0x01, 0xd4, 0x34, 0xc3, 0x74, 0x34, 0xc3, 0xe5, 0x91,
+	0x6b, 0xc3, 0x43, 0xc0, 0x4a, 0x1f, 0xc0, 0x38, 0xdb, 0xb9, 0x42, 0x85, 0x02, 0x95, 0xfb, 0xd9,
+	0x06, 0xf6, 0x5a, 0xd2, 0x06, 0x76, 0x51, 0x8c, 0xf0, 0xf7, 0x31, 0x89, 0x34, 0x37, 0x88, 0xdb,
+	0xd9, 0x40, 0xe4, 0xc0, 0x0c, 0xc6, 0x0d, 0x4c, 0x01, 0xf2, 0xd1, 0x96, 0x8b, 0xa9, 0xf4, 0x31,
+	0x37, 0x31, 0xf0, 0x0f, 0x49, 0x11, 0xd2, 0xcc, 0xe3, 0x39, 0x0f, 0x53, 0x8c, 0x8d, 0xd9, 0xe7,
+	0x61, 0x63, 0xca, 0xf9, 0xbd, 0x08, 0xe5, 0x0e, 0x3d, 0xe2, 0xbe, 0xfe, 0x8d, 0xa0, 0x10, 0x1d,
+	0xb3, 0xd6, 0x98, 0x39, 0xcf, 0xd7, 0xd0, 0x0b, 0x30, 0x66, 0xe2, 0x5b, 0xeb, 0xc2, 0xac, 0xce,
+	0xb6, 0xe9, 0x65, 0x8f, 0x89, 0x6f, 0x09, 0xf4, 0xba, 0xf6, 0x6b, 0x1e, 0xe6, 0xda, 0x69, 0xe7,
+	0x46, 0xdd, 0xcd, 0xc0, 0x8c, 0x5b, 0xa7, 0x58, 0x3b, 0xc9, 0x5e, 0xb9, 0x15, 0x80, 0xe7, 0xb4,
+	0x53, 0x6f, 0x6b, 0x57, 0x03, 0xfa, 0xf2, 0x3a, 0x36, 0xe6, 0x3a, 0xd6, 0x20, 0x5a, 0x5c, 0x80,
+	0xe3, 0x1d, 0xf8, 0xc0, 0x7d, 0xfb, 0x09, 0xc1, 0x5e, 0x6e, 0xf2, 0x55, 0x76, 0xef, 0xd0, 0xb5,
+	0x47, 0x6f, 0xc2, 0x80, 0x77, 0x73, 0xe1, 0x9f, 0x3e, 0xf9, 0xb8, 0xd5, 0xe6, 0xf5, 0xe3, 0x2f,
+	0x31, 0x3f, 0x26, 0xd5, 0x01, 0xdb, 0x2c, 0x7a, 0x12, 0x0e, 0x35, 0x89, 0xe0, 0x02, 0xbf, 0x44,
+	0x30, 0xbe, 0xac, 0x39, 0x95, 0x8d, 0x46, 0xaa, 0xb7, 0xea, 0xe0, 0x5a, 0x70, 0x4e, 0xa2, 0x1e,
+	0xf3, 0xcb, 0x4c, 0x0f, 0xf9, 0x65, 0xf1, 0x67, 0xaf, 0x08, 0x64, 0xf4, 0x7a, 0xa8, 0x24, 0x2e,
+	0x43, 0xbf, 0x7b, 0x18, 0x07, 0x64, 0x8e, 0xc7, 0x91, 0x89, 0xb0, 0x21, 0xb8, 0xae, 0x61, 0xf1,
+	0xbd, 0x96, 0x85, 0x21, 0x1d, 0x7c, 0x00, 0x7e, 0x45, 0x2c, 0xc1, 0x61, 0x8d, 0xcf, 0xa2, 0x30,
+	0x78, 0xf1, 0x6a, 0x3f, 0x43, 0x70, 0x24, 0x5a, 0x8e, 0x8a, 0xe9, 0xf6, 0x96, 0xd3, 0xed, 0xdc,
+	0x4a, 0xcc, 0x3f, 0x85, 0xd4, 0x39, 0x1b, 0xae, 0x0a, 0xea, 0x2c, 0x6d, 0x8a, 0x25, 0xe4, 0x65,
+	0xde, 0xd7, 0x61, 0x90, 0x30, 0x72, 0x54, 0x46, 0xcc, 0xb7, 0xd3, 0x89, 0xbe, 0xc5, 0x28, 0x0b,
+	0xea, 0x6b, 0xff, 0x53, 0xc5, 0x1f, 0x84, 0xb1, 0x7d, 0x16, 0x55, 0xc9, 0x14, 0x00, 0x77, 0xc0,
+	0x1b, 0xe0, 0x61, 0x75, 0x38, 0xb0, 0xa0, 0x87, 0x11, 0xfb, 0x3c, 0x18, 0xb1, 0xa8, 0xd2, 0xc4,
+	0x1d, 0xb1, 0xee, 0x0a, 0x32, 0xb1, 0x6a, 0xc9, 0x26, 0x55, 0x2d, 0xb9, 0x96, 0xaa, 0x45, 0x18,
+	0xb4, 0xf8, 0x72, 0x29, 0xe5, 0xa0, 0xc5, 0x88, 0x6b, 0x1a, 0xb4, 0xa5, 0x87, 0xfb, 0x21, 0xbb,
+	0x46, 0x75, 0x09, 0xc3, 0x88, 0x78, 0xa9, 0xfc, 0x6a, 0xdc, 0xb7, 0xc3, 0xb7, 0xa7, 0x4a, 0xa9,
+	0x33, 0x1c, 0x17, 0xb1, 0x0e, 0xc3, 0x8d, 0x1b, 0xd6, 0xd9, 0x84, 0x60, 0x8e, 0x52, 0x4e, 0x74,
+	0x82, 0xe2, 0x1d, 0xdc, 0x04, 0x10, 0x6e, 0x21, 0x8f, 0x26, 0xd2, 0x0b, 0x60, 0xca, 0x42, 0x47,
+	0x30, 0xde, 0xc7, 0x26, 0xec, 0x09, 0x5f, 0xd5, 0xcd, 0x25, 0xc4, 0x87, 0x90, 0xca, 0xc9, 0x4e,
+	0x91, 0xbc, 0xb3, 0x3b, 0x20, 0x45, 0x5c, 0xa2, 0x2d, 0xb4, 0xf5, 0x5d, 0x84, 0x2b, 0x67, 0x52,
+	0xc1, 0x79, 0xdf, 0xef, 0xc3, 0x10, 0x3f, 0x89, 0x66, 0x12, 0x3e, 0x11, 0x80, 0x94, 0xe3, 0x1d,
+	0x80, 0xf8, 0xd7, 0x6f, 0xc1, 0xfe, 0xd6, 0x23, 0x20, 0x69, 0xb4, 0x5b, 0xd0, 0xca, 0xe9, 0x34,
+	0x68, 0xb1, 0xe3, 0xd6, 0xfd, 0x29, 0xa9, 0xe3, 0x16, 0x74, 0x62, 0xc7, 0xf1, 0x4b, 0xf8, 0x43,
+	0x18, 0x8f, 0x2a, 0x55, 0x93, 0x16, 0x51, 0x04, 0x5e, 0x39, 0x9b, 0x0e, 0xcf, 0xbb, 0xbf, 0x87,
+	0x60, 0xb6, 0xa3, 0xa2, 0xec, 0x42, 0xd2, 0x2c, 0xed, 0xe0, 0x03, 0xca, 0xe5, 0x1e, 0x3f, 0xc0,
+	0x29, 0x7f, 0x85, 0x60, 0x2a, 0x39, 0x87, 0x3f, 0x97, 0xae, 0xab, 0x46, 0xa4, 0xf2, 0x76, 0xb7,
+	0x91, 0x9c, 0xdd, 0xf7, 0x08, 0x0a, 0x6d, 0x8b, 0x8c, 0x37, 0x92, 0xf6, 0xaf, 0x36, 0xc1, 0xca,
+	0x4a, 0x0f, 0xc1, 0x9c, 0xa6, 0x03, 0xfb, 0x5a, 0x2e, 0xc4, 0x92, 0x56, 0x6a, 0x33, 0x58, 0x39,
+	0x95, 0x02, 0xcc, 0x7b, 0xbd, 0x8b, 0x60, 0x22, 0xe6, 0x22, 0x6b, 0x31, 0x69, 0xf5, 0x44, 0x86,
+	0x28, 0xe7, 0x53, 0x87, 0x70, 0x22, 0x1b, 0x30, 0x1a, 0xaa, 0x68, 0x8e, 0xb5, 0x1d, 0x77, 0x0f,
+	0xa8, 0x94, 0x3b, 0x04, 0x8a, 0x07, 0x43, 0x38, 0x7d, 0x4f, 0x3a, 0x18, 0x42, 0xc8, 0xc4, 0x83,
+	0x21, 0x32, 0x95, 0x66, 0xfe, 0xc6, 0xe4, 0xd1, 0x8b, 0xed, 0x3e, 0xd6, 0xba, 0x93, 0x9e, 0x4f,
+	0x1d, 0xd2, 0x4a, 0xa4, 0x75, 0x53, 0x6d, 0x4b, 0xa4, 0x75, 0x67, 0x3d, 0x9f, 0x3a, 0x24, 0x20,
+	0xa2, 0xf4, 0x7f, 0xf4, 0xf4, 0xde, 0x3c, 0x5a, 0xde, 0x7c, 0xf0, 0x38, 0x8f, 0x1e, 0x3e, 0xce,
+	0xa3, 0x3f, 0x1e, 0xe7, 0xd1, 0x17, 0x4f, 0xf2, 0x7d, 0x0f, 0x9f, 0xe4, 0xfb, 0x7e, 0x7f, 0x92,
+	0xef, 0x83, 0x49, 0xc3, 0x8a, 0xf9, 0xfa, 0x55, 0xf4, 0xde, 0x69, 0xdd, 0x70, 0x36, 0xb6, 0x6f,
+	0x96, 0x2a, 0x56, 0xad, 0xdc, 0x00, 0x2d, 0x18, 0x96, 0xf0, 0x54, 0xbe, 0xdd, 0xf8, 0x6b, 0xde,
+	0xa9, 0xdb, 0x98, 0xde, 0x1c, 0x60, 0xff, 0xcb, 0x9f, 0xfa, 0x37, 0x00, 0x00, 0xff, 0xff, 0xe4,
+	0x07, 0x4c, 0x69, 0x94, 0x20, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -1552,6 +2651,8 @@ const _ = grpc.SupportPackageIsVersion4
 type MsgClient interface {
 	// RegisterNFT registers a new NFT in the registry.
 	// This creates a new registry entry with the specified roles and addresses.
+	// For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	RegisterNFT(ctx context.Context, in *MsgRegisterNFT, opts ...grpc.CallOption) (*MsgRegisterNFTResponse, error)
 	// GrantRole grants a role to one or more addresses.
 	// This adds the specified addresses to the role for the given registry key.
@@ -1565,9 +2666,15 @@ type MsgClient interface {
 	RevokeRole(ctx context.Context, in *MsgRevokeRole, opts ...grpc.CallOption) (*MsgRevokeRoleResponse, error)
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
+	// If the entry is associated with a registry class, only the registry class maintainer may sign.
+	// Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+	// its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+	// own the NFT.
 	UnregisterNFT(ctx context.Context, in *MsgUnregisterNFT, opts ...grpc.CallOption) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
+	// A new entry may be created by any signer that may register it with RegisterNFT. Updating an
+	// existing entry requires the NFT owner.
 	// Each registry in this will cost one MsgRegisterNFT.
 	RegistryBulkUpdate(ctx context.Context, in *MsgRegistryBulkUpdate, opts ...grpc.CallOption) (*MsgRegistryBulkUpdateResponse, error)
 	// SetRoles atomically sets the desired state for one or more roles on a registry entry.
@@ -1575,10 +2682,14 @@ type MsgClient interface {
 	// role changes are made through ProposeRoleChange / ApproveRoleChange.
 	SetRoles(ctx context.Context, in *MsgSetRoles, opts ...grpc.CallOption) (*MsgSetRolesResponse, error)
 	// ProposeRoleChange opens a pending role change that accumulates single-signer approvals.
-	// The change auto-applies once the role's authorization policy is satisfied.
+	// The change auto-applies once the role's authorization policy is satisfied. Proposing the same
+	// role updates as an expired pending change replaces it with a new pending change; approvals on
+	// the expired change are discarded.
 	ProposeRoleChange(ctx context.Context, in *MsgProposeRoleChange, opts ...grpc.CallOption) (*MsgProposeRoleChangeResponse, error)
 	// ApproveRoleChange records a single-signer approval for an open pending role change.
 	// When the accumulated approvals satisfy the role's policy, the change is applied automatically.
+	// Approving an expired pending change does not record the approval; it removes the expired change
+	// and reports it as expired in the response.
 	ApproveRoleChange(ctx context.Context, in *MsgApproveRoleChange, opts ...grpc.CallOption) (*MsgApproveRoleChangeResponse, error)
 	// CreateRegistryClass creates a new registry class that defines asset class-level authorization
 	// rules for role updates. The signer must match the maintainer address.
@@ -1586,17 +2697,31 @@ type MsgClient interface {
 	// UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
 	// class. Only the current maintainer may update the rules.
 	UpdateRegistryClassRoleAuthorization(ctx context.Context, in *MsgUpdateRegistryClassRoleAuthorization, opts ...grpc.CallOption) (*MsgUpdateRegistryClassRoleAuthorizationResponse, error)
+	// UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be
+	// the current maintainer.
+	UpdateRegistryClassMaintainer(ctx context.Context, in *MsgUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgUpdateRegistryClassMaintainerResponse, error)
+	// GovUpdateRegistryClassMaintainer is a governance proposal endpoint for transferring a registry
+	// class to a new maintainer, e.g. when the current maintainer's key is lost or compromised. The
+	// authority must be the governance module account address.
+	GovUpdateRegistryClassMaintainer(ctx context.Context, in *MsgGovUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgGovUpdateRegistryClassMaintainerResponse, error)
 	// CancelRoleChange cancels an open pending role change.
-	// Only the original proposer may cancel.
+	// The original proposer or the maintainer of the entry's registry class may cancel.
 	CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
-	// without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-	// data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// without modifying any roles. Replacing an entry's existing registry class requires that class's
+	// maintainer. Otherwise, the signer must be the scope's value owner or any of its required data
+	// owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(ctx context.Context, in *MsgAssociateRegistryClass, opts ...grpc.CallOption) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module
 	// account address.
 	UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error)
+	// BatchSetRoles atomically sets roles across multiple registry entries in one message.
+	BatchSetRoles(ctx context.Context, in *MsgBatchSetRoles, opts ...grpc.CallOption) (*MsgBatchSetRolesResponse, error)
+	// BatchProposeRoleChange atomically proposes role changes across multiple registry entries in one message.
+	BatchProposeRoleChange(ctx context.Context, in *MsgBatchProposeRoleChange, opts ...grpc.CallOption) (*MsgBatchProposeRoleChangeResponse, error)
+	// BatchApproveRoleChange atomically approves multiple pending role changes in one message.
+	BatchApproveRoleChange(ctx context.Context, in *MsgBatchApproveRoleChange, opts ...grpc.CallOption) (*MsgBatchApproveRoleChangeResponse, error)
 }
 
 type msgClient struct {
@@ -1697,6 +2822,24 @@ func (c *msgClient) UpdateRegistryClassRoleAuthorization(ctx context.Context, in
 	return out, nil
 }
 
+func (c *msgClient) UpdateRegistryClassMaintainer(ctx context.Context, in *MsgUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgUpdateRegistryClassMaintainerResponse, error) {
+	out := new(MsgUpdateRegistryClassMaintainerResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/UpdateRegistryClassMaintainer", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) GovUpdateRegistryClassMaintainer(ctx context.Context, in *MsgGovUpdateRegistryClassMaintainer, opts ...grpc.CallOption) (*MsgGovUpdateRegistryClassMaintainerResponse, error) {
+	out := new(MsgGovUpdateRegistryClassMaintainerResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/GovUpdateRegistryClassMaintainer", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *msgClient) CancelRoleChange(ctx context.Context, in *MsgCancelRoleChange, opts ...grpc.CallOption) (*MsgCancelRoleChangeResponse, error) {
 	out := new(MsgCancelRoleChangeResponse)
 	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/CancelRoleChange", in, out, opts...)
@@ -1724,10 +2867,39 @@ func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts 
 	return out, nil
 }
 
+func (c *msgClient) BatchSetRoles(ctx context.Context, in *MsgBatchSetRoles, opts ...grpc.CallOption) (*MsgBatchSetRolesResponse, error) {
+	out := new(MsgBatchSetRolesResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/BatchSetRoles", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) BatchProposeRoleChange(ctx context.Context, in *MsgBatchProposeRoleChange, opts ...grpc.CallOption) (*MsgBatchProposeRoleChangeResponse, error) {
+	out := new(MsgBatchProposeRoleChangeResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/BatchProposeRoleChange", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) BatchApproveRoleChange(ctx context.Context, in *MsgBatchApproveRoleChange, opts ...grpc.CallOption) (*MsgBatchApproveRoleChangeResponse, error) {
+	out := new(MsgBatchApproveRoleChangeResponse)
+	err := c.cc.Invoke(ctx, "/provenance.registry.v1.Msg/BatchApproveRoleChange", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MsgServer is the server API for Msg service.
 type MsgServer interface {
 	// RegisterNFT registers a new NFT in the registry.
 	// This creates a new registry entry with the specified roles and addresses.
+	// For a Provenance Metadata Scope, the signer must be the scope's value owner or any of its required
+	// (non-optional) data owners, whatever their party role. Otherwise, the signer must own the NFT.
 	RegisterNFT(context.Context, *MsgRegisterNFT) (*MsgRegisterNFTResponse, error)
 	// GrantRole grants a role to one or more addresses.
 	// This adds the specified addresses to the role for the given registry key.
@@ -1741,9 +2913,15 @@ type MsgServer interface {
 	RevokeRole(context.Context, *MsgRevokeRole) (*MsgRevokeRoleResponse, error)
 	// UnregisterNFT unregisters an NFT from the registry.
 	// This removes the entire registry entry for the specified key.
+	// If the entry is associated with a registry class, only the registry class maintainer may sign.
+	// Otherwise, for a Provenance Metadata Scope, the signer must be the scope's value owner or any of
+	// its required (non-optional) data owners, whatever their party role. Otherwise, the signer must
+	// own the NFT.
 	UnregisterNFT(context.Context, *MsgUnregisterNFT) (*MsgUnregisterNFTResponse, error)
 	// RegistryBulkUpdate registers, or updates, multiple NFTs in the registry.
 	// This creates multiple registry entries, or updates if one exists.
+	// A new entry may be created by any signer that may register it with RegisterNFT. Updating an
+	// existing entry requires the NFT owner.
 	// Each registry in this will cost one MsgRegisterNFT.
 	RegistryBulkUpdate(context.Context, *MsgRegistryBulkUpdate) (*MsgRegistryBulkUpdateResponse, error)
 	// SetRoles atomically sets the desired state for one or more roles on a registry entry.
@@ -1751,10 +2929,14 @@ type MsgServer interface {
 	// role changes are made through ProposeRoleChange / ApproveRoleChange.
 	SetRoles(context.Context, *MsgSetRoles) (*MsgSetRolesResponse, error)
 	// ProposeRoleChange opens a pending role change that accumulates single-signer approvals.
-	// The change auto-applies once the role's authorization policy is satisfied.
+	// The change auto-applies once the role's authorization policy is satisfied. Proposing the same
+	// role updates as an expired pending change replaces it with a new pending change; approvals on
+	// the expired change are discarded.
 	ProposeRoleChange(context.Context, *MsgProposeRoleChange) (*MsgProposeRoleChangeResponse, error)
 	// ApproveRoleChange records a single-signer approval for an open pending role change.
 	// When the accumulated approvals satisfy the role's policy, the change is applied automatically.
+	// Approving an expired pending change does not record the approval; it removes the expired change
+	// and reports it as expired in the response.
 	ApproveRoleChange(context.Context, *MsgApproveRoleChange) (*MsgApproveRoleChangeResponse, error)
 	// CreateRegistryClass creates a new registry class that defines asset class-level authorization
 	// rules for role updates. The signer must match the maintainer address.
@@ -1762,17 +2944,31 @@ type MsgServer interface {
 	// UpdateRegistryClassRoleAuthorization replaces the authorization rules for an existing registry
 	// class. Only the current maintainer may update the rules.
 	UpdateRegistryClassRoleAuthorization(context.Context, *MsgUpdateRegistryClassRoleAuthorization) (*MsgUpdateRegistryClassRoleAuthorizationResponse, error)
+	// UpdateRegistryClassMaintainer transfers a registry class to a new maintainer. The signer must be
+	// the current maintainer.
+	UpdateRegistryClassMaintainer(context.Context, *MsgUpdateRegistryClassMaintainer) (*MsgUpdateRegistryClassMaintainerResponse, error)
+	// GovUpdateRegistryClassMaintainer is a governance proposal endpoint for transferring a registry
+	// class to a new maintainer, e.g. when the current maintainer's key is lost or compromised. The
+	// authority must be the governance module account address.
+	GovUpdateRegistryClassMaintainer(context.Context, *MsgGovUpdateRegistryClassMaintainer) (*MsgGovUpdateRegistryClassMaintainerResponse, error)
 	// CancelRoleChange cancels an open pending role change.
-	// Only the original proposer may cancel.
+	// The original proposer or the maintainer of the entry's registry class may cancel.
 	CancelRoleChange(context.Context, *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error)
 	// AssociateRegistryClass associates or updates the registry class for an existing registry entry
-	// without modifying any roles. The signer must be the CONTROLLER if one is set, or the scope
-	// data owner if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
+	// without modifying any roles. Replacing an entry's existing registry class requires that class's
+	// maintainer. Otherwise, the signer must be the scope's value owner or any of its required data
+	// owners if the NFT is a Provenance Metadata Scope, or the NFT owner otherwise.
 	AssociateRegistryClass(context.Context, *MsgAssociateRegistryClass) (*MsgAssociateRegistryClassResponse, error)
 	// UpdateParams is a governance proposal endpoint for updating the registry module's params,
 	// including the default role authorization policies. The authority must be the governance module
 	// account address.
 	UpdateParams(context.Context, *MsgUpdateParams) (*MsgUpdateParamsResponse, error)
+	// BatchSetRoles atomically sets roles across multiple registry entries in one message.
+	BatchSetRoles(context.Context, *MsgBatchSetRoles) (*MsgBatchSetRolesResponse, error)
+	// BatchProposeRoleChange atomically proposes role changes across multiple registry entries in one message.
+	BatchProposeRoleChange(context.Context, *MsgBatchProposeRoleChange) (*MsgBatchProposeRoleChangeResponse, error)
+	// BatchApproveRoleChange atomically approves multiple pending role changes in one message.
+	BatchApproveRoleChange(context.Context, *MsgBatchApproveRoleChange) (*MsgBatchApproveRoleChangeResponse, error)
 }
 
 // UnimplementedMsgServer can be embedded to have forward compatible implementations.
@@ -1809,6 +3005,12 @@ func (*UnimplementedMsgServer) CreateRegistryClass(ctx context.Context, req *Msg
 func (*UnimplementedMsgServer) UpdateRegistryClassRoleAuthorization(ctx context.Context, req *MsgUpdateRegistryClassRoleAuthorization) (*MsgUpdateRegistryClassRoleAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateRegistryClassRoleAuthorization not implemented")
 }
+func (*UnimplementedMsgServer) UpdateRegistryClassMaintainer(ctx context.Context, req *MsgUpdateRegistryClassMaintainer) (*MsgUpdateRegistryClassMaintainerResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateRegistryClassMaintainer not implemented")
+}
+func (*UnimplementedMsgServer) GovUpdateRegistryClassMaintainer(ctx context.Context, req *MsgGovUpdateRegistryClassMaintainer) (*MsgGovUpdateRegistryClassMaintainerResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GovUpdateRegistryClassMaintainer not implemented")
+}
 func (*UnimplementedMsgServer) CancelRoleChange(ctx context.Context, req *MsgCancelRoleChange) (*MsgCancelRoleChangeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CancelRoleChange not implemented")
 }
@@ -1817,6 +3019,15 @@ func (*UnimplementedMsgServer) AssociateRegistryClass(ctx context.Context, req *
 }
 func (*UnimplementedMsgServer) UpdateParams(ctx context.Context, req *MsgUpdateParams) (*MsgUpdateParamsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateParams not implemented")
+}
+func (*UnimplementedMsgServer) BatchSetRoles(ctx context.Context, req *MsgBatchSetRoles) (*MsgBatchSetRolesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BatchSetRoles not implemented")
+}
+func (*UnimplementedMsgServer) BatchProposeRoleChange(ctx context.Context, req *MsgBatchProposeRoleChange) (*MsgBatchProposeRoleChangeResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BatchProposeRoleChange not implemented")
+}
+func (*UnimplementedMsgServer) BatchApproveRoleChange(ctx context.Context, req *MsgBatchApproveRoleChange) (*MsgBatchApproveRoleChangeResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BatchApproveRoleChange not implemented")
 }
 
 func RegisterMsgServer(s grpc1.Server, srv MsgServer) {
@@ -2003,6 +3214,42 @@ func _Msg_UpdateRegistryClassRoleAuthorization_Handler(srv interface{}, ctx cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_UpdateRegistryClassMaintainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgUpdateRegistryClassMaintainer)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).UpdateRegistryClassMaintainer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/UpdateRegistryClassMaintainer",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).UpdateRegistryClassMaintainer(ctx, req.(*MsgUpdateRegistryClassMaintainer))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_GovUpdateRegistryClassMaintainer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgGovUpdateRegistryClassMaintainer)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).GovUpdateRegistryClassMaintainer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/GovUpdateRegistryClassMaintainer",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).GovUpdateRegistryClassMaintainer(ctx, req.(*MsgGovUpdateRegistryClassMaintainer))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Msg_CancelRoleChange_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MsgCancelRoleChange)
 	if err := dec(in); err != nil {
@@ -2057,6 +3304,60 @@ func _Msg_UpdateParams_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_BatchSetRoles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgBatchSetRoles)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).BatchSetRoles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/BatchSetRoles",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).BatchSetRoles(ctx, req.(*MsgBatchSetRoles))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_BatchProposeRoleChange_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgBatchProposeRoleChange)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).BatchProposeRoleChange(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/BatchProposeRoleChange",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).BatchProposeRoleChange(ctx, req.(*MsgBatchProposeRoleChange))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_BatchApproveRoleChange_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgBatchApproveRoleChange)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).BatchApproveRoleChange(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/provenance.registry.v1.Msg/BatchApproveRoleChange",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).BatchApproveRoleChange(ctx, req.(*MsgBatchApproveRoleChange))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 var Msg_serviceDesc = _Msg_serviceDesc
 var _Msg_serviceDesc = grpc.ServiceDesc{
 	ServiceName: "provenance.registry.v1.Msg",
@@ -2103,6 +3404,14 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 			Handler:    _Msg_UpdateRegistryClassRoleAuthorization_Handler,
 		},
 		{
+			MethodName: "UpdateRegistryClassMaintainer",
+			Handler:    _Msg_UpdateRegistryClassMaintainer_Handler,
+		},
+		{
+			MethodName: "GovUpdateRegistryClassMaintainer",
+			Handler:    _Msg_GovUpdateRegistryClassMaintainer_Handler,
+		},
+		{
 			MethodName: "CancelRoleChange",
 			Handler:    _Msg_CancelRoleChange_Handler,
 		},
@@ -2113,6 +3422,18 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateParams",
 			Handler:    _Msg_UpdateParams_Handler,
+		},
+		{
+			MethodName: "BatchSetRoles",
+			Handler:    _Msg_BatchSetRoles_Handler,
+		},
+		{
+			MethodName: "BatchProposeRoleChange",
+			Handler:    _Msg_BatchProposeRoleChange_Handler,
+		},
+		{
+			MethodName: "BatchApproveRoleChange",
+			Handler:    _Msg_BatchApproveRoleChange_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -2139,6 +3460,20 @@ func (m *MsgRegisterNFT) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.RegistryClassId) > 0 {
 		i -= len(m.RegistryClassId)
 		copy(dAtA[i:], m.RegistryClassId)
@@ -2225,6 +3560,20 @@ func (m *MsgGrantRole) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.Addresses) > 0 {
 		for iNdEx := len(m.Addresses) - 1; iNdEx >= 0; iNdEx-- {
 			i -= len(m.Addresses[iNdEx])
@@ -2304,6 +3653,20 @@ func (m *MsgRevokeRole) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.Addresses) > 0 {
 		for iNdEx := len(m.Addresses) - 1; iNdEx >= 0; iNdEx-- {
 			i -= len(m.Addresses[iNdEx])
@@ -2383,6 +3746,20 @@ func (m *MsgUnregisterNFT) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.Key != nil {
 		{
 			size, err := m.Key.MarshalToSizedBuffer(dAtA[:i])
@@ -2448,6 +3825,20 @@ func (m *MsgRegistryBulkUpdate) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.Entries) > 0 {
 		for iNdEx := len(m.Entries) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -2515,6 +3906,20 @@ func (m *MsgSetRoles) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RoleUpdates) > 0 {
 		for iNdEx := len(m.RoleUpdates) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -2594,6 +3999,20 @@ func (m *MsgProposeRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RoleUpdates) > 0 {
 		for iNdEx := len(m.RoleUpdates) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -2690,6 +4109,20 @@ func (m *MsgApproveRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.ChangeId) > 0 {
 		i -= len(m.ChangeId)
 		copy(dAtA[i:], m.ChangeId)
@@ -2727,6 +4160,26 @@ func (m *MsgApproveRoleChangeResponse) MarshalToSizedBuffer(dAtA []byte) (int, e
 	_ = i
 	var l int
 	_ = l
+	if m.Superseded {
+		i--
+		if m.Superseded {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Expired {
+		i--
+		if m.Expired {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x10
+	}
 	if m.Applied {
 		i--
 		if m.Applied {
@@ -2760,6 +4213,20 @@ func (m *MsgCancelRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.ChangeId) > 0 {
 		i -= len(m.ChangeId)
 		copy(dAtA[i:], m.ChangeId)
@@ -2820,6 +4287,20 @@ func (m *MsgAssociateRegistryClass) MarshalToSizedBuffer(dAtA []byte) (int, erro
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RegistryClassId) > 0 {
 		i -= len(m.RegistryClassId)
 		copy(dAtA[i:], m.RegistryClassId)
@@ -2892,6 +4373,20 @@ func (m *MsgCreateRegistryClass) MarshalToSizedBuffer(dAtA []byte) (int, error) 
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x32
+	}
 	if len(m.RoleAuthorizations) > 0 {
 		for iNdEx := len(m.RoleAuthorizations) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -2980,6 +4475,20 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) MarshalToSizedBuffer(dAtA []by
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.RoleAuthorizations) > 0 {
 		for iNdEx := len(m.RoleAuthorizations) - 1; iNdEx >= 0; iNdEx-- {
 			{
@@ -3034,6 +4543,168 @@ func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) MarshalToSizedBuffer(d
 	return len(dAtA) - i, nil
 }
 
+func (m *MsgUpdateRegistryClassMaintainer) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.NewMaintainer) > 0 {
+		i -= len(m.NewMaintainer)
+		copy(dAtA[i:], m.NewMaintainer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.NewMaintainer)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.RegistryClassId) > 0 {
+		i -= len(m.RegistryClassId)
+		copy(dAtA[i:], m.RegistryClassId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.NewMaintainer) > 0 {
+		i -= len(m.NewMaintainer)
+		copy(dAtA[i:], m.NewMaintainer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.NewMaintainer)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.RegistryClassId) > 0 {
+		i -= len(m.RegistryClassId)
+		copy(dAtA[i:], m.RegistryClassId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.RegistryClassId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Authority) > 0 {
+		i -= len(m.Authority)
+		copy(dAtA[i:], m.Authority)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Authority)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
 func (m *MsgUpdateParams) Marshal() (dAtA []byte, err error) {
 	size := m.Size()
 	dAtA = make([]byte, size)
@@ -3054,6 +4725,20 @@ func (m *MsgUpdateParams) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	{
 		size, err := m.Params.MarshalToSizedBuffer(dAtA[:i])
 		if err != nil {
@@ -3097,6 +4782,433 @@ func (m *MsgUpdateParamsResponse) MarshalToSizedBuffer(dAtA []byte) (int, error)
 	return len(dAtA) - i, nil
 }
 
+func (m *BatchRoleUpdateItem) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *BatchRoleUpdateItem) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *BatchRoleUpdateItem) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.RoleUpdates) > 0 {
+		for iNdEx := len(m.RoleUpdates) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.RoleUpdates[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if m.Key != nil {
+		{
+			size, err := m.Key.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintTx(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBatchSetRoles) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBatchSetRoles) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBatchSetRoles) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Items) > 0 {
+		for iNdEx := len(m.Items) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Items[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBatchSetRolesResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBatchSetRolesResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBatchSetRolesResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBatchProposeRoleChange) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBatchProposeRoleChange) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBatchProposeRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Items) > 0 {
+		for iNdEx := len(m.Items) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Items[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *BatchProposeRoleChangeResult) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *BatchProposeRoleChangeResult) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *BatchProposeRoleChangeResult) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Applied {
+		i--
+		if m.Applied {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.ChangeId) > 0 {
+		i -= len(m.ChangeId)
+		copy(dAtA[i:], m.ChangeId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.ChangeId)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Key != nil {
+		{
+			size, err := m.Key.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintTx(dAtA, i, uint64(size))
+		}
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBatchProposeRoleChangeResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBatchProposeRoleChangeResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBatchProposeRoleChangeResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Results) > 0 {
+		for iNdEx := len(m.Results) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Results[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBatchApproveRoleChange) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBatchApproveRoleChange) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBatchApproveRoleChange) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Memo) > 0 {
+		i -= len(m.Memo)
+		copy(dAtA[i:], m.Memo)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Memo)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.ChangeIds) > 0 {
+		for iNdEx := len(m.ChangeIds) - 1; iNdEx >= 0; iNdEx-- {
+			i -= len(m.ChangeIds[iNdEx])
+			copy(dAtA[i:], m.ChangeIds[iNdEx])
+			i = encodeVarintTx(dAtA, i, uint64(len(m.ChangeIds[iNdEx])))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *BatchApproveRoleChangeResult) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *BatchApproveRoleChangeResult) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *BatchApproveRoleChangeResult) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Superseded {
+		i--
+		if m.Superseded {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Expired {
+		i--
+		if m.Expired {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Applied {
+		i--
+		if m.Applied {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.ChangeId) > 0 {
+		i -= len(m.ChangeId)
+		copy(dAtA[i:], m.ChangeId)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.ChangeId)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBatchApproveRoleChangeResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBatchApproveRoleChangeResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBatchApproveRoleChangeResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Results) > 0 {
+		for iNdEx := len(m.Results) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Results[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintTx(dAtA []byte, offset int, v uint64) int {
 	offset -= sovTx(v)
 	base := offset
@@ -3129,6 +5241,14 @@ func (m *MsgRegisterNFT) Size() (n int) {
 		}
 	}
 	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
@@ -3167,6 +5287,14 @@ func (m *MsgGrantRole) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3202,6 +5330,14 @@ func (m *MsgRevokeRole) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3226,6 +5362,14 @@ func (m *MsgUnregisterNFT) Size() (n int) {
 	}
 	if m.Key != nil {
 		l = m.Key.Size()
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	return n
@@ -3255,6 +5399,14 @@ func (m *MsgRegistryBulkUpdate) Size() (n int) {
 			l = e.Size()
 			n += 1 + l + sovTx(uint64(l))
 		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
 	}
 	return n
 }
@@ -3288,6 +5440,14 @@ func (m *MsgSetRoles) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3319,6 +5479,14 @@ func (m *MsgProposeRoleChange) Size() (n int) {
 			l = e.Size()
 			n += 1 + l + sovTx(uint64(l))
 		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
 	}
 	return n
 }
@@ -3353,6 +5521,14 @@ func (m *MsgApproveRoleChange) Size() (n int) {
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3363,6 +5539,12 @@ func (m *MsgApproveRoleChangeResponse) Size() (n int) {
 	var l int
 	_ = l
 	if m.Applied {
+		n += 2
+	}
+	if m.Expired {
+		n += 2
+	}
+	if m.Superseded {
 		n += 2
 	}
 	return n
@@ -3379,6 +5561,14 @@ func (m *MsgCancelRoleChange) Size() (n int) {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	l = len(m.ChangeId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
@@ -3409,6 +5599,14 @@ func (m *MsgAssociateRegistryClass) Size() (n int) {
 		n += 1 + l + sovTx(uint64(l))
 	}
 	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
 	if l > 0 {
 		n += 1 + l + sovTx(uint64(l))
 	}
@@ -3452,6 +5650,14 @@ func (m *MsgCreateRegistryClass) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3484,10 +5690,94 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) Size() (n int) {
 			n += 1 + l + sovTx(uint64(l))
 		}
 	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
 func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgUpdateRegistryClassMaintainer) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.NewMaintainer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgUpdateRegistryClassMaintainerResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainer) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Authority)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.RegistryClassId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.NewMaintainer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Size() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -3508,6 +5798,14 @@ func (m *MsgUpdateParams) Size() (n int) {
 	}
 	l = m.Params.Size()
 	n += 1 + l + sovTx(uint64(l))
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
 	return n
 }
 
@@ -3517,6 +5815,187 @@ func (m *MsgUpdateParamsResponse) Size() (n int) {
 	}
 	var l int
 	_ = l
+	return n
+}
+
+func (m *BatchRoleUpdateItem) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Key != nil {
+		l = m.Key.Size()
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if len(m.RoleUpdates) > 0 {
+		for _, e := range m.RoleUpdates {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *MsgBatchSetRoles) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if len(m.Items) > 0 {
+		for _, e := range m.Items {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgBatchSetRolesResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgBatchProposeRoleChange) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if len(m.Items) > 0 {
+		for _, e := range m.Items {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *BatchProposeRoleChangeResult) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Key != nil {
+		l = m.Key.Size()
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.ChangeId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if m.Applied {
+		n += 2
+	}
+	return n
+}
+
+func (m *MsgBatchProposeRoleChangeResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if len(m.Results) > 0 {
+		for _, e := range m.Results {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *MsgBatchApproveRoleChange) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if len(m.ChangeIds) > 0 {
+		for _, s := range m.ChangeIds {
+			l = len(s)
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Memo)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *BatchApproveRoleChangeResult) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.ChangeId)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if m.Applied {
+		n += 2
+	}
+	if m.Expired {
+		n += 2
+	}
+	if m.Superseded {
+		n += 2
+	}
+	return n
+}
+
+func (m *MsgBatchApproveRoleChangeResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if len(m.Results) > 0 {
+		for _, e := range m.Results {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
 	return n
 }
 
@@ -3688,6 +6167,70 @@ func (m *MsgRegisterNFT) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -3908,6 +6451,70 @@ func (m *MsgGrantRole) Unmarshal(dAtA []byte) error {
 			}
 			m.Addresses = append(m.Addresses, string(dAtA[iNdEx:postIndex]))
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -4127,6 +6734,70 @@ func (m *MsgRevokeRole) Unmarshal(dAtA []byte) error {
 			}
 			m.Addresses = append(m.Addresses, string(dAtA[iNdEx:postIndex]))
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -4295,6 +6966,70 @@ func (m *MsgUnregisterNFT) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -4460,6 +7195,70 @@ func (m *MsgRegistryBulkUpdate) Unmarshal(dAtA []byte) error {
 			if err := m.Entries[len(m.Entries)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -4663,6 +7462,70 @@ func (m *MsgSetRoles) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -4864,6 +7727,70 @@ func (m *MsgProposeRoleChange) Unmarshal(dAtA []byte) error {
 			if err := m.RoleUpdates[len(m.RoleUpdates)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -5081,6 +8008,70 @@ func (m *MsgApproveRoleChange) Unmarshal(dAtA []byte) error {
 			}
 			m.ChangeId = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5151,6 +8142,46 @@ func (m *MsgApproveRoleChangeResponse) Unmarshal(dAtA []byte) error {
 				}
 			}
 			m.Applied = bool(v != 0)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Expired", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Expired = bool(v != 0)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Superseded", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Superseded = bool(v != 0)
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5264,6 +8295,70 @@ func (m *MsgCancelRoleChange) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.ChangeId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -5464,6 +8559,70 @@ func (m *MsgAssociateRegistryClass) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -5727,6 +8886,70 @@ func (m *MsgCreateRegistryClass) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5925,6 +9148,70 @@ func (m *MsgUpdateRegistryClassRoleAuthorization) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -5973,6 +9260,526 @@ func (m *MsgUpdateRegistryClassRoleAuthorizationResponse) Unmarshal(dAtA []byte)
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: MsgUpdateRegistryClassRoleAuthorizationResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgUpdateRegistryClassMaintainer) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainer: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainer: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewMaintainer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgUpdateRegistryClassMaintainerResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainerResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgUpdateRegistryClassMaintainerResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgGovUpdateRegistryClassMaintainer) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainer: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainer: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Authority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Authority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RegistryClassId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RegistryClassId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewMaintainer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.NewMaintainer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgGovUpdateRegistryClassMaintainerResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainerResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgGovUpdateRegistryClassMaintainerResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:
@@ -6090,6 +9897,70 @@ func (m *MsgUpdateParams) Unmarshal(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])
@@ -6140,6 +10011,1162 @@ func (m *MsgUpdateParamsResponse) Unmarshal(dAtA []byte) error {
 			return fmt.Errorf("proto: MsgUpdateParamsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *BatchRoleUpdateItem) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: BatchRoleUpdateItem: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: BatchRoleUpdateItem: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Key == nil {
+				m.Key = &RegistryKey{}
+			}
+			if err := m.Key.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RoleUpdates", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.RoleUpdates = append(m.RoleUpdates, RoleUpdate{})
+			if err := m.RoleUpdates[len(m.RoleUpdates)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBatchSetRoles) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBatchSetRoles: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBatchSetRoles: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Items", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Items = append(m.Items, BatchRoleUpdateItem{})
+			if err := m.Items[len(m.Items)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBatchSetRolesResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBatchSetRolesResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBatchSetRolesResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBatchProposeRoleChange) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBatchProposeRoleChange: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBatchProposeRoleChange: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Items", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Items = append(m.Items, BatchRoleUpdateItem{})
+			if err := m.Items[len(m.Items)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *BatchProposeRoleChangeResult) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: BatchProposeRoleChangeResult: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: BatchProposeRoleChangeResult: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if m.Key == nil {
+				m.Key = &RegistryKey{}
+			}
+			if err := m.Key.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ChangeId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Applied", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Applied = bool(v != 0)
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBatchProposeRoleChangeResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBatchProposeRoleChangeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBatchProposeRoleChangeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Results", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Results = append(m.Results, BatchProposeRoleChangeResult{})
+			if err := m.Results[len(m.Results)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBatchApproveRoleChange) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBatchApproveRoleChange: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBatchApproveRoleChange: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeIds", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ChangeIds = append(m.ChangeIds, string(dAtA[iNdEx:postIndex]))
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Memo", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Memo = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *BatchApproveRoleChangeResult) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: BatchApproveRoleChangeResult: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: BatchApproveRoleChangeResult: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeId", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.ChangeId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Applied", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Applied = bool(v != 0)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Expired", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Expired = bool(v != 0)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Superseded", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Superseded = bool(v != 0)
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBatchApproveRoleChangeResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBatchApproveRoleChangeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBatchApproveRoleChangeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Results", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Results = append(m.Results, BatchApproveRoleChangeResult{})
+			if err := m.Results[len(m.Results)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := skipTx(dAtA[iNdEx:])

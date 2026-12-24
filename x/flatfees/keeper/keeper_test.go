@@ -787,6 +787,60 @@ func (s *KeeperTestSuite) TestKeeper_CalculateMsgCost() {
 	}
 }
 
+func (s *KeeperTestSuite) TestKeeper_WithDefaultMsgFees() {
+	coins := func(amount int64, denom string) sdk.Coins {
+		return sdk.NewCoins(sdk.NewInt64Coin(denom, amount))
+	}
+	sendURL, multiSendURL := sdk.MsgTypeURL(&banktypes.MsgSend{}), sdk.MsgTypeURL(&banktypes.MsgMultiSend{})
+	s.Require().NoError(s.kpr.SetParams(s.ctx, types.Params{
+		DefaultCost: sdk.NewInt64Coin("musd", 150),
+		ConversionFactor: types.ConversionFactor{
+			DefinitionAmount: sdk.NewInt64Coin("musd", 1),
+			ConvertedAmount:  sdk.NewInt64Coin("nhash", 2),
+		},
+	}))
+	for _, url := range []string{sendURL, multiSendURL} {
+		if fee, _ := s.kpr.GetMsgFee(s.ctx, url); fee != nil {
+			s.Require().NoError(s.kpr.RemoveMsgFee(s.ctx, url))
+		}
+	}
+
+	assertCost := func(kpr keeper.Keeper, msg sdk.Msg, expUpFront, expOnSuccess sdk.Coins) {
+		s.T().Helper()
+		upFront, onSuccess, err := kpr.CalculateMsgCost(s.ctx, msg)
+		s.Require().NoError(err)
+		s.Assert().Equal(expUpFront.String(), upFront.String(), "up-front")
+		s.Assert().Equal(expOnSuccess.String(), onSuccess.String(), "on success")
+
+		// The query must report the same cost.
+		resp, err := keeper.NewQueryServer(kpr).MsgFee(s.ctx, &types.QueryMsgFeeRequest{MsgTypeUrl: sdk.MsgTypeURL(msg)})
+		s.Require().NoError(err)
+		s.Assert().Equal(expUpFront.Add(expOnSuccess...).String(), sdk.Coins(resp.MsgFee.Cost).String(), "queried cost")
+	}
+
+	kpr := s.kpr.WithDefaultMsgFees(types.NewMsgFee(sendURL, sdk.NewInt64Coin("musd", 200)), types.NewMsgFee(multiSendURL))
+	assertCost(s.kpr, &banktypes.MsgSend{}, coins(300, "nhash"), nil)
+	assertCost(kpr, &banktypes.MsgSend{}, coins(300, "nhash"), coins(100, "nhash"))
+	assertCost(kpr, &banktypes.MsgMultiSend{}, nil, nil)
+
+	// A fee in state takes precedence, and removing it restores the default msg fee.
+	s.Require().NoError(kpr.SetMsgFee(s.ctx, *types.NewMsgFee(sendURL, sdk.NewInt64Coin("musd", 7))))
+	assertCost(kpr, &banktypes.MsgSend{}, coins(14, "nhash"), nil)
+	s.Require().NoError(kpr.RemoveMsgFee(s.ctx, sendURL))
+	assertCost(kpr, &banktypes.MsgSend{}, coins(300, "nhash"), coins(100, "nhash"))
+
+	// A default msg fee that the conversion factor doesn't apply to is not used.
+	params := s.kpr.GetParams(s.ctx)
+	params.DefaultCost = sdk.NewInt64Coin("stake", 5)
+	params.ConversionFactor.DefinitionAmount = sdk.NewInt64Coin("stake", 1)
+	params.ConversionFactor.ConvertedAmount = sdk.NewInt64Coin("stake", 1)
+	s.Require().NoError(kpr.SetParams(s.ctx, params))
+	assertCost(kpr, &banktypes.MsgSend{}, coins(5, "stake"), nil)
+
+	s.Require().Panics(func() { kpr.WithDefaultMsgFees(types.NewMsgFee(sendURL)) }, "duplicate")
+	s.Require().Panics(func() { kpr.WithDefaultMsgFees(types.NewMsgFee("")) }, "invalid")
+}
+
 func (s *KeeperTestSuite) TestKeeper_ExpandMsgs() {
 	// asAnyWithCache wraps the provided msg in an Any such that it's properly cached for later retrieval.
 	asAnyWithCache := func(msg proto.Message) *codectypes.Any {

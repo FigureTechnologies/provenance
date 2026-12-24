@@ -34,7 +34,7 @@ This conversion factor can be updated in order to keep the cost of Msgs steady e
 ### Default Fee
 
 The default fee is defined in [Params](06_params.md).
-Any message type that does not have specific fee defined will cost this amount.
+Any message type that does not have a specific fee defined, either in state or in code, will cost this amount.
 The conversion factor is applied to this to identify the actual default cost.
 
 This amount is also the most that will be charged for a Msg that passes `ValidateBasic()` but ultimately fails.
@@ -43,6 +43,15 @@ This amount is also the most that will be charged for a Msg that passes `Validat
 
 A Msg can cost more or less (or otherwise differently) than the default by defining a [MsgFee](03_messages.md#msgfee) for it.
 The conversion factor is applied to these to identify the actual cost for the Msg.
+
+The cost of a Msg type is the first of these that exists:
+1. The `MsgFee` in state, which is managed through governance.
+2. The `MsgFee` defined in code by the module that the Msg belongs to (currently only `x/registry`).
+   It is only used if its denom is the conversion factor's `definition_amount` denom.
+3. The [default fee](#default-fee).
+
+As a result, removing a `MsgFee` from state makes the Msg go back to the fee defined in code, if there is one.
+The `MsgFee` query returns the fee that applies, but the `AllMsgFees` query only returns those in state.
 
 ### Conversion Factor
 

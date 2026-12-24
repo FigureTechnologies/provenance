@@ -18,9 +18,9 @@ import (
 	"github.com/provenance-io/provenance/x/registry/types"
 )
 
-// RegistryClassAcceptanceTestSuite covers Phase C1: registry classes provide maintainer-managed,
-// asset-class-level authorization configuration that overrides the module's static default policy
-// via two-tier resolution (class policy -> static default / NFT-owner fallback).
+// RegistryClassAcceptanceTestSuite verifies that registry classes provide maintainer-managed,
+// asset-class-level authorization configuration that overrides module defaults via tiered
+// resolution (class policy -> module params default -> NFT-owner fallback for classless entries).
 type RegistryClassAcceptanceTestSuite struct {
 	suite.Suite
 
@@ -162,6 +162,7 @@ func (s *RegistryClassAcceptanceTestSuite) TestUpdateRegistryClassRoleAuthorizat
 			Signer:             s.maintainer,
 			RegistryClassId:    "class-update",
 			RoleAuthorizations: []types.RoleAuthorization{servicerRoleAuthorization()},
+			Reason:             "policy-update:v2",
 		})
 		s.Require().NoError(err)
 
@@ -247,7 +248,10 @@ func (s *RegistryClassAcceptanceTestSuite) TestRegisterNFTWithRegistryClass() {
 // while an otherwise-identical entry with no class falls back to the static default (NFT-owner) for
 // the same role.
 func (s *RegistryClassAcceptanceTestSuite) TestTwoTierResolution() {
-	s.createClass("class-servicer", []types.RoleAuthorization{servicerRoleAuthorization()})
+	s.createClass("class-servicer", []types.RoleAuthorization{
+		servicerRoleAuthorization(),
+		nftOwnerRolePolicy(types.RegistryRole_REGISTRY_ROLE_CONTROLLER),
+	})
 
 	roles := []types.RolesEntry{
 		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.controller}},
