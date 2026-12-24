@@ -36,8 +36,7 @@ type Params struct {
 	RoleAuthorizations []RoleAuthorization `protobuf:"bytes,1,rep,name=role_authorizations,json=roleAuthorizations,proto3" json:"role_authorizations"`
 	// pending_change_expiry is how long a pending role change remains valid after it is proposed.
 	// Approvals received after the expiry are not recorded. An expired change is removed when someone
-	// approves it, proposes the same role updates again, or proposes another change for the same NFT,
-	// or otherwise in BeginBlock.
+	// approves it or proposes the same role updates again, or otherwise in BeginBlock.
 	// The default is 30 days. Zero means pending changes never expire.
 	PendingChangeExpiry time.Duration `protobuf:"bytes,2,opt,name=pending_change_expiry,json=pendingChangeExpiry,proto3,stdduration" json:"pending_change_expiry"`
 }

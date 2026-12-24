@@ -358,9 +358,9 @@ func (s *RegistryClassMaintainerAcceptanceTestSuite) TestApproveRoleChange_Maint
 	s.Require().False(applied)
 
 	s.ctx = s.ctx.WithEventManager(sdk.NewEventManager())
-	applied, _, err = s.registryKeeper.ApproveRoleChangeWithMetadata(s.ctx, s.maintainer, changeID, "foreclosure:NOD-42", "")
+	resp, err := s.registryKeeper.ApproveRoleChangeWithMetadata(s.ctx, s.maintainer, changeID, "foreclosure:NOD-42", "")
 	s.Require().NoError(err)
-	s.Require().True(applied, "the maintainer's approval satisfies the maintainer path")
+	s.Require().True(resp.Applied, "the maintainer's approval satisfies the maintainer path")
 	s.Require().Equal([]string{s.newController}, s.roleAddrs(key, types.RegistryRole_REGISTRY_ROLE_CONTROLLER))
 
 	evts := s.roleUpdatedEvents()

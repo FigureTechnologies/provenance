@@ -112,24 +112,6 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) proposeNewController(key *ty
 	return resp.ChangeId, resp.Applied
 }
 
-// requireCannotProposeNewController verifies that proposer may not open a pending GRANT of the
-// CONTROLLER role to newController, and that nothing is left behind that could block other proposals.
-func (s *RoleChangeAccumulationAcceptanceTestSuite) requireCannotProposeNewController(key *types.RegistryKey, proposer string) {
-	_, err := s.msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
-		Signer: proposer,
-		Key:    key,
-		RoleUpdates: []types.RoleUpdate{{
-			Role:      types.RegistryRole_REGISTRY_ROLE_CONTROLLER,
-			Addresses: []string{s.newController},
-		}},
-	})
-	s.Require().ErrorIs(err, types.ErrUnauthorized)
-	s.Require().ErrorContains(err, "no existing authority over role CONTROLLER")
-	changes, _, err := s.registryKeeper.GetPendingRoleChanges(s.ctx, nil, key)
-	s.Require().NoError(err)
-	s.Require().Empty(changes)
-}
-
 // roleUpdatedEvents returns all EventRoleUpdated emitted on the suite's context.
 func (s *RoleChangeAccumulationAcceptanceTestSuite) roleUpdatedEvents() []*types.EventRoleUpdated {
 	var out []*types.EventRoleUpdated
@@ -224,11 +206,12 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_NoSecuredP
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
-	s.Run("rejected: new controller cannot open the change", func() {
+	s.Run("incomplete: only new controller approves", func() {
 		key := s.mintNFT("acc-a-nc-only")
 		s.setupRegistry(key, baseRoles())
 
-		s.requireCannotProposeNewController(key, s.newController)
+		_, applied := s.proposeNewController(key, s.newController)
+		s.Require().False(applied, "the new controller cannot take the role by itself")
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 }
@@ -318,11 +301,12 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerSet_WithSecure
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
-	s.Run("rejected: new controller cannot open the change", func() {
+	s.Run("incomplete: only new controller approves", func() {
 		key := s.mintNFT("acc-b-nc-only")
 		s.setupRegistry(key, baseRoles())
 
-		s.requireCannotProposeNewController(key, s.newController)
+		_, applied := s.proposeNewController(key, s.newController)
+		s.Require().False(applied, "the new controller cannot take the role by itself")
 		s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
 	})
 
@@ -503,6 +487,7 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_RejectM
 
 	// Scenario 1: Controller set, no Secured Party for eNote.
 	authzApprovers("no_sp_only_current_controller", false, []string{s.currentController})
+	authzApprovers("no_sp_only_new_controller", false, []string{s.newController})
 
 	// Scenario 2: Controller and Secured Party for eNote set.
 	authzApprovers("sp_only_current_controller", true, []string{s.currentController})
@@ -510,20 +495,6 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_RejectM
 	authzApprovers("sp_current_controller_and_secured_party", true, []string{s.currentController, s.securedParty})
 	authzApprovers("sp_current_controller_and_new_controller", true, []string{s.currentController, s.newController})
 	authzApprovers("sp_secured_party_and_new_controller", true, []string{s.securedParty, s.newController})
-
-	// The new controller cannot open the change, even through authz.
-	s.Run("new_controller_cannot_open", func() {
-		executor := genAddr()
-		key := s.mintNFT("acc-authz-reject-new-controller-cannot-open")
-		s.setupRegistry(key, []types.RolesEntry{{Role: controllerRole, Addresses: []string{s.currentController}}})
-		s.grantProposeAuthz(executor, s.newController)
-		msgExec := authz.NewMsgExec(s.mustAddr(executor), []sdk.Msg{&types.MsgProposeRoleChange{
-			Signer: s.newController, Key: key,
-			RoleUpdates: []types.RoleUpdate{{Role: controllerRole, Addresses: []string{s.newController}}},
-		}})
-		_, err := s.app.AuthzKeeper.Exec(s.ctx, &msgExec)
-		s.Require().ErrorContains(err, "no existing authority over role CONTROLLER")
-	})
 }
 
 // --- Scenario C: Controller revoke accumulation ---------------------------------------
@@ -560,13 +531,9 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerRevoke_Accumul
 	})
 }
 
-// --- Invalidation: stale approvals are voided when role holders change underneath ------
-//
-// The accumulation engine re-resolves roles against live registry state on every approval, so an
-// approval recorded by a party that is no longer the current role holder cannot satisfy the policy.
-// This is the invalidation guarantee without a separate expiry mechanism.
+// --- Invalidation: a change is superseded when the holders of its roles change ----------
 
-func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_InvalidationOnRoleChange() {
+func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_SupersededOnRoleChange() {
 	controllerRole := types.RegistryRole_REGISTRY_ROLE_CONTROLLER
 	rotatedController := genAddr()
 
@@ -575,25 +542,28 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestControllerUpdate_Invalid
 		{Role: controllerRole, Addresses: []string{s.currentController}},
 	})
 
-	// Current controller proposes; only their approval is recorded so far.
 	changeID, applied := s.proposeNewController(key, s.currentController)
 	s.Require().False(applied)
 
-	// The controller is rotated out from under the pending change (e.g. via a separate completed
-	// flow). The pending change still carries the now-stale currentController approval.
+	// The controller is replaced by a direct update while the change is pending.
 	s.Require().NoError(s.registryKeeper.RevokeRole(s.ctx, key, controllerRole, []string{s.currentController}))
 	s.Require().NoError(s.registryKeeper.GrantRole(s.ctx, key, controllerRole, []string{rotatedController}))
 
-	// The new controller approving is no longer enough: the stale approval no longer counts as the
-	// current controller, so the policy is not satisfied.
-	applied = s.approve(changeID, s.newController)
-	s.Require().False(applied, "stale current-controller approval is voided after the role holder changed")
-	s.Require().NotContains(s.roleAddresses(key, controllerRole), s.newController)
+	resp, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{Signer: s.newController, ChangeId: changeID})
+	s.Require().NoError(err)
+	s.Require().True(resp.Superseded)
+	s.Require().False(resp.Applied)
+	s.Require().Equal([]string{rotatedController}, s.roleAddresses(key, controllerRole))
+	pending, err := s.registryKeeper.GetPendingRoleChange(s.ctx, changeID)
+	s.Require().NoError(err)
+	s.Require().Nil(pending, "the superseded change is removed")
 
-	// Once the live current controller approves, the policy is satisfied and the change applies.
-	applied = s.approve(changeID, rotatedController)
-	s.Require().True(applied, "the live current controller's approval re-satisfies the policy")
-	s.Require().Contains(s.roleAddresses(key, controllerRole), s.newController)
+	// The same change can be proposed again, and needs the approvals of the current parties.
+	newID, applied := s.proposeNewController(key, s.newController)
+	s.Require().Equal(changeID, newID)
+	s.Require().False(applied)
+	s.Require().True(s.approve(newID, rotatedController))
+	s.Require().Equal([]string{s.newController}, s.roleAddresses(key, controllerRole))
 }
 
 // --- Edge cases -----------------------------------------------------------------------
@@ -649,7 +619,7 @@ func (s *RoleChangeAccumulationAcceptanceTestSuite) TestPendingChange_EdgeCases(
 			}},
 		})
 		s.Require().Error(err)
-		s.Require().Contains(err.Error(), "no existing authority")
+		s.Require().Contains(err.Error(), "not eligible to approve any affected role")
 		s.Require().Nil(resp)
 
 		// No pending change should have been persisted for this key.

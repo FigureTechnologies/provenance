@@ -38,9 +38,14 @@ Policies support `registry_role`, `nft_role` (`NFT_ROLE_NFT_OWNER`), `role_prior
 
 Because cosmos transactions with single-signer messages remain compatible with `x/authz`, role changes requiring multiple independent parties use `MsgProposeRoleChange` and `MsgApproveRoleChange` (or `MsgBatchProposeRoleChange` / `MsgBatchApproveRoleChange`).
 Approvals accumulate on a deterministic `PendingRoleChange` record until every affected role's policy is satisfied, then apply atomically.
-Concurrent pending changes on the same NFT are permitted when they target disjoint roles; overlapping target roles are rejected.
-Because an open change reserves its roles, only an account with existing authority over **every** targeted role can open one (see [ProposeRoleChange](03_messages.md#proposerolechange)).
-Being named as a role's new holder is not enough to open a change, though the new holder can still approve one.
+Any party that can approve a change can open it, including one that would be assigned a role, such as a buyer.
+
+Pending changes do not reserve their roles. Several can be open for the same role, and the first to be fully approved is applied.
+A change is **superseded** once the holders of any role it targets are different than when it was opened, whether another pending change or a direct update changed them.
+A superseded change can no longer be applied, and is removed when someone approves it, or when it expires.
+The same role updates can be proposed again, but need new approvals.
+Changes to roles that a pending change does not target do not supersede it, though its policies are always evaluated using the current holders.
+Holders are compared by address, so a change is not superseded if its roles return to their original holders before anyone approves it.
 By default, pending changes expire after 30 days (`DefaultPendingChangeExpiry = 720h`) and are pruned in `BeginBlock`.
 
 ## Auditability (`reason` and `memo`)
@@ -78,5 +83,6 @@ Defines asset-class-level `role_authorizations` managed by a rotatable `maintain
 
 ### PendingRoleChange
 
-Stores an in-flight multi-party role update batch (`id`, `key`, `role_updates`, `proposer`, `approvals`, `expires_at`, `reason`, `memo`, `maintainer_reason`, `maintainer_reason_by`).
+Stores an in-flight multi-party role update batch (`id`, `key`, `role_updates`, `proposer`, `approvals`, `expires_at`, `reason`, `memo`, `maintainer_reason`, `maintainer_reason_by`, `base_hash`).
+`base_hash` identifies the holders of the targeted roles when the change was opened. It is set by the module, and recalculated on genesis import.
 `maintainer_reason` only counts while `maintainer_reason_by` is still the registry class's maintainer, so a new maintainer has to give its own.

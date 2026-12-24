@@ -528,8 +528,7 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestPooledLoanWaterfall() {
 }
 
 // TestBehaviorsCombinedPaydownSaleRewarehouse executes a 4-party atomic multi-role proposal
-// (paydown WL1 + sale Inv1->Inv2 + re-warehouse with WL2) in one proposal. The outgoing warehouse opens
-// it, since it is the only counterparty with existing authority over all three roles.
+// (paydown WL1 + sale Inv1->Inv2 + re-warehouse with WL2) in one proposal, opened by the buyer.
 func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestBehaviorsCombinedPaydownSaleRewarehouse() {
 	inv1, inv2, wl1, wl2 := genAddr(), genAddr(), genAddr(), genAddr()
 	key := s.registerWithRoles("combined-4party", []types.RolesEntry{
@@ -539,7 +538,7 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestBehaviorsCombinedPaydow
 	})
 
 	msg := &types.MsgProposeRoleChange{
-		Signer: inv1,
+		Signer: inv2,
 		Key:    key,
 		RoleUpdates: []types.RoleUpdate{
 			{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{inv2}},
@@ -548,15 +547,12 @@ func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestBehaviorsCombinedPaydow
 		},
 		Memo: "settlement:combined-deal-1",
 	}
-	_, err := s.msgServer.ProposeRoleChange(s.ctx, msg)
-	s.Require().ErrorContains(err, "no existing authority over role CONTROLLER")
-	msg.Signer = wl1
 	resp, err := s.msgServer.ProposeRoleChange(s.ctx, msg)
 	s.Require().NoError(err)
 	s.Require().False(resp.Applied)
 
 	s.Require().False(s.approve(resp.ChangeId, inv1))
-	s.Require().False(s.approve(resp.ChangeId, inv2))
+	s.Require().False(s.approve(resp.ChangeId, wl1))
 	s.Require().True(s.approve(resp.ChangeId, wl2))
 
 	s.Require().Equal([]string{inv2}, s.roleAddresses(key, types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER))

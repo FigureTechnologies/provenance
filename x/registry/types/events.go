@@ -103,6 +103,11 @@ func NewEventRoleChangeExpired(changeID string) *EventRoleChangeExpired {
 	return &EventRoleChangeExpired{ChangeId: changeID}
 }
 
+// NewEventRoleChangeSuperseded returns a new EventRoleChangeSuperseded.
+func NewEventRoleChangeSuperseded(changeID string) *EventRoleChangeSuperseded {
+	return &EventRoleChangeSuperseded{ChangeId: changeID}
+}
+
 // NewEventRegistryClassCreated returns a new EventRegistryClassCreated.
 func NewEventRegistryClassCreated(class *RegistryClass, reason, memo string) *EventRegistryClassCreated {
 	return &EventRegistryClassCreated{

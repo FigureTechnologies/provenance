@@ -164,12 +164,11 @@ func TestGenesisState_Validate_PendingRoleChanges(t *testing.T) {
 			},
 		},
 		{
-			name: "two pending changes for one entry targeting the same role",
+			name: "two pending changes for one entry targeting the same role are valid",
 			genesis: types.GenesisState{
 				Entries:            []types.RegistryEntry{entry(key1)},
 				PendingRoleChanges: []types.PendingRoleChange{validPendingRoleChange(key1), overlappingChange(key1)},
 			},
-			expErr: "at most one per role is allowed",
 		},
 	}
 
@@ -183,4 +182,28 @@ func TestGenesisState_Validate_PendingRoleChanges(t *testing.T) {
 			require.ErrorContains(t, err, tc.expErr)
 		})
 	}
+}
+
+func TestNewPendingRoleChangeBaseHash(t *testing.T) {
+	const controller, servicer = types.RegistryRole_REGISTRY_ROLE_CONTROLLER, types.RegistryRole_REGISTRY_ROLE_SERVICER
+	hash := func(count uint64, updates []types.RoleUpdate, roles ...types.RolesEntry) string {
+		return string(types.NewPendingRoleChangeBaseHash(&types.RegistryEntry{Roles: roles}, updates, count))
+	}
+	both := []types.RoleUpdate{{Role: controller}, {Role: servicer}}
+	base := hash(0, both, types.RolesEntry{Role: controller, Addresses: []string{"a", "b"}}, types.RolesEntry{Role: servicer, Addresses: []string{"c"}})
+
+	require.Equal(t, base, hash(0, []types.RoleUpdate{both[1], both[0]},
+		types.RolesEntry{Role: servicer, Addresses: []string{"c"}}, types.RolesEntry{Role: controller, Addresses: []string{"b", "a"}},
+	), "order")
+	require.Equal(t, base, hash(0, both, types.RolesEntry{Role: controller, Addresses: []string{"a", "b"}},
+		types.RolesEntry{Role: servicer, Addresses: []string{"c"}},
+		types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_LIEN_OWNER, Addresses: []string{"d"}},
+	), "role that is not updated")
+	require.NotEqual(t, base, hash(1, both, types.RolesEntry{Role: controller, Addresses: []string{"a", "b"}},
+		types.RolesEntry{Role: servicer, Addresses: []string{"c"}}), "registration count")
+	require.NotEqual(t, base, hash(0, both, types.RolesEntry{Role: controller, Addresses: []string{"a"}},
+		types.RolesEntry{Role: servicer, Addresses: []string{"c"}}), "removed holder")
+	require.NotEqual(t, base, hash(0, both, types.RolesEntry{Role: controller, Addresses: []string{"a", "b"}}), "cleared role")
+	require.NotEqual(t, base, hash(0, both, types.RolesEntry{Role: controller, Addresses: []string{"c"}},
+		types.RolesEntry{Role: servicer, Addresses: []string{"a", "b"}}), "swapped holders")
 }

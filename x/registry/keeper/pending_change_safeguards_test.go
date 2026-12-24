@@ -47,39 +47,106 @@ func typedEvents[T any](s *ParticipantRolePoliciesAcceptanceTestSuite, fn func()
 	return rv
 }
 
-// TestProposerNeedsExistingAuthority verifies that being named as the new holder of a role does not let
-// an account open a pending change, which would block everyone else's proposals for the role.
-func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestProposerNeedsExistingAuthority() {
-	controller, lienOwner, outsider, buyer := genAddr(), genAddr(), genAddr(), genAddr()
-	key := s.registerWithRoles("existing-authority", []types.RolesEntry{
-		rolesEntry(roleController, controller), rolesEntry(roleLienOwner, lienOwner),
+// TestCompetingChanges verifies that anyone who could approve a change can open it, that this does not
+// hinder anyone else, and that the first change to be fully approved supersedes the others.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestCompetingChanges() {
+	seller, lienOwner, buyer, otherBuyer, outsider := genAddr(), genAddr(), genAddr(), genAddr(), genAddr()
+	key := s.registerWithRoles("competing", []types.RolesEntry{
+		rolesEntry(roleController, seller), rolesEntry(roleLienOwner, lienOwner),
 	})
+	err := s.proposeErr(key, outsider, roleController, []string{buyer}, "")
+	s.Require().ErrorIs(err, types.ErrUnauthorized, "a party with no part in the change")
 
-	for _, auth := range participantRoleAuthorizations() {
-		err := s.proposeErr(key, outsider, auth.Role, []string{outsider}, "")
-		s.Require().ErrorIs(err, types.ErrUnauthorized, "outsider proposing itself for %s", auth.Role)
-	}
-
-	// Authority over one role does not allow a proposal that also reserves another.
-	_, err := s.msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
-		Signer: controller, Key: key,
+	// The seller and lien owner are different, and the buyer opens one change for both roles.
+	sale, err := s.msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer: buyer, Key: key,
 		RoleUpdates: []types.RoleUpdate{
 			{Role: roleController, Addresses: []string{buyer}},
-			{Role: roleLienOwner, Addresses: []string{controller}},
+			{Role: roleLienOwner, Addresses: []string{buyer}},
 		},
 	})
-	s.Require().ErrorContains(err, "no existing authority over role LIEN_OWNER")
+	s.Require().NoError(err)
+	otherSale, applied := s.propose(key, otherBuyer, roleController, []string{otherBuyer})
+	s.Require().False(applied)
+	unwanted, applied := s.propose(key, outsider, roleController, []string{outsider})
+	s.Require().False(applied)
 
+	s.Require().False(s.approve(sale.ChangeId, seller))
+	s.Require().True(s.approve(sale.ChangeId, lienOwner))
+
+	for _, id := range []string{otherSale, unwanted} {
+		events := typedEvents[*types.EventRoleChangeSuperseded](s, func() {
+			resp, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{Signer: buyer, ChangeId: id})
+			s.Require().NoError(err)
+			s.Require().Equal(&types.MsgApproveRoleChangeResponse{Superseded: true}, resp)
+		})
+		s.Require().Equal([]*types.EventRoleChangeSuperseded{{ChangeId: id}}, events)
+	}
+	s.Require().Equal([]string{buyer}, s.roleAddresses(key, roleController))
 	changes, _, err := s.registryKeeper.GetPendingRoleChanges(s.ctx, nil, key)
 	s.Require().NoError(err)
-	s.Require().Empty(changes, "rejected proposals must not reserve a role")
+	s.Require().Empty(changes)
+}
 
-	// The current controller can still propose, and the incoming holder can still approve, including by
-	// proposing the same change.
-	_, applied := s.propose(key, controller, roleController, []string{buyer})
-	s.Require().False(applied)
-	_, applied = s.propose(key, buyer, roleController, []string{buyer})
-	s.Require().True(applied)
+// TestSupersededChangeIsReplacedOrLeftOut verifies that proposing a superseded change again starts over
+// without its approvals, and that genesis export leaves superseded changes out.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestSupersededChangeIsReplacedOrLeftOut() {
+	seller, buyer, newOwner := genAddr(), genAddr(), genAddr()
+	key := s.registerWithRoles("replaced", []types.RolesEntry{rolesEntry(roleController, seller)})
+	id, _ := s.propose(key, buyer, roleController, []string{buyer})
+	s.Require().Len(s.registryKeeper.ExportGenesis(s.ctx).PendingRoleChanges, 1)
+
+	s.Require().NoError(s.registryKeeper.SetRoles(s.ctx, key, []types.RoleUpdate{{Role: roleController, Addresses: []string{newOwner}}}))
+	s.Require().Empty(s.registryKeeper.ExportGenesis(s.ctx).PendingRoleChanges)
+
+	newID, applied := s.propose(key, newOwner, roleController, []string{buyer})
+	s.Require().Equal(id, newID)
+	s.Require().False(applied, "the buyer's earlier approval must not count")
+
+	genesis := s.registryKeeper.ExportGenesis(s.ctx)
+	s.Require().NoError(genesis.Validate())
+	s.Require().Len(genesis.PendingRoleChanges, 1)
+	genesis.PendingRoleChanges[0].BaseHash = nil
+	s.registryKeeper.InitGenesis(s.ctx, genesis)
+	s.Require().True(s.approve(id, buyer), "an imported change can still be applied")
+}
+
+// TestUnregisterWithManyPendingChanges verifies that the cost of unregistering an entry is bounded however
+// many changes are open for it, and that none of them can apply if the NFT is registered again.
+func (s *ParticipantRolePoliciesAcceptanceTestSuite) TestUnregisterWithManyPendingChanges() {
+	seller := genAddr()
+	roles := []types.RolesEntry{rolesEntry(roleController, seller)}
+	open := func(name string, count int) (*types.RegistryKey, map[string]string, uint64) {
+		key := s.registerWithRoles(name, roles)
+		proposers := make(map[string]string, count)
+		for range count {
+			addr := genAddr()
+			id, applied := s.propose(key, addr, roleController, []string{addr})
+			s.Require().False(applied)
+			proposers[id] = addr
+		}
+		ctx := s.ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		s.Require().NoError(s.registryKeeper.DeleteRegistry(ctx, key))
+		return key, proposers, ctx.GasMeter().GasConsumed()
+	}
+
+	_, _, gas100 := open("many-100", 100)
+	key, proposers, gas400 := open("many-400", 400)
+	s.T().Logf("gas to unregister with 100 changes: %d, with 400: %d", gas100, gas400)
+	s.Require().InDelta(gas100, gas400, 20_000)
+	s.Require().Less(gas400, antewrapper.TxGasLimit/2)
+
+	s.Require().NoError(s.registryKeeper.CreateRegistry(s.ctx, key, roles, exampleClassID))
+	left, _, err := s.registryKeeper.GetPendingRoleChanges(s.ctx, nil, key)
+	s.Require().NoError(err)
+	s.Require().NotEmpty(left)
+	s.Require().Empty(s.registryKeeper.ExportGenesis(s.ctx).PendingRoleChanges)
+	for _, change := range left {
+		resp, err := s.msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{Signer: seller, ChangeId: change.Id})
+		s.Require().NoError(err)
+		s.Require().True(resp.Superseded, "change by %s", proposers[change.Id])
+	}
+	s.Require().Equal([]string{seller}, s.roleAddresses(key, roleController))
 }
 
 // TestMaintainerReasonIsKept verifies that a change authorized by the maintainer reports the

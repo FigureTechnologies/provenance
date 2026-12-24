@@ -44,7 +44,7 @@ Pending changes with a non-zero `expires_at` are indexed by clamped Unix-nanosec
 
 ## Pending Role Changes By Entry Index (`0x06`)
 
-Pending changes are secondarily indexed by `((asset_class_id, nft_id), change_id)` so per-entry lookups during `ProposeRoleChange`, `DeleteRegistry`, and filtered `PendingRoleChanges` queries run in O(pending-for-entry) time.
+Pending changes are secondarily indexed by `((asset_class_id, nft_id), change_id)` so per-entry lookups during `UnregisterNFT` and filtered `PendingRoleChanges` queries run in O(pending-for-entry) time.
 
 ```
 0x06 | <asset_class_id> | 0x00 | <nft_id> | <change_id> -> empty
@@ -58,4 +58,14 @@ If older state has several entries for one scope, all are kept, and the one keye
 
 ```
 0x07 | <scope metadata address> -> protobuf(RegistryKey)
+```
+
+## Registration Count (`0x08`)
+
+Unregistering an entry removes at most 50 of its pending changes, so that its cost is bounded however many are open.
+If there are more, this count is increased for the registry key. The count is part of each pending change's `base_hash`, so the remaining changes cannot be applied if the NFT is registered again. They are removed when they expire.
+The count is not part of genesis, since superseded changes are not exported.
+
+```
+0x08 | <asset_class_id> | 0x00 | <nft_id> -> uint64
 ```

@@ -37001,10 +37001,8 @@ paths:
                       Approvals received after the expiry are not recorded. An
                       expired change is removed when someone
 
-                      approves it, proposes the same role updates again, or
-                      proposes another change for the same NFT,
-
-                      or otherwise in BeginBlock.
+                      approves it or proposes the same role updates again, or
+                      otherwise in BeginBlock.
 
                       The default is 30 days. Zero means pending changes never
                       expire.
@@ -37168,6 +37166,18 @@ paths:
 
                       address is still the maintainer. It is empty when
                       maintainer_reason is.
+                  base_hash:
+                    type: string
+                    format: byte
+                    description: >-
+                      base_hash identifies the holders of the roles in
+                      role_updates when this change was opened. Once they are
+
+                      different, e.g. because another change was applied first,
+                      this change is superseded and cannot be applied.
+
+                      It is set by the module, and is recalculated when
+                      importing genesis state.
             description: >-
               QueryPendingRoleChangeResponse is the response type for the
               Query/PendingRoleChange RPC method.
@@ -37341,6 +37351,18 @@ paths:
 
                         address is still the maintainer. It is empty when
                         maintainer_reason is.
+                    base_hash:
+                      type: string
+                      format: byte
+                      description: >-
+                        base_hash identifies the holders of the roles in
+                        role_updates when this change was opened. Once they are
+
+                        different, e.g. because another change was applied
+                        first, this change is superseded and cannot be applied.
+
+                        It is set by the module, and is recalculated when
+                        importing genesis state.
                   description: >-
                     PendingRoleChange is a role change awaiting the approvals
                     required by the affected roles'
@@ -99805,10 +99827,8 @@ definitions:
           Approvals received after the expiry are not recorded. An expired
           change is removed when someone
 
-          approves it, proposes the same role updates again, or proposes another
-          change for the same NFT,
-
-          or otherwise in BeginBlock.
+          approves it or proposes the same role updates again, or otherwise in
+          BeginBlock.
 
           The default is 30 days. Zero means pending changes never expire.
     description: Params defines the registry module's parameters.
@@ -99927,6 +99947,18 @@ definitions:
 
           address is still the maintainer. It is empty when maintainer_reason
           is.
+      base_hash:
+        type: string
+        format: byte
+        description: >-
+          base_hash identifies the holders of the roles in role_updates when
+          this change was opened. Once they are
+
+          different, e.g. because another change was applied first, this change
+          is superseded and cannot be applied.
+
+          It is set by the module, and is recalculated when importing genesis
+          state.
     description: >-
       PendingRoleChange is a role change awaiting the approvals required by the
       affected roles'
@@ -100413,10 +100445,8 @@ definitions:
               Approvals received after the expiry are not recorded. An expired
               change is removed when someone
 
-              approves it, proposes the same role updates again, or proposes
-              another change for the same NFT,
-
-              or otherwise in BeginBlock.
+              approves it or proposes the same role updates again, or otherwise
+              in BeginBlock.
 
               The default is 30 days. Zero means pending changes never expire.
     description: QueryParamsResponse is the response type for the Query/Params RPC method.
@@ -100541,6 +100571,18 @@ definitions:
 
               address is still the maintainer. It is empty when
               maintainer_reason is.
+          base_hash:
+            type: string
+            format: byte
+            description: >-
+              base_hash identifies the holders of the roles in role_updates when
+              this change was opened. Once they are
+
+              different, e.g. because another change was applied first, this
+              change is superseded and cannot be applied.
+
+              It is set by the module, and is recalculated when importing
+              genesis state.
     description: >-
       QueryPendingRoleChangeResponse is the response type for the
       Query/PendingRoleChange RPC method.
@@ -100667,6 +100709,18 @@ definitions:
 
                 address is still the maintainer. It is empty when
                 maintainer_reason is.
+            base_hash:
+              type: string
+              format: byte
+              description: >-
+                base_hash identifies the holders of the roles in role_updates
+                when this change was opened. Once they are
+
+                different, e.g. because another change was applied first, this
+                change is superseded and cannot be applied.
+
+                It is set by the module, and is recalculated when importing
+                genesis state.
           description: >-
             PendingRoleChange is a role change awaiting the approvals required
             by the affected roles'
@@ -102332,6 +102386,13 @@ definitions:
         description: >-
           expired is true if the pending change had expired and was removed
           without applying.
+      superseded:
+        type: boolean
+        description: >-
+          superseded is true if the holders of the pending change's roles were
+          different than when it was
+
+          opened, so it was removed without applying.
     description: >-
       BatchApproveRoleChangeResult reports the outcome for a single change id in
       MsgBatchApproveRoleChange.
@@ -102452,6 +102513,14 @@ definitions:
           not recorded, and the
 
           expired change was removed from state.
+      superseded:
+        type: boolean
+        description: >-
+          superseded is true if the holders of the pending change's roles were
+          different than when it was
+
+          opened. The approval was not recorded, and the change was removed from
+          state.
     description: MsgApproveRoleChangeResponse defines the response for ApproveRoleChange.
   provenance.registry.v1.MsgAssociateRegistryClassResponse:
     type: object
@@ -102479,6 +102548,13 @@ definitions:
               description: >-
                 expired is true if the pending change had expired and was
                 removed without applying.
+            superseded:
+              type: boolean
+              description: >-
+                superseded is true if the holders of the pending change's roles
+                were different than when it was
+
+                opened, so it was removed without applying.
           description: >-
             BatchApproveRoleChangeResult reports the outcome for a single change
             id in MsgBatchApproveRoleChange.

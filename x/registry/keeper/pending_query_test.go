@@ -122,13 +122,19 @@ func (s *KeeperTestSuite) TestQueryPendingRoleChanges() {
 
 func (s *KeeperTestSuite) TestPendingRoleChangeGenesisRoundTrip() {
 	key := &types.RegistryKey{AssetClassId: s.validNFTClass.Id, NftId: s.validNFT.Id}
+	s.Require().NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, nil, ""))
 	change := s.newPendingChange(key, []string{s.user2})
+	entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
+	s.Require().NoError(err)
+	change.BaseHash = types.NewPendingRoleChangeBaseHash(entry, change.RoleUpdates, 0)
+	s.Require().NoError(s.app.RegistryKeeper.SetPendingRoleChange(s.ctx, change))
 
 	genesis := s.app.RegistryKeeper.ExportGenesis(s.ctx)
 	s.Require().Len(genesis.PendingRoleChanges, 1)
 	s.Require().Equal(change.Id, genesis.PendingRoleChanges[0].Id)
 
 	// Clear and re-import.
+	s.Require().NoError(s.app.RegistryKeeper.DeleteRegistry(s.ctx, key))
 	s.Require().NoError(s.app.RegistryKeeper.RemovePendingRoleChange(s.ctx, change.Id))
 	got, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, change.Id)
 	s.Require().NoError(err)

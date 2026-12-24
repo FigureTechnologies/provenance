@@ -90,6 +90,12 @@ message EventRoleChangeExpired {
   string change_id = 1;
 }
 
+// EventRoleChangeSuperseded is emitted when a pending role change is removed from state because the holders
+// of its roles are different than when it was opened.
+message EventRoleChangeSuperseded {
+  string change_id = 1;
+}
+
 // EventRegistryClassCreated is emitted when a registry class is created.
 message EventRegistryClassCreated {
   string registry_class_id = 1;

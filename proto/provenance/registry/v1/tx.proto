@@ -355,6 +355,9 @@ message MsgApproveRoleChangeResponse {
   // expired is true if the pending change had expired. The approval was not recorded, and the
   // expired change was removed from state.
   bool expired = 2;
+  // superseded is true if the holders of the pending change's roles were different than when it was
+  // opened. The approval was not recorded, and the change was removed from state.
+  bool superseded = 3;
 }
 
 // MsgCancelRoleChange cancels an open pending role change.
@@ -637,6 +640,10 @@ message BatchApproveRoleChangeResult {
 
   // expired is true if the pending change had expired and was removed without applying.
   bool expired = 3;
+
+  // superseded is true if the holders of the pending change's roles were different than when it was
+  // opened, so it was removed without applying.
+  bool superseded = 4;
 }
 
 // MsgBatchApproveRoleChangeResponse defines the response for BatchApproveRoleChange.

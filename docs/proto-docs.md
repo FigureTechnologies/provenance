@@ -555,6 +555,7 @@
     - [EventRoleChangeCancelled](#provenance-registry-v1-EventRoleChangeCancelled)
     - [EventRoleChangeExpired](#provenance-registry-v1-EventRoleChangeExpired)
     - [EventRoleChangeProposed](#provenance-registry-v1-EventRoleChangeProposed)
+    - [EventRoleChangeSuperseded](#provenance-registry-v1-EventRoleChangeSuperseded)
     - [EventRoleGranted](#provenance-registry-v1-EventRoleGranted)
     - [EventRoleRevoked](#provenance-registry-v1-EventRoleRevoked)
     - [EventRoleUpdated](#provenance-registry-v1-EventRoleUpdated)
@@ -7997,6 +7998,7 @@ BatchApproveRoleChangeResult reports the outcome for a single change id in MsgBa
 | `change_id` | [string](#string) |  | change_id is the identifier of the pending change. |
 | `applied` | [bool](#bool) |  | applied is true if this approval satisfied the policy and the change was applied. |
 | `expired` | [bool](#bool) |  | expired is true if the pending change had expired and was removed without applying. |
+| `superseded` | [bool](#bool) |  | superseded is true if the holders of the pending change's roles were different than when it was opened, so it was removed without applying. |
 
 
 
@@ -8064,6 +8066,7 @@ MsgApproveRoleChangeResponse defines the response for ApproveRoleChange.
 | ----- | ---- | ----- | ----------- |
 | `applied` | [bool](#bool) |  | applied is true if this approval satisfied the policy and the change was applied. |
 | `expired` | [bool](#bool) |  | expired is true if the pending change had expired. The approval was not recorded, and the expired change was removed from state. |
+| `superseded` | [bool](#bool) |  | superseded is true if the holders of the pending change's roles were different than when it was opened. The approval was not recorded, and the change was removed from state. |
 
 
 
@@ -8895,6 +8898,22 @@ EventRoleChangeProposed is emitted when a pending role change is opened.
 
 
 
+<a name="provenance-registry-v1-EventRoleChangeSuperseded"></a>
+
+### EventRoleChangeSuperseded
+EventRoleChangeSuperseded is emitted when a pending role change is removed from state because the holders
+of its roles are different than when it was opened.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `change_id` | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="provenance-registry-v1-EventRoleGranted"></a>
 
 ### EventRoleGranted
@@ -9563,6 +9582,7 @@ and this record is removed.
 | `memo` | [string](#string) |  | memo is the optional cross-reference memo (e.g. settlement tx reference) attached to this pending change. |
 | `maintainer_reason` | [string](#string) |  | maintainer_reason is the audit reason given by the registry class maintainer. It is kept apart from reason so that no other party can replace it or supply it on the maintainer's behalf. |
 | `maintainer_reason_by` | [string](#string) |  | maintainer_reason_by is the maintainer that gave maintainer_reason. The reason only counts while that address is still the maintainer. It is empty when maintainer_reason is. |
+| `base_hash` | [bytes](#bytes) |  | base_hash identifies the holders of the roles in role_updates when this change was opened. Once they are different, e.g. because another change was applied first, this change is superseded and cannot be applied. It is set by the module, and is recalculated when importing genesis state. |
 
 
 
@@ -9684,7 +9704,7 @@ Params defines the registry module's parameters.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `role_authorizations` | [RoleAuthorization](#provenance-registry-v1-RoleAuthorization) | repeated | role_authorizations are the default authorization policies that govern role updates for registry entries that are not associated with a registry class. They form the middle tier of the two-tier resolution: a registry class policy takes precedence, then these module defaults, and finally roles without any policy fall back to legacy NFT-owner authorization. |
-| `pending_change_expiry` | [google.protobuf.Duration](#google-protobuf-Duration) |  | pending_change_expiry is how long a pending role change remains valid after it is proposed. Approvals received after the expiry are not recorded. An expired change is removed when someone approves it, proposes the same role updates again, or proposes another change for the same NFT, or otherwise in BeginBlock. The default is 30 days. Zero means pending changes never expire. |
+| `pending_change_expiry` | [google.protobuf.Duration](#google-protobuf-Duration) |  | pending_change_expiry is how long a pending role change remains valid after it is proposed. Approvals received after the expiry are not recorded. An expired change is removed when someone approves it or proposes the same role updates again, or otherwise in BeginBlock. The default is 30 days. Zero means pending changes never expire. |
 
 
 

@@ -1049,47 +1049,6 @@ func (s *KeeperTestSuite) TestDeleteRegistry_ClearsPendingRoleChanges() {
 	require.Empty(pending, "pending changes must be cleared after delete")
 }
 
-// TestProposeRoleChange_LimitOnePerNFT verifies that only one pending role change can exist for a
-// given NFT at a time. A second proposal for a different set of role updates must be rejected until
-// the first is cancelled or applied.
-func (s *KeeperTestSuite) TestProposeRoleChange_LimitOnePerNFT() {
-	key := &types.RegistryKey{
-		AssetClassId: s.validNFTClass.Id,
-		NftId:        s.validNFT.Id,
-	}
-	require := s.Require()
-
-	// Install the CONTROLLER policy.
-	require.NoError(s.app.RegistryKeeper.SetParams(s.ctx, types.Params{
-		RoleAuthorizations: types.ControllerRoleAuthorizations(),
-	}))
-
-	// Register with user1 as CONTROLLER.
-	require.NoError(s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	}, ""))
-
-	// First proposal: transfer CONTROLLER to user2. Leaves a pending change (user2 must co-sign).
-	_, applied, err := s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err)
-	require.False(applied)
-
-	// Second proposal targeting the same role must be rejected while the first is pending.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user1, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user1}},
-	})
-	require.Error(err, "second conflicting proposal should be rejected")
-	require.Contains(err.Error(), "already targets role CONTROLLER for this NFT")
-
-	// Re-proposing the same role updates (same ID) is allowed — it acts as a co-approval.
-	_, _, err = s.app.RegistryKeeper.ProposeRoleChange(s.ctx, s.user2, key, []types.RoleUpdate{
-		{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-	})
-	require.NoError(err, "co-approving the same pending change must be allowed")
-}
-
 // TestCancelRoleChange verifies that a pending role change can be cancelled by its proposer and
 // that non-proposers are rejected.
 func (s *KeeperTestSuite) TestCancelRoleChange() {
@@ -1225,36 +1184,6 @@ func (s *KeeperTestSuite) TestPendingRoleChange_Expiry() {
 		_, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{Signer: s.user1, Key: key, RoleUpdates: roleUpdates})
 		return err
 	}), "new proposal must be accepted after the expired record is removed")
-}
-
-// TestPendingRoleChange_ExpiredBlocksProposal verifies that an expired pending change that has not
-// been pruned yet is removed when a different change is proposed for the same NFT, instead of
-// blocking it.
-func (s *KeeperTestSuite) TestPendingRoleChange_ExpiredBlocksProposal() {
-	require := s.Require()
-	key, _, oldID := s.setupExpiringControllerChange()
-	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
-
-	var newID string
-	require.NoError(s.runTx(func(ctx sdk.Context) error {
-		resp, err := msgServer.ProposeRoleChange(ctx, &types.MsgProposeRoleChange{
-			Signer: s.user1,
-			Key:    key,
-			RoleUpdates: []types.RoleUpdate{
-				{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{s.user2}},
-				{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}},
-			},
-		})
-		if err == nil {
-			newID = resp.ChangeId
-		}
-		return err
-	}), "proposal must succeed after the expired pending change is removed")
-
-	change, err := s.app.RegistryKeeper.GetPendingRoleChange(s.ctx, oldID)
-	require.NoError(err)
-	require.Nil(change, "expired change must be removed after the transaction")
-	require.Equal([]string{newID}, s.expirationIndexIDs(), "only the new change must remain in the expiration index")
 }
 
 // TestPendingRoleChange_ExpiryBypassViaPropose verifies that proposing the same role updates as an

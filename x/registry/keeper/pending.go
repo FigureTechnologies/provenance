@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -166,6 +167,88 @@ func (k Keeper) removeExpiredPendingRoleChange(ctx context.Context, changeID str
 	return nil
 }
 
+// removeSupersededPendingRoleChange deletes a superseded pending role change and emits EventRoleChangeSuperseded.
+func (k Keeper) removeSupersededPendingRoleChange(ctx context.Context, changeID string) error {
+	if err := k.RemovePendingRoleChange(ctx, changeID); err != nil {
+		return err
+	}
+	k.EmitEvent(ctx, types.NewEventRoleChangeSuperseded(changeID))
+	return nil
+}
+
+// maxPendingRoleChangesRemovedWithEntry is the maximum number of pending role changes removed when their
+// registry entry is unregistered. There is no limit on how many can be open for an entry, so without this,
+// someone could open enough of them that the entry can't be unregistered within the gas limit.
+const maxPendingRoleChangesRemovedWithEntry = 50
+
+// removePendingRoleChangesForEntry removes pending role changes for an entry that is being unregistered. If
+// there are too many to remove, it makes sure that the rest are superseded, so that their approvals can't
+// be used if the NFT is registered again. Those are removed when they expire.
+func (k Keeper) removePendingRoleChangesForEntry(ctx context.Context, key *types.RegistryKey) error {
+	page := &query.PageRequest{Limit: maxPendingRoleChangesRemovedWithEntry}
+	pending, pageResp, err := k.GetPendingRoleChanges(ctx, page, key)
+	if err != nil {
+		return fmt.Errorf("could not get pending role changes to remove: %w", err)
+	}
+	for _, change := range pending {
+		if err = k.RemovePendingRoleChange(ctx, change.Id); err != nil {
+			return fmt.Errorf("could not remove pending role change %s: %w", change.Id, err)
+		}
+	}
+	if len(pageResp.NextKey) == 0 {
+		return nil
+	}
+	count, err := k.registrationCount(ctx, key)
+	if err != nil {
+		return err
+	}
+	return k.Registrations.Set(ctx, key.CollKey(), count+1)
+}
+
+// registrationCount returns the value in Registrations for a key, or zero if it doesn't have one.
+func (k Keeper) registrationCount(ctx context.Context, key *types.RegistryKey) (uint64, error) {
+	count, err := k.Registrations.Get(ctx, key.CollKey())
+	if err != nil && !errors.Is(err, collections.ErrNotFound) {
+		return 0, fmt.Errorf("could not get registration count: %w", err)
+	}
+	return count, nil
+}
+
+// baseHash returns the hash that a pending change with the given role updates has if it is opened now.
+func (k Keeper) baseHash(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate) ([]byte, error) {
+	count, err := k.registrationCount(ctx, entry.Key)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewPendingRoleChangeBaseHash(entry, roleUpdates, count), nil
+}
+
+// resetBaseHash sets the change's base hash using the current state.
+func (k Keeper) resetBaseHash(ctx context.Context, change *types.PendingRoleChange) error {
+	entry, err := k.GetRegistry(ctx, change.Key)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return types.NewErrCodeRegistryNotFound(change.Key.String())
+	}
+	change.BaseHash, err = k.baseHash(ctx, entry, change.RoleUpdates)
+	return err
+}
+
+// isSuperseded reports whether the holders of the change's roles are different than when it was opened, or
+// its entry (nil if there isn't one) was unregistered since then.
+func (k Keeper) isSuperseded(ctx context.Context, entry *types.RegistryEntry, change *types.PendingRoleChange) (bool, error) {
+	if entry == nil {
+		return true, nil
+	}
+	current, err := k.baseHash(ctx, entry, change.RoleUpdates)
+	if err != nil {
+		return false, err
+	}
+	return !bytes.Equal(current, change.BaseHash), nil
+}
+
 // GetPendingRoleChanges returns the pending role changes, optionally filtered to a single registry
 // key. Without a key, results are paginated over the change-id keyspace. With a key, they are read
 // from the registry entry index and paginated over that entry's change ids.
@@ -224,6 +307,10 @@ func (k Keeper) EvaluateRoleChange(ctx context.Context, key *types.RegistryKey, 
 // updates and records the proposer's approval. If the accumulated approvals already satisfy every
 // affected role's policy, the change is applied immediately. Returns the change id and whether it
 // was applied.
+//
+// Any party that could approve the change may open it, including one that would be assigned a role. That is
+// safe because a pending change does not block others: several can be open for the same role, and the
+// first to be fully approved is applied, which supersedes the rest.
 func (k Keeper) ProposeRoleChange(ctx context.Context, proposer string, key *types.RegistryKey, roleUpdates []types.RoleUpdate) (string, bool, error) {
 	return k.ProposeRoleChangeWithMetadata(ctx, proposer, key, roleUpdates, "", "")
 }
@@ -259,6 +346,19 @@ func (k Keeper) ProposeRoleChangeWithMetadata(ctx context.Context, proposer stri
 		}
 		change = nil
 	}
+	if change != nil {
+		// Approvals from before the roles changed cannot be used either.
+		superseded, err := k.isSuperseded(ctx, entry, change)
+		if err != nil {
+			return "", false, err
+		}
+		if superseded {
+			if err = k.removeSupersededPendingRoleChange(ctx, change.Id); err != nil {
+				return "", false, err
+			}
+			change = nil
+		}
+	}
 
 	// Reject a change that could never be applied, so approvals cannot accumulate on it.
 	if err = k.validateRoleChangeCanApply(ctx, entry, roleUpdates); err != nil {
@@ -275,34 +375,6 @@ func (k Keeper) ProposeRoleChangeWithMetadata(ctx context.Context, proposer stri
 	}
 
 	if change == nil {
-		// Reject if there's already an unexpired pending change for this key targeting any of the
-		// same roles. Disjoint roles may have concurrent pending changes on the same NFT so, for
-		// example, an open servicer proposal cannot block a controller transfer. Expired changes
-		// that have not been pruned yet are removed here so they don't block new proposals.
-		existing, _, err := k.GetPendingRoleChanges(ctx, nil, key)
-		if err != nil {
-			return "", false, err
-		}
-		targetRoles := make(map[types.RegistryRole]bool, len(roleUpdates))
-		for _, u := range roleUpdates {
-			targetRoles[u.Role] = true
-		}
-		for _, ex := range existing {
-			if ex.IsExpired(blockTime) {
-				if rerr := k.removeExpiredPendingRoleChange(ctx, ex.Id); rerr != nil {
-					return "", false, rerr
-				}
-				continue
-			}
-			for _, eu := range ex.RoleUpdates {
-				if targetRoles[eu.Role] {
-					return "", false, types.NewErrCodeInvalidField("role_updates",
-						"a pending role change (%s) already targets role %s for this NFT; cancel or apply the existing change first",
-						ex.Id, eu.Role.ShortString())
-				}
-			}
-		}
-
 		newChange := &types.PendingRoleChange{
 			Id:          id,
 			Key:         key,
@@ -311,16 +383,23 @@ func (k Keeper) ProposeRoleChangeWithMetadata(ctx context.Context, proposer stri
 			Reason:      reason,
 			Memo:        memo,
 		}
+		if newChange.BaseHash, err = k.baseHash(ctx, entry, roleUpdates); err != nil {
+			return "", false, err
+		}
 		// Set expiry if the module params configure one.
 		if expiry := k.policyParams(ctx).PendingChangeExpiry; expiry > 0 {
 			newChange.ExpiresAt = blockTime.Add(expiry)
 		}
-		/*
-		 * A pending change blocks other proposals for its roles until it is resolved or expires, so
-		 * opening one takes existing authority over every one of those roles.
-		 */
-		if err := k.validateProposerAuthority(ctx, entry, roleUpdates, proposer); err != nil {
+		// Only open a new pending change when the proposer could actually contribute a valid approval to
+		// at least one affected role, so that unrelated accounts cannot fill state with them.
+		eligible, err := k.approverEligible(ctx, entry, newChange, proposer)
+		if err != nil {
 			return "", false, err
+		}
+		if !eligible {
+			return "", false, types.NewErrCodeUnauthorized(
+				"proposer " + proposer + " is not eligible to approve any affected role",
+			)
 		}
 		change = newChange
 		k.EmitEvent(ctx, types.NewEventRoleChangeProposed(change))
@@ -334,63 +413,71 @@ func (k Keeper) ProposeRoleChangeWithMetadata(ctx context.Context, proposer stri
 }
 
 // ApproveRoleChange records an approval on an existing pending role change and applies it if the
-// accumulated approvals now satisfy the role's policy. Returns whether the change was applied, and
-// whether it had expired.
-//
-// An expired change is removed without recording the approval, and no error is returned. Returning
-// an error would roll back the removal in a real transaction, leaving the expired record in place.
-func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID string) (applied bool, expired bool, err error) {
+// accumulated approvals now satisfy the role's policy.
+func (k Keeper) ApproveRoleChange(ctx context.Context, approver string, changeID string) (*types.MsgApproveRoleChangeResponse, error) {
 	return k.ApproveRoleChangeWithMetadata(ctx, approver, changeID, "", "")
 }
 
 // ApproveRoleChangeWithMetadata is like ApproveRoleChange but also records an audit reason and an
 // optional cross-reference memo.
-func (k Keeper) ApproveRoleChangeWithMetadata(ctx context.Context, approver, changeID, reason, memo string) (applied bool, expired bool, err error) {
+//
+// An expired or superseded change is removed without recording the approval, and no error is returned.
+// Returning an error would roll back the removal in a real transaction, leaving the record in place.
+func (k Keeper) ApproveRoleChangeWithMetadata(ctx context.Context, approver, changeID, reason, memo string) (*types.MsgApproveRoleChangeResponse, error) {
 	ctx = withPolicyCache(ctx)
 	reason, memo = blankToEmpty(reason), blankToEmpty(memo)
 	change, err := k.GetPendingRoleChange(ctx, changeID)
 	if err != nil {
-		return false, false, err
+		return nil, err
 	}
 	if change == nil {
-		return false, false, types.NewErrCodePendingChangeNotFound(changeID)
+		return nil, types.NewErrCodePendingChangeNotFound(changeID)
 	}
 
 	if change.IsExpired(sdk.UnwrapSDKContext(ctx).BlockTime()) {
 		if err = k.removeExpiredPendingRoleChange(ctx, changeID); err != nil {
-			return false, false, err
+			return nil, err
 		}
-		return false, true, nil
+		return &types.MsgApproveRoleChangeResponse{Expired: true}, nil
 	}
 
 	entry, err := k.GetRegistry(ctx, change.Key)
 	if err != nil {
-		return false, false, err
+		return nil, err
 	}
-	if entry == nil {
-		// DeleteRegistry removes pending changes with the entry, so this indicates inconsistent state.
-		return false, false, types.NewErrCodeRegistryNotFound(change.Key.String())
+	superseded, err := k.isSuperseded(ctx, entry, change)
+	if err != nil {
+		return nil, err
+	}
+	if superseded {
+		if err = k.removeSupersededPendingRoleChange(ctx, changeID); err != nil {
+			return nil, err
+		}
+		return &types.MsgApproveRoleChangeResponse{Superseded: true}, nil
 	}
 
 	/*
-	 * The entry may have changed since the proposal so that the change can no longer be applied.
-	 * Report that instead of silently recording an approval that can never take effect. The change
-	 * stays pending until its proposer cancels it or it expires.
+	 * The policies or other roles may have changed since the proposal so that the change can no longer
+	 * be applied. Report that instead of silently recording an approval that can never take effect. The
+	 * change stays pending until its proposer cancels it or it expires.
 	 */
 	if err = k.validateRoleChangeCanApply(ctx, entry, change.RoleUpdates); err != nil {
-		return false, false, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
+		return nil, fmt.Errorf("pending role change %s can no longer be applied; cancel it and propose a new one: %w", changeID, err)
 	}
 
 	// If the approver is acting solely as REGISTRY_CLASS_ROLE_MAINTAINER for any affected role,
 	// require a non-blank reason on their approval message.
 	if k.signerNeedsMaintainerReasonPerRole(ctx, entry, change.RoleUpdates, approver) {
 		if err = types.ValidateRequiredReason(reason); err != nil {
-			return false, false, err
+			return nil, err
 		}
 	}
 
-	applied, err = k.recordApprovalAndMaybeApply(ctx, entry, change, approver, reason, memo)
-	return applied, false, err
+	applied, err := k.recordApprovalAndMaybeApply(ctx, entry, change, approver, reason, memo)
+	if err != nil {
+		return nil, err
+	}
+	return &types.MsgApproveRoleChangeResponse{Applied: applied}, nil
 }
 
 // validateRoleChangeCanApply returns an error if the role updates could never be applied to the entry,
@@ -599,30 +686,6 @@ func blankToEmpty(s string) string {
 		return ""
 	}
 	return s
-}
-
-// validateProposerAuthority returns an error unless proposer already has authority over every role in
-// roleUpdates: for a policy-governed role, the policy must reference it as something other than an
-// address being assigned, and for a non-policy role on a classless entry, it must own the NFT.
-func (k Keeper) validateProposerAuthority(ctx context.Context, entry *types.RegistryEntry, roleUpdates []types.RoleUpdate, proposer string) error {
-	roleAuths, err := k.roleAuthorizationsForEntry(ctx, entry)
-	if err != nil {
-		return err
-	}
-	for _, update := range roleUpdates {
-		var hasAuthority bool
-		if roleAuth, ok := roleAuths[update.Role]; ok {
-			hasAuthority = k.collectExistingAuthorities(ctx, roleAuth, entry)[proposer]
-		} else if entry.RegistryClassId == "" {
-			hasAuthority = k.ValidateNFTOwner(ctx, &entry.Key.AssetClassId, &entry.Key.NftId, proposer) == nil
-		}
-		if !hasAuthority {
-			return types.NewErrCodeUnauthorized(fmt.Sprintf(
-				"proposer %s has no existing authority over role %s; a party that does must open the proposal",
-				proposer, update.Role.ShortString()))
-		}
-	}
-	return nil
 }
 
 // approverEligible reports whether approver could contribute to satisfying any of the change's

@@ -199,11 +199,7 @@ func (k msgServer) ProposeRoleChange(ctx context.Context, msg *types.MsgProposeR
 // ApproveRoleChange records a single-signer approval for a pending role change and auto-applies
 // it once the role's authorization policy is satisfied.
 func (k msgServer) ApproveRoleChange(ctx context.Context, msg *types.MsgApproveRoleChange) (*types.MsgApproveRoleChangeResponse, error) {
-	applied, expired, err := k.ApproveRoleChangeWithMetadata(ctx, msg.Signer, msg.ChangeId, msg.Reason, msg.Memo)
-	if err != nil {
-		return nil, err
-	}
-	return &types.MsgApproveRoleChangeResponse{Applied: applied, Expired: expired}, nil
+	return k.ApproveRoleChangeWithMetadata(ctx, msg.Signer, msg.ChangeId, msg.Reason, msg.Memo)
 }
 
 // CancelRoleChange cancels an open pending role change. The original proposer may cancel, as may
@@ -705,14 +701,15 @@ func (k msgServer) BatchApproveRoleChange(ctx context.Context, msg *types.MsgBat
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	results := make([]types.BatchApproveRoleChangeResult, len(msg.ChangeIds))
 	for i, changeID := range msg.ChangeIds {
-		applied, expired, err := k.ApproveRoleChangeWithMetadata(ctx, msg.Signer, changeID, msg.Reason, msg.Memo)
+		resp, err := k.ApproveRoleChangeWithMetadata(ctx, msg.Signer, changeID, msg.Reason, msg.Memo)
 		if err != nil {
 			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
 		results[i] = types.BatchApproveRoleChangeResult{
-			ChangeId: changeID,
-			Applied:  applied,
-			Expired:  expired,
+			ChangeId:   changeID,
+			Applied:    resp.Applied,
+			Expired:    resp.Expired,
+			Superseded: resp.Superseded,
 		}
 		if i > 0 {
 			antewrapper.ConsumeMsg(sdkCtx, &types.MsgApproveRoleChange{})

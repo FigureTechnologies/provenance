@@ -40,6 +40,10 @@ type Keeper struct {
 	// most one entry, even if the scope's specification changes after it was registered.
 	ScopeEntries collections.Map[[]byte, types.RegistryKey]
 
+	// Registrations counts the times that a registry key was unregistered with pending role changes left
+	// behind. It is part of a pending change's base hash, so those changes cannot apply to a later entry.
+	Registrations collections.Map[collections.Pair[string, string], uint64]
+
 	authority string
 
 	NFTKeeper      NFTKeeper
@@ -92,6 +96,14 @@ func NewKeeper(cdc codec.BinaryCodec, storeService store.KVStoreService, nftKeep
 			"scope_entries",
 			collections.BytesKey,
 			codec.CollValue[types.RegistryKey](cdc),
+		),
+
+		Registrations: collections.NewMap(
+			sb,
+			collections.NewPrefix(registrationPrefix),
+			"registrations",
+			collections.PairKeyCodec(collections.StringKey, collections.StringKey),
+			collections.Uint64Value,
 		),
 
 		RegistryClasses: collections.NewMap(
@@ -232,15 +244,8 @@ func (k Keeper) deleteRegistry(ctx context.Context, key *types.RegistryKey, sign
 		return err
 	}
 
-	// Remove any pending role changes so stale approvals cannot be replayed if the NFT is re-registered.
-	pending, _, err := k.GetPendingRoleChanges(ctx, nil, key)
-	if err != nil {
-		return fmt.Errorf("error fetching pending role changes for cleanup: %w", err)
-	}
-	for _, pc := range pending {
-		if err := k.RemovePendingRoleChange(ctx, pc.Id); err != nil {
-			return fmt.Errorf("error removing stale pending role change %s: %w", pc.Id, err)
-		}
+	if err = k.removePendingRoleChangesForEntry(ctx, key); err != nil {
+		return err
 	}
 
 	k.EmitEvent(ctx, types.NewEventNFTUnregistered(key, signer, reason, memo))

@@ -35,7 +35,7 @@
   with the signature requirement type.
 * Validate registry pending role changes in genesis: each change must be well-formed with an id that
   matches its key and role updates, ids must be unique, and each change must target a registry entry
-  in genesis that has no other pending change.
+  in genesis.
 * Add `proposer` to the registry module's `EventRoleUpdated`. For changes applied via the propose/approve
   flow it is the `MsgProposeRoleChange` signer; for `MsgGrantRole`, `MsgRevokeRole`, and `MsgSetRoles` it is
   the message signer. When executed via authz, it is the granter rather than the grantee.
@@ -65,8 +65,7 @@
   class-governed entries always enforce signer, class-change, and role-policy checks.
 * Deny roles omitted from a registry class's `role_authorizations` (fail closed instead of falling back to NFT-owner
   authorization) across all mutation paths and initial seeding on `MsgRegisterNFT` and new-entry `MsgRegistryBulkUpdate`.
-* Set the default `pending_change_expiry` to 30 days (`720h`) and replace the one-per-NFT pending change limit with
-  per-role conflict checking so disjoint roles can have concurrent pending changes on the same NFT.
+* Set the default `pending_change_expiry` to 30 days (`720h`).
 * Add `reason` (max 512 bytes; plain reference or hash/checksum) and `memo` (max 256 bytes) to every `x/registry`
   message, `PendingRoleChange`, and emitted event, enforcing a non-blank `reason` on all maintainer-privileged
   operations.
@@ -79,8 +78,11 @@
 * Add a default `musd` flat-fee schedule for registry module messages (`types.DefaultMsgFees()`), used by `x/flatfees` for any of those
   messages that has no fee in state, so no upgrade or governance proposal is needed to set them. Also refresh
   the `x/registry` specification documentation.
-* Require the account that opens a registry pending role change to have existing authority over every role it targets. Being
-  named as a role's new holder no longer allows opening a change, which could block the role until the change expired.
+* Let any party that can approve a registry pending role change open it, including the new holder of a role, and allow several
+  to be open for the same role. The first to be fully approved is applied, and a change is superseded once the holders of its roles
+  are different than when it was opened (reported via `MsgApproveRoleChangeResponse.superseded` and `EventRoleChangeSuperseded`).
+* Limit how many pending role changes are removed when a registry entry is unregistered, so that opening many can't stop an entry
+  from being unregistered. Any that are left can't be applied if the NFT is registered again.
 * Keep the registry class maintainer's `reason` separate on a pending role change, so another approver can't replace it or
   supply it for the maintainer, and report it whenever the maintainer's authority is used. Treat a blank `reason` or `memo` as not given.
 * Limit registry batch role-change messages to 40 items and read each registry class once per message, so that a full batch fits in

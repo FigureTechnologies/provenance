@@ -42,6 +42,21 @@ func NewPendingRoleChangeID(key *RegistryKey, roleUpdates []RoleUpdate) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// NewPendingRoleChangeBaseHash returns a hash of the current holders of the roles in roleUpdates. The hash
+// does not depend on the order of the roles or addresses. The registration count tells apart entries that
+// were registered at different times under the same key.
+func NewPendingRoleChangeBaseHash(entry *RegistryEntry, roleUpdates []RoleUpdate, registrationCount uint64) []byte {
+	lines := make([]string, len(roleUpdates))
+	for i, update := range roleUpdates {
+		holders := slices.Clone(entry.GetRoleAddrs(update.Role))
+		slices.Sort(holders)
+		lines[i] = strconv.Itoa(int(update.Role)) + "|" + strings.Join(holders, ",")
+	}
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strconv.FormatUint(registrationCount, 10) + "\n" + strings.Join(lines, "\n")))
+	return sum[:]
+}
+
 // IsExpired reports whether this pending change has an expiry and the given block time is at or after it.
 func (m *PendingRoleChange) IsExpired(blockTime time.Time) bool {
 	return m != nil && !m.ExpiresAt.IsZero() && !blockTime.Before(m.ExpiresAt)

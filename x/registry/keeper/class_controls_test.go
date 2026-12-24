@@ -263,11 +263,11 @@ func (s *KeeperTestSuite) TestClassOmittedRolesDeniedAcrossAllPaths() {
 	}))
 }
 
-// TestPendingRoleChange_DefaultExpiryAndPerRoleConflict verifies that:
+// TestPendingRoleChange_DefaultExpiryAndConcurrentChanges verifies that:
 //  1. DefaultParams sets a 30-day (720h) pending-change expiry, and new pending changes inherit it.
-//  2. Concurrent pending changes on the same NFT are allowed when they target disjoint roles, and
-//     rejected when any target role overlaps.
-func (s *KeeperTestSuite) TestPendingRoleChange_DefaultExpiryAndPerRoleConflict() {
+//  2. Pending changes on the same NFT can be open at the same time, whether or not their roles overlap.
+//  3. Applying one does not affect another that targets different roles.
+func (s *KeeperTestSuite) TestPendingRoleChange_DefaultExpiryAndConcurrentChanges() {
 	require := s.Require()
 	msgServer := keeper.NewMsgServer(s.app.RegistryKeeper)
 
@@ -317,15 +317,14 @@ func (s *KeeperTestSuite) TestPendingRoleChange_DefaultExpiryAndPerRoleConflict(
 	require.NoError(err, "disjoint-role pending change on the same NFT must succeed")
 	require.False(resp2.Applied)
 
-	// A third proposal overlapping CONTROLLER (even in a multi-role batch) MUST FAIL.
-	_, err = msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
-		Signer: controller,
-		Key:    key,
-		RoleUpdates: []types.RoleUpdate{
-			{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{genAddr()}},
-		},
+	// Open proposal #3 for CONTROLLER too: MUST SUCCEED.
+	resp3, err := msgServer.ProposeRoleChange(s.ctx, &types.MsgProposeRoleChange{
+		Signer:      controller,
+		Key:         key,
+		RoleUpdates: []types.RoleUpdate{{Role: types.RegistryRole_REGISTRY_ROLE_CONTROLLER, Addresses: []string{genAddr()}}},
 	})
-	require.ErrorContains(err, "already targets role CONTROLLER for this NFT")
+	require.NoError(err, "overlapping pending change on the same NFT must succeed")
+	require.NotEqual(resp2.ChangeId, resp3.ChangeId)
 
 	// Completing proposal #2 (CONTROLLER) applies independently while proposal #1 remains pending.
 	appResp, err := msgServer.ApproveRoleChange(s.ctx, &types.MsgApproveRoleChange{

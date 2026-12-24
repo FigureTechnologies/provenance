@@ -444,12 +444,16 @@ func (s *KeeperTestSuite) TestInitGenesis_PendingRoleChangeExpirationIndex() {
 	noExpiry := newChange("nft2", time.Time{})
 
 	genesis := types.DefaultGenesis()
+	genesis.Entries = []types.RegistryEntry{{Key: expired.Key}, {Key: noExpiry.Key}}
 	genesis.PendingRoleChanges = []types.PendingRoleChange{expired, noExpiry}
 	s.Require().NotPanics(func() { s.app.RegistryKeeper.InitGenesis(s.ctx, genesis) }, "InitGenesis")
 	s.Require().Equal([]string{expired.Id}, s.expirationIndexIDs())
 
 	s.Require().NoError(s.app.RegistryKeeper.BeginBlocker(s.ctx))
 	exported := s.app.RegistryKeeper.ExportGenesis(s.ctx)
+	s.Require().Len(exported.PendingRoleChanges, 1)
+	s.Require().NotEmpty(exported.PendingRoleChanges[0].BaseHash)
+	noExpiry.BaseHash = exported.PendingRoleChanges[0].BaseHash
 	s.Require().Equal([]types.PendingRoleChange{noExpiry}, exported.PendingRoleChanges)
 }
 

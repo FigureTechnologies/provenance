@@ -75,7 +75,7 @@ Fails if the entry does not exist, the `signer` alone does not satisfy the role'
 
 ## UnregisterNFT
 
-Deletes the entire registry entry (and any open pending role changes) for a key.
+Deletes the entire registry entry for a key. Its open pending role changes are removed, or can no longer be applied (see [Registration Count](02_state.md#registration-count-0x08)).
 
 It is expected to fail if:
 * The NFT does not yet have a registry.
@@ -109,12 +109,10 @@ Fails if the entry does not exist, the `signer` alone does not satisfy every aff
 
 Opens (or co-approves) a `PendingRoleChange` for one or more roles.
 Applies immediately if the accumulated approvals satisfy every affected role's policy; otherwise persists with `expires_at = block_time + params.pending_change_expiry` (default 30 days / `720h`).
-Concurrent pending changes on the same NFT are allowed when their affected roles are disjoint; any overlapping target role is rejected.
 
-Since a pending change reserves its roles, the `signer` opening one must have existing authority over every targeted role.
-That means the role's policy refers to the `signer` in some way other than as an address being assigned (`ASSIGNMENT_NEW*`), or, for a role with no policy on an entry without a registry class, the `signer` owns the NFT.
-A change whose roles have no authority in common must be split into separate proposals.
-A new holder can approve an open change with `MsgApproveRoleChange`, or by proposing the same change again.
+The `signer` must be able to approve at least one of the role updates. This includes a party that would be assigned a role, such as a buyer.
+Several changes can be open for the same role. The first to be fully approved is applied, and supersedes the others (see [Multi-Party Approvals](01_concepts.md#multi-party-approvals)).
+Proposing the same role updates as an open change approves it. If that change has expired or been superseded, a new one replaces it, without its approvals.
 
 If the signer is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER`, a non-blank `reason` is required upfront.
 
@@ -122,7 +120,7 @@ If the signer is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER`, a non-blank 
 ## ApproveRoleChange
 
 Records a single-signer approval on an existing `PendingRoleChange` and applies it atomically once every affected role's policy is satisfied.
-If the change has expired, removes it and reports `expired: true` without error.
+If the change has expired or been superseded, removes it and reports `expired: true` or `superseded: true` without error or recording the approval.
 If the approver is acting solely as `REGISTRY_CLASS_ROLE_MAINTAINER` (or the change applies through a maintainer path), a non-blank `reason` is required.
 A maintainer path only applies with the maintainer's own `reason`. If another party's approval completes one before the maintainer has given a reason, the approval is recorded and the change stays pending; the maintainer can approve again to supply it.
 
@@ -149,7 +147,7 @@ Charges one `MsgBatchProposeRoleChange` flat fee plus one `MsgProposeRoleChange`
 
 ## BatchApproveRoleChange
 
-Atomically approves up to 40 unique `change_ids` using the exact semantics of `MsgApproveRoleChange`, returning a `BatchApproveRoleChangeResult` (`change_id`, `applied`, `expired`) per item.
+Atomically approves up to 40 unique `change_ids` using the exact semantics of `MsgApproveRoleChange`, returning a `BatchApproveRoleChangeResult` (`change_id`, `applied`, `expired`, `superseded`) per item.
 Charges one `MsgBatchApproveRoleChange` flat fee plus one `MsgApproveRoleChange` fee per additional item.
 
 

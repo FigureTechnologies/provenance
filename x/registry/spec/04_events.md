@@ -1,7 +1,7 @@
 # Registry Events
 
 The registry module emits typed protobuf events for all lifecycle, authorization, and administrative actions.
-All lifecycle and administrative events (except `EventRoleGranted`, `EventRoleRevoked`, and `EventRoleChangeExpired`) carry `reason` (audit reason or hash/checksum) and `memo` (optional cross-reference memo).
+All lifecycle and administrative events (except `EventRoleGranted`, `EventRoleRevoked`, `EventRoleChangeExpired`, and `EventRoleChangeSuperseded`) carry `reason` (audit reason or hash/checksum) and `memo` (optional cross-reference memo).
 
 ---
 <!-- TOC -->
@@ -16,6 +16,7 @@ All lifecycle and administrative events (except `EventRoleGranted`, `EventRoleRe
   - [EventRoleChangeApplied](#eventrolechangeapplied)
   - [EventRoleChangeCancelled](#eventrolechangecancelled)
   - [EventRoleChangeExpired](#eventrolechangeexpired)
+  - [EventRoleChangeSuperseded](#eventrolechangesuperseded)
   - [EventRegistryClassCreated](#eventregistryclasscreated)
   - [EventRegistryClassUpdated](#eventregistryclassupdated)
   - [EventRegistryClassMaintainerUpdated](#eventregistryclassmaintainerupdated)
@@ -178,6 +179,18 @@ Event type: `provenance.registry.v1.EventRoleChangeCancelled`
 Emitted when an expired pending role change is removed from state.
 
 Event type: `provenance.registry.v1.EventRoleChangeExpired`
+
+| Attribute Key | Attribute Value                    |
+|---------------|------------------------------------|
+| change_id     | The ID of the pending role change. |
+
+
+## EventRoleChangeSuperseded
+
+Emitted when a pending role change is removed from state because the holders of its roles are different than when it was opened.
+It is emitted when someone approves or proposes the change again, not when the roles change.
+
+Event type: `provenance.registry.v1.EventRoleChangeSuperseded`
 
 | Attribute Key | Attribute Value                    |
 |---------------|------------------------------------|
